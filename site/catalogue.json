@@ -1,0 +1,287 @@
+{
+  "models": [
+    {
+      "id": "supertonic-3-f16",
+      "name": "Supertonic 3",
+      "family": "supertonic",
+      "engine": "engine/supertonic/",
+      "files": [
+        {
+          "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/Supertonic-3-GGUF/supertonic-3-f16.gguf",
+          "bytes": 312785732,
+          "sha256": "7a44c47d1f387e4fb163e2eed9615b58470c77e26ac8b2b1a6be49dfb8670899",
+          "mount": "/model.gguf"
+        }
+      ],
+      "languages": {
+        "en": "en",
+        "ko": "ko",
+        "ja": "ja",
+        "ar": "ar",
+        "bg": "bg",
+        "cs": "cs",
+        "da": "da",
+        "de": "de",
+        "el": "el",
+        "es": "es",
+        "et": "et",
+        "fi": "fi",
+        "fr": "fr",
+        "hi": "hi",
+        "hr": "hr",
+        "hu": "hu",
+        "id": "id",
+        "it": "it",
+        "lt": "lt",
+        "lv": "lv",
+        "nl": "nl",
+        "pl": "pl",
+        "pt": "pt",
+        "ro": "ro",
+        "ru": "ru",
+        "sk": "sk",
+        "sl": "sl",
+        "sv": "sv",
+        "tr": "tr",
+        "uk": "uk",
+        "vi": "vi"
+      },
+      "voices": [
+        {
+          "id": "M1",
+          "label": "M1",
+          "default": true
+        },
+        {
+          "id": "M2",
+          "label": "M2"
+        },
+        {
+          "id": "M3",
+          "label": "M3"
+        },
+        {
+          "id": "M4",
+          "label": "M4"
+        },
+        {
+          "id": "M5",
+          "label": "M5"
+        },
+        {
+          "id": "F1",
+          "label": "F1"
+        },
+        {
+          "id": "F2",
+          "label": "F2"
+        },
+        {
+          "id": "F3",
+          "label": "F3"
+        },
+        {
+          "id": "F4",
+          "label": "F4"
+        },
+        {
+          "id": "F5",
+          "label": "F5"
+        }
+      ],
+      "features": {
+        "clone": false,
+        "design": false
+      },
+      "licence": {
+        "name": "OpenRAIL-M",
+        "url": "https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE",
+        "personalUseOnly": false
+      },
+      "sampleRate": 44100,
+      "quality": 3,
+      "referenceSpeed": 32,
+      "phones": true,
+      "chunkChars": 300,
+      "chunkCharsByLanguage": {
+        "ja": 120,
+        "ko": 120
+      },
+      "args": [
+        "--language",
+        "{language}",
+        "--voice-id",
+        "{voice}"
+      ]
+    },
+    {
+      "id": "kokoro-82m-q8",
+      "name": "Kokoro",
+      "family": "kokoro_tts",
+      "engine": "engine/kokoro_tts/",
+      "files": [
+        {
+          "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf",
+          "bytes": 189550976,
+          "sha256": "9a4ca6176460cdc8c7845b804c0bbe85a4791ee3ffff568a3fdadbb708c63f47",
+          "mount": "/model.gguf"
+        },
+        {
+          "url": "engine/kokoro_tts/espeak-ng-data.bin",
+          "bytes": 18383744,
+          "sha256": null,
+          "mount": "/espeak-ng-data.bin"
+        }
+      ],
+      "languages": {
+        "en": "en-us"
+      },
+      "voices": [
+        {
+          "id": "af_heart",
+          "label": "af_heart",
+          "default": true
+        },
+        {
+          "id": "af_bella",
+          "label": "af_bella"
+        },
+        {
+          "id": "af_nicole",
+          "label": "af_nicole"
+        },
+        {
+          "id": "af_sarah",
+          "label": "af_sarah"
+        },
+        {
+          "id": "am_adam",
+          "label": "am_adam"
+        },
+        {
+          "id": "am_michael",
+          "label": "am_michael"
+        }
+      ],
+      "features": {
+        "clone": false,
+        "design": false
+      },
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+        "personalUseOnly": false
+      },
+      "sampleRate": 24000,
+      "quality": 2,
+      "referenceSpeed": 11,
+      "phones": true,
+      "chunkChars": 240,
+      "args": [
+        "--language",
+        "{language}",
+        "--voice-id",
+        "{voice}",
+        "--session-option",
+        "kokoro_tts.weight_context_mb=32",
+        "--session-option",
+        "kokoro_tts.predictor_duration_graph_arena_mb=128",
+        "--session-option",
+        "kokoro_tts.predictor_text_graph_arena_mb=128",
+        "--session-option",
+        "kokoro_tts.predictor_tail_graph_arena_mb=256"
+      ],
+      "env": {
+        "AUDIOCPP_ESPEAK_DATA": "/espeak-ng-data.bin"
+      }
+    },
+    {
+      "id": "pocket-tts-en-q8",
+      "name": "PocketTTS",
+      "family": "pocket_tts",
+      "engine": "engine/pocket_tts/",
+      "files": [
+        {
+          "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/english/pocket-tts-english-q8_0.gguf",
+          "bytes": 127867968,
+          "sha256": "3f71cf6a51f93c2f2e554e98970a3f49fb9a98d0c64bed5a815e65be3d2ff588",
+          "mount": "/model.gguf"
+        },
+        {
+          "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/english/embeddings/alba.safetensors",
+          "bytes": 6194424,
+          "sha256": "69c32db63ca56843d994f81f343f62e0bf2d73f7e4c9bc73e44bb1110b1d8845",
+          "mount": "/alba.safetensors"
+        }
+      ],
+      "languages": {
+        "en": "en"
+      },
+      "voices": [
+        {
+          "id": "alba",
+          "label": "alba",
+          "default": true
+        }
+      ],
+      "features": {
+        "clone": true,
+        "design": false
+      },
+      "licence": {
+        "name": "CC-BY-4.0",
+        "url": "https://huggingface.co/kyutai/pocket-tts",
+        "personalUseOnly": false
+      },
+      "sampleRate": 24000,
+      "quality": 1,
+      "referenceSpeed": 7.8,
+      "phones": true,
+      "chunkChars": 300,
+      "args": [
+        "--request-option",
+        "voice_embedding_file=/{voice}.safetensors"
+      ]
+    },
+    {
+      "id": "omnivoice-q8-16",
+      "name": "OmniVoice",
+      "family": "omnivoice",
+      "engine": "engine/omnivoice/",
+      "files": [
+        {
+          "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/OmniVoice-GGUF/omnivoice-q8_0.gguf",
+          "bytes": 1350296096,
+          "sha256": "0e5a721edd1b08d9067ef66f40ded609a6b14f5a8445c703f9869736cabd350a",
+          "mount": "/model.gguf"
+        }
+      ],
+      "languages": "*",
+      "voices": [
+        {
+          "id": "auto",
+          "label": "Automatic",
+          "default": true
+        }
+      ],
+      "features": {
+        "clone": true,
+        "design": true
+      },
+      "licence": {
+        "name": "CC-BY-NC",
+        "url": "https://huggingface.co/k2-fsa/OmniVoice#license",
+        "personalUseOnly": true
+      },
+      "sampleRate": 24000,
+      "quality": 4,
+      "referenceSpeed": 1.6,
+      "phones": false,
+      "chunkChars": 300,
+      "args": [
+        "--num-inference-steps",
+        "16"
+      ]
+    }
+  ]
+}
