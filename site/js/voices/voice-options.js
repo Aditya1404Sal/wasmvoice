@@ -38,6 +38,8 @@ export async function voiceRun({ entry, language, voiceId, files, voiceStore, pr
   if (entry.family === "pocket_tts") {
     if (!(await voiceStore.hasState(id, entry.id))) {
       const bytes = await prepare({ entry, files, clip: await voiceStore.clipOf(id), signal });
+      // The voice may have been removed (another tab) during the long run: do not recreate its folder.
+      if (!(await voiceStore.get(id))) throw new VoiceError("gone", `No such voice: ${id}`);
       await voiceStore.saveState(id, entry.id, bytes);
     }
     const state = await voiceStore.readState(id, entry.id);

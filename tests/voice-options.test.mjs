@@ -85,6 +85,17 @@ test("a failed preparation leaves no file", async () => {
   assert.equal(run.files.length, 2);
 });
 
+test("a voice removed during the preparation", async () => {
+  const storage = createFakeStorage();
+  const voiceStore = createVoiceStore({ storage });
+  const clip = await voiceStore.add({ name: "Mine", kind: "clip", clipWav, consent: true });
+  const prepare = async () => { await voiceStore.remove(clip.id); return new Uint8Array([1]); };
+  await assert.rejects(
+    voiceRun({ entry: pocket, language: "en", voiceId: `own:${clip.id}`, files: MODEL, voiceStore, prepare }),
+    (e) => e instanceof VoiceError && e.code === "gone");
+  assert.deepEqual(await storage.list(`voices/${clip.id}/`), []);
+});
+
 test("OmniVoice gets the clip and its transcript", async () => {
   const { voiceStore, clip, bare } = await stored();
   const base = { entry: omni, language: "en", files: MODEL, voiceStore };
