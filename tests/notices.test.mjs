@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { SOURCE_FILES, SOURCE_INDEX } from "../deploy/source-files.mjs";
 
@@ -86,6 +87,16 @@ test("the notices and the AAC README point to the source on this site", () => {
   assert.ok(pages.notices.includes(`href="/${SOURCE_INDEX}"`));
   assert.ok(read("site/codec/aac/README.txt").includes(`/${SOURCE_INDEX}`));
 });
+test("llama_tokenizer carries llama.cpp's MIT notice, with its commit and SHA-256", () => {
+  assert.ok(existsSync(new URL("site/licenses/llama.cpp-MIT.txt", root)));
+  const part = parts().find((p) => p.includes("<b>llama_tokenizer</b>"));
+  assert.ok(part, "no llama_tokenizer part");
+  assert.ok(part.includes('href="/licenses/llama.cpp-MIT.txt"'));
+  assert.match(part, /parts appear to come from llama\.cpp/);
+  assert.match(part, /[0-9a-f]{40}/, "the llama.cpp commit");
+  const sha = createHash("sha256").update(readFileSync(new URL("site/licenses/llama.cpp-MIT.txt", root))).digest("hex");
+  assert.ok(part.includes(sha), "the SHA-256 of the licence file");
+});
 test("every page has an icon link, so a visit asks for no favicon.ico", () => {
   for (const page of ["site/index.html", "site/notices.html", "site/privacy.html"])
     assert.ok(read(page).includes('<link rel="icon" href="data:,">'), page);
@@ -93,6 +104,11 @@ test("every page has an icon link, so a visit asks for no favicon.ico", () => {
 test("the privacy page names the host and says what Manage removes", () => {
   assert.match(pages.privacy, /Cloudflare/);
   assert.match(pages.privacy, /address/);
+  // The owner keeps Cloudflare's Network Error Logging on: the page says the host can get network error reports,
+  // and promises no error reports only for the site itself.
+  assert.match(pages.privacy, /network error/i);
+  assert.match(pages.privacy, /the site itself sends none/);
+  assert.ok(!/No error reports sent to a server/.test(pages.privacy));
   assert.ok(!/remove everything the site saved with the Manage button/.test(pages.privacy));
   assert.match(pages.privacy, /Manage removes your books, narrations, voices and model files/);
 });

@@ -2,6 +2,3 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: cross-origin
-  # No Network Error Logging (it sends reports to Cloudflare). deploy/smoke.sh fails if the edge still adds them.
-  ! NEL
-  ! Report-To

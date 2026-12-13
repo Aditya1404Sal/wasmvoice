@@ -1,14 +1,14 @@
 #!/bin/bash
 # Checks a deployed site from outside. Each path is fetched once, redirects are followed (at most 2), and the final
-# answer must have the wanted status and all three isolation headers (a 404 included), and no NEL or Report-To header
-# (Cloudflare's Network Error Logging; if the edge adds them, the owner turns it off for the zone).
-# The test site must also answer X-Robots-Tag: noindex.
+# answer must have the wanted status and all three isolation headers (a 404 included). The test site must also answer
+# X-Robots-Tag: noindex. A note says whether Cloudflare's Network Error Logging headers are on the page (they stay on).
 #   smoke.sh <base URL> [test|live]      (default: test when the host starts with "test.")
 set -uo pipefail
 B=${1:?base URL}; B=${B%/}; fail=0
 T=${2:-}; [ -n "$T" ] || case "$B" in *://test.*) T=test ;; *) T=live ;; esac
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
+note() { echo "note $1"; }
 header() { echo "$H" | awk -F': ' -v n="$1" 'tolower($1)==n{print $2}'; }
 # probe <path> <want status>: sets SIZE and H (the headers of the final response) and checks them.
 probe() {
@@ -23,14 +23,14 @@ probe() {
     val=$(header "$name")
     [ "$val" = "$want" ] && ok "$1 $name" || bad "$1 $name: got '$val', want $want"
   done
-  for name in nel report-to; do
-    [ -z "$(header "$name")" ] && ok "$1 no $name header" || bad "$1 has a $name header (Network Error Logging is on for the zone)"
-  done
 }
 # links <path> <prefix>: the local links (href="<prefix>...") of a page, once each.
 links() { curl -sS -L --max-redirs 2 "$B$1" | grep -o "href=\"$2[^\"#]*\"" | sed 's/^href="//; s/"$//' | sort -u; }
 
 probe / 200
+for name in nel report-to; do
+  [ -n "$(header "$name")" ] && note "/ $name header present (Cloudflare's Network Error Logging)" || note "/ no $name header"
+done
 if [ "$T" = test ]; then
   [ "$(header x-robots-tag)" = noindex ] && ok "/ x-robots-tag noindex" || bad "/ x-robots-tag: got '$(header x-robots-tag)', want noindex"
 fi

@@ -330,6 +330,7 @@ The colours and the style are not decided. The builder proposes a simple, calm l
 ### 6.12 Privacy and notices
 
 - No analytics, no tracking, no error reports to a server.
+- **(2026-12-14, owner decision)** Cloudflare's Network Error Logging stays on; the privacy text says that the host can receive network error reports from the browser.
 - The privacy text says plainly: the site downloads model files from Hugging Face, so Hugging Face sees the device's address. Nothing else leaves the device.
 - The notices page lists the engine, eSpeak-ng, the FFmpeg AAC encoder and each model with its licence, source and credit.
 

@@ -44,4 +44,4 @@ Only on the owner's word, and the test site first.
 
 `wr.sh` takes only `deploy test`, `deploy live`, `versions test` and `versions live`; any other form exits 2. A deploy stages the site for its target (`node deploy/stage-site.mjs test|live`; the test site also gets `X-Robots-Tag: noindex`), runs the scan (`node deploy/scan.mjs --require-env`) and stops on any finding. The live site uses `deploy/wrangler.live.jsonc`.
 
-Staging puts the upstream source of the engine files (audio.cpp, eSpeak-ng, FFmpeg) under `/source/`, made by `deploy/source-archives.mjs` and cached in `.deploy/source-cache/`. `smoke.sh` fails while Cloudflare's Network Error Logging (the `NEL` and `Report-To` headers) is on for the zone.
+Staging puts the upstream source of the engine files (audio.cpp, eSpeak-ng, FFmpeg) under `/source/`, made by `deploy/source-archives.mjs` and cached in `.deploy/source-cache/`. Cloudflare's Network Error Logging (the `NEL` and `Report-To` headers) stays on by the owner's decision; `smoke.sh` prints a note line that says whether they are present, and the privacy page says so.

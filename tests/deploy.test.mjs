@@ -53,9 +53,6 @@ test("site/_headers sends the isolation headers that tools/serve.mjs sends", () 
   assert.match(text, /^\/\*$/m);
   for (const h of ["Cross-Origin-Opener-Policy: same-origin", "Cross-Origin-Embedder-Policy: require-corp", "Cross-Origin-Resource-Policy: cross-origin"])
     assert.ok(text.includes(h), h);
-  // Cloudflare's Network Error Logging headers are detached; the edge may still add them after the Worker (smoke.sh checks).
-  assert.match(text, /^\/\*\n(?:  .*\n)*  ! NEL\n/m);
-  assert.match(text, /^\/\*\n(?:  .*\n)*  ! Report-To\n/m);
 });
 
 test("the test target's deploy folder says noindex, the live one does not", () => {
@@ -303,7 +300,7 @@ test("smoke.sh passes on a Workers-like site with redirects", async () => {
       assert.ok(r.stdout.includes(`ok   ${l} status 200`), l);
     assert.ok(r.stdout.includes("ok   /source/audio.cpp-5c3becb.tar.gz.part01 status 200 (HEAD)"));
     assert.ok(r.stdout.includes("ok   / x-robots-tag noindex"));
-    assert.ok(r.stdout.includes("ok   / no nel header"));
+    assert.ok(r.stdout.includes("note / no nel header"));
     assert.ok(r.stdout.includes("ok   /notices.html status 200"));
     assert.ok(r.stdout.includes("ok   /catalogue.json status 200"));
     assert.ok(r.stdout.includes("ok   /engine/kokoro_tts/espeak-ng-data.bin cross-origin-resource-policy"));
@@ -312,15 +309,15 @@ test("smoke.sh passes on a Workers-like site with redirects", async () => {
   } finally { server.close(); }
 });
 
-test("smoke.sh fails when Cloudflare's NEL or Report-To headers are on an answer", async () => {
-  for (const extra of [{ NEL: '{"report_to":"cf-nel","max_age":604800}' }, { "Report-To": '{"group":"cf-nel"}' }]) {
-    const server = await workersLike(out, { extra: { ...NOINDEX, ...extra } });
-    try {
-      const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
-      assert.equal(r.status, 1);
-      assert.match(r.stdout, /FAIL \/ has a (nel|report-to) header/);
-    } finally { server.close(); }
-  }
+test("smoke.sh notes Cloudflare's NEL and Report-To headers and does not fail on them", async () => {
+  const extra = { NEL: '{"report_to":"cf-nel","max_age":604800}', "Report-To": '{"group":"cf-nel"}' };
+  const server = await workersLike(out, { extra: { ...NOINDEX, ...extra } });
+  try {
+    const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
+    assert.equal(r.status, 0, r.stdout);
+    assert.ok(r.stdout.includes("note / nel header present"));
+    assert.ok(r.stdout.includes("note / report-to header present"));
+  } finally { server.close(); }
 });
 
 test("smoke.sh fails on the test site without noindex", async () => {
