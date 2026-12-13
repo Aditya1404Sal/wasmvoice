@@ -1,13 +1,6 @@
-/** @typedef {{ name: string, attrs: Record<string, string>, children: (XmlElement | string)[] }} XmlElement */
+import { HTML_ENTITIES } from "./html-entities.js";
 
-const NAMED = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'",
-  nbsp: " ", ensp: " ", emsp: " ", thinsp: " ", shy: "",
-  ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", sbquo: "‚",
-  ldquo: "“", rdquo: "”", bdquo: "„", laquo: "«", raquo: "»",
-  hellip: "…", middot: "·", bull: "•", copy: "©", reg: "®",
-  trade: "™", deg: "°", times: "×",
-};
+/** @typedef {{ name: string, attrs: Record<string, string>, children: (XmlElement | string)[] }} XmlElement */
 
 /** @param {string} s */
 function decode(s) {
@@ -17,7 +10,7 @@ function decode(s) {
       const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
       return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     }
-    return Object.hasOwn(NAMED, body) ? NAMED[body] : whole;
+    return Object.hasOwn(HTML_ENTITIES, body) ? HTML_ENTITIES[body] : whole;
   });
 }
 
@@ -85,6 +78,9 @@ export function parseXml(text) {
   return el;
 }
 
+/** HTML elements that never have content, even when written without "/>". */
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+
 /** Read a start tag at `i`; returns the index after it. */
 function readTag(text, i, stack) {
   let j = i + 1;
@@ -126,7 +122,7 @@ function readTag(text, i, stack) {
     else j++;
   }
   stack[stack.length - 1].children.push(el);
-  if (!selfClose) stack.push(el);
+  if (!selfClose && !VOID.has(el.name.toLowerCase())) stack.push(el);
   return j;
 }
 

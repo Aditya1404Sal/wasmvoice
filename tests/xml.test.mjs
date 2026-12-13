@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { HTML_ENTITIES } from "../site/js/books/html-entities.js";
 import { parseXml, textOf, first, attr, descendants, children, localName } from "../site/js/books/xml.js";
 
 test("entities, numeric references and HTML names", () =>
@@ -37,3 +38,14 @@ test("an attribute without a value gets an empty string", () =>
   assert.equal(attr(parseXml("<input disabled/>"), "disabled"), ""));
 
 test("a text without an element throws", () => assert.throws(() => parseXml("just text"), SyntaxError));
+
+test("the HTML 4.01 named entities read as characters", () => {
+  assert.equal(textOf(parseXml("<p>caf&eacute; &mdash; na&iuml;ve</p>")), "café — naïve");
+  assert.equal(textOf(parseXml("<p>&Omega;&frac12;&hearts;&unknown;</p>")), "Ω½♥&unknown;");
+  assert.equal(Object.keys(HTML_ENTITIES).filter((n) => n !== "apos").length, 252);
+});
+
+test("void elements never nest the siblings that follow", () => {
+  const el = parseXml('<div><p>a<br>b<img src="x">c</p><p>d</p></div>');
+  assert.deepEqual(children(el, "p").map(textOf), ["abc", "d"]);
+});
