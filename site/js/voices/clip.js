@@ -25,10 +25,10 @@ export class ClipError extends Error {
 }
 
 /**
- * Any audio the browser can decode, as mono 24000 Hz WAV of at most 15 seconds.
+ * Any audio the browser can decode, as mono 24000 Hz WAV of at most 15 seconds (`cut`: the clip was longer).
  * "short" and "silent" are judged before the cut (silent: on the part that is kept).
  * @param {ArrayBuffer | Uint8Array} bytes
- * @returns {Promise<{ wav: Uint8Array, seconds: number }>}
+ * @returns {Promise<{ wav: Uint8Array, seconds: number, cut: boolean }>}
  */
 export async function clipFromBytes(bytes) {
   const buffer = bytes instanceof Uint8Array ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes.slice(0);
@@ -49,13 +49,13 @@ export async function clipFromBytes(bytes) {
   for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
   if (Math.sqrt(sum / samples.length) < SILENT_RMS) throw new ClipError("silent", "The clip has no sound in it.");
   const pcm = Int16Array.from(samples, (x) => Math.round(Math.max(-1, Math.min(1, x)) * 32767));
-  return { wav: encodeWav({ sampleRate: CLIP_RATE, channels: 1, pcm }), seconds: pcm.length / CLIP_RATE };
+  return { wav: encodeWav({ sampleRate: CLIP_RATE, channels: 1, pcm }), seconds: pcm.length / CLIP_RATE, cut: decoded.length > pcm.length };
 }
 
 /**
  * Records the microphone for `seconds`, or until `signal` aborts (an abort before 3.2 s waits until 3.2 s).
  * @param {{ seconds?: number, signal?: AbortSignal, onTick?: (secondsRecorded: number) => void }} options
- * @returns {Promise<{ wav: Uint8Array, seconds: number }>}
+ * @returns {Promise<{ wav: Uint8Array, seconds: number, cut: boolean }>}
  */
 export async function recordClip({ seconds = CLIP_SECONDS, signal, onTick } = {}) {
   seconds = Math.max(seconds, MIN_RECORD_SECONDS);

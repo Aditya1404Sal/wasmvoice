@@ -14,9 +14,9 @@ const fromWav = (seconds, amplitude) => `(async () => {
   const { clipFromBytes } = await import("/js/voices/clip.js");
   const { parseWav } = await import("/js/audio/wav.js");
   try {
-    const { wav, seconds } = await clipFromBytes(await (${MAKE_WAV})(${seconds}, ${amplitude}));
+    const { wav, seconds, cut } = await clipFromBytes(await (${MAKE_WAV})(${seconds}, ${amplitude}));
     const { sampleRate, channels } = parseWav(wav);
-    return { seconds, sampleRate, channels };
+    return { seconds, sampleRate, channels, cut };
   } catch (e) { return { code: e.code ?? null, name: e.name, message: e.message }; }
 })()`;
 
@@ -46,7 +46,7 @@ export const clipChecks = [
       await page.goto(site);
       const r = await page.eval(fromWav(20, 0.3));
       log(`20 s in: ${js(r)}`);
-      assert.deepEqual(r, { seconds: 15, sampleRate: 24000, channels: 1 });
+      assert.deepEqual(r, { seconds: 15, sampleRate: 24000, channels: 1, cut: true });
     },
   },
   {

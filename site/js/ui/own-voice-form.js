@@ -10,7 +10,9 @@ const $ = (id) => document.getElementById(id);
 const RECORD = `Record ${CLIP_SECONDS} seconds`;
 const DEFAULT_NAME = "My voice";
 const NEEDS_WORDS = "OmniVoice needs the words of the clip. Read the whole text before you stop, or type what the clip says.";
+const NEEDS_TYPED = "OmniVoice needs the words of the clip. Type what the clip says.";
 const SHORTER = "This clip is shorter than the text, so only PocketTTS can use it.";
+const WAITING = "Waiting for the microphone. Allow it if the browser asks.";
 
 /**
  * @typedef {import("../voices/voice-store.js").Voice} Voice
@@ -26,6 +28,7 @@ export function createOwnVoiceForm({ save }) {
   const transcriptLine = $("own-transcript-line");
   const transcript = $("own-transcript");
   const wordsNote = $("own-words");
+  const cutNote = $("own-cut");
   const description = $("own-description");
   const name = $("own-name");
   const consent = $("own-consent");
@@ -73,17 +76,21 @@ export function createOwnVoiceForm({ save }) {
     const words = clip !== null && wordsOf(clip) !== "";
     const has = form.kind === "description" || (clip !== null && (words || !form.needsWords));
     saveButton.disabled = !has || !consent.checked || form.recording !== null || form.saving;
-    const note = form.needsWords ? NEEDS_WORDS : clip?.recorded ? SHORTER : "";
+    const note = form.needsWords ? (clip?.recorded ? NEEDS_WORDS : NEEDS_TYPED) : clip?.recorded ? SHORTER : "";
     wordsNote.textContent = form.kind === "clip" && clip !== null && !words ? note : "";
   }
   consent.onchange = update;
   transcript.oninput = update;
 
-  /** A recording that holds the whole text read aloud has those words; any other clip may get them in #own-transcript. */
-  function useClip(mine, { wav, seconds }, recorded) {
+  /**
+   * A recording that holds the whole text read aloud has those words; any other clip may get them in #own-transcript.
+   * A dropped clip that was cut asks for the words of the part that is kept.
+   */
+  function useClip(mine, { wav, seconds, cut }, recorded) {
     const words = recorded && clipCoversText(seconds, mine.readText) ? mine.readText : null;
     mine.clip = { wav, recorded, words };
     transcriptLine.hidden = words !== null;
+    cutNote.hidden = recorded || !cut;
     say(clipStatus, `Your clip is ready: ${Math.round(seconds)} seconds.`);
   }
 
@@ -101,8 +108,9 @@ export function createOwnVoiceForm({ save }) {
     mine.clip = null;
     transcriptLine.hidden = true;
     record.textContent = "Stop";
+    // The countdown starts with the recording (the first tick), after the browser has given the microphone.
+    say(clipStatus, WAITING);
     const countdown = (recorded) => say(clipStatus, `Recording. ${CLIP_SECONDS - recorded} seconds left.`);
-    countdown(0);
     update();
     try {
       const clip = await recordClip({ seconds: CLIP_SECONDS, signal: controller.signal, onTick: (s) => form === mine && countdown(s) });
@@ -139,18 +147,19 @@ export function createOwnVoiceForm({ save }) {
     fileInput.value = "";
     if (file) useFile(file);
   };
-  // A clip dropped here is not a book: the page's drop handler (books-tool.js) does not get it.
+  // While the form is shown, a file dropped anywhere on the page is never a book: the page's drop handler
+  // (books-tool.js) does not get it. The drop zone takes any file; the rest of the page takes audio and ignores others.
   const carriesFiles = (event) => event.dataTransfer?.types.includes("Files") === true;
   drop.addEventListener("dragover", (event) => carriesFiles(event) && drop.classList.add("over"));
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", (event) => {
+  document.addEventListener("drop", (event) => {
+    if (pane.hidden || !carriesFiles(event)) return;
     drop.classList.remove("over");
-    if (!carriesFiles(event)) return;
     event.preventDefault();
     event.stopPropagation();
     const [file] = event.dataTransfer.files;
-    if (file) useFile(file);
-  });
+    if (file && (drop.contains(event.target) || file.type.startsWith("audio/"))) useFile(file);
+  }, { capture: true });
 
   saveButton.onclick = async () => {
     const mine = form;
@@ -208,6 +217,7 @@ export function createOwnVoiceForm({ save }) {
       record.textContent = RECORD;
       record.disabled = false;
       transcriptLine.hidden = true;
+      cutNote.hidden = true;
       transcript.value = "";
       $("own-transcript-optional").hidden = needsWords;
       for (const { choice, select } of selects) select.value = choice.value;

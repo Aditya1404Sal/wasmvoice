@@ -10,7 +10,7 @@ import { row, storedChoice, visible } from "./stage-3-voices.mjs";
 import { setMicrophone } from "./stage-4-clip.mjs";
 
 export const POCKET = "pocket-tts-en-q8";
-const OMNI = "omnivoice-q8-16";
+export const OMNI = "omnivoice-q8-16";
 const SUPERTONIC = "supertonic-3-f16";
 const KOKORO = "kokoro-82m-q8";
 const CONSENT = "This is my own voice, or I have the permission of the speaker.";
@@ -19,7 +19,9 @@ const RECORD = "Record 15 seconds";
 const TWO_SENTENCES = "Good evening, and welcome to tonight's story. It begins on a quiet island, far to the north.";
 const ONE_SENTENCE = "The old ferry left the harbour just before the storm came in.";
 const NEEDS_WORDS = "OmniVoice needs the words of the clip. Read the whole text before you stop, or type what the clip says.";
+export const NEEDS_TYPED = "OmniVoice needs the words of the clip. Type what the clip says.";
 const SHORTER = "This clip is shorter than the text, so only PocketTTS can use it.";
+const WAITING = "Waiting for the microphone. Allow it if the browser asks.";
 
 /** Opens Choose a voice for an English text and waits for its rows. */
 export async function openPane(page) {
@@ -98,7 +100,7 @@ async function narrate(page, text, timeout, assert) {
 }
 
 /** A 24000 Hz mono WAV of a 440 Hz tone (amplitude 0 is silence). */
-function toneWav(seconds, amplitude) {
+export function toneWav(seconds, amplitude) {
   const pcm = Int16Array.from({ length: Math.round(seconds * 24000) }, (_, i) => Math.round(Math.sin(i * 2 * Math.PI * 440 / 24000) * amplitude * 32767));
   return encodeWav({ sampleRate: 24000, channels: 1, pcm });
 }
@@ -219,7 +221,8 @@ export const formChecks = [
       await openForm(page, OMNI, ".voice-add");
       await page.setFiles("#own-file", [await tmpFile(tmp, "tone.wav", toneWav(5, 0.3))]);
       await page.waitFor(`document.getElementById("own-clip-status").textContent === "Your clip is ready: 5 seconds."`, { timeout: 15_000, what: "the clip" });
-      assert.equal(await wordsNote(page), NEEDS_WORDS);
+      // A dropped clip was not read from the page: the sentence asks only for its words.
+      assert.equal(await wordsNote(page), NEEDS_TYPED);
       assert.equal(await page.eval(visible("own-transcript-optional")), false, "the words are called optional for OmniVoice");
       await page.click("#own-consent");
       assert.equal(await saveDisabled(page), true, "Save works without the words");
@@ -240,6 +243,48 @@ export const formChecks = [
       log(`the narration: ${item?.modelId} ${item?.voice}, ${item?.seconds.toFixed(1)} s, rms ${Math.round(item?.rms ?? 0)}`);
       assert.equal(item?.voice, chosen.value);
       assert.ok(item.rms > SILENCE_RMS, `the audio is silent (rms ${item.rms})`);
+    },
+  },
+  {
+    name: "the countdown starts with the recording",
+    timeout: 60_000,
+    async run(ctx) {
+      const { page, site, assert, log } = ctx;
+      await setMicrophone(ctx, "granted");
+      await openTextTool(page, site);
+      await openPane(page);
+      await openForm(page, POCKET, ".voice-add");
+      // Each text of the clip line in order, and the moment the recorder starts: a spy that calls the real start().
+      await page.eval(`(() => {
+        const seen = window.__clipSeen = [];
+        const take = window.__clipTake = (records) => { for (const r of records) for (const n of r.addedNodes) seen.push(n.textContent); };
+        window.__clipObserver = new MutationObserver(take);
+        window.__clipObserver.observe(document.getElementById("own-clip-status"), { childList: true });
+        const start = window.__realStart = MediaRecorder.prototype.start;
+        MediaRecorder.prototype.start = function (...args) {
+          take(window.__clipObserver.takeRecords());
+          seen.push("<the recorder starts>");
+          return start.apply(this, args);
+        };
+      })()`);
+      let seen;
+      try {
+        log(`the clip: ${await record(page, 4)}`);
+      } finally {
+        seen = await page.eval(`(() => {
+          window.__clipTake(window.__clipObserver.takeRecords());
+          window.__clipObserver.disconnect();
+          MediaRecorder.prototype.start = window.__realStart;
+          return window.__clipSeen;
+        })()`);
+      }
+      log(`the clip line: ${seen.join(" | ")}`);
+      assert.equal(seen[0], WAITING, "the first line after Record is not the wait for the microphone");
+      const started = seen.indexOf("<the recorder starts>");
+      const counting = seen.findIndex((line) => line.startsWith("Recording."));
+      assert.ok(started > 0 && counting > started, "the countdown showed before the recorder started");
+      await page.click("#own-cancel");
+      await page.click("#voice-close");
     },
   },
   {
@@ -298,7 +343,7 @@ export const formChecks = [
       await openForm(page, POCKET, ".voice-add");
       const line = () => page.waitFor(`(() => {
         const text = document.getElementById("own-clip-status").textContent;
-        return text && text !== "Reading the clip." && !text.startsWith("Recording.") ? text : "";
+        return text && text !== "Reading the clip." && text !== ${js(WAITING)} && !text.startsWith("Recording.") ? text : "";
       })()`, { timeout: 15_000, what: "the clip line" });
 
       await setMicrophone(ctx, "denied");
