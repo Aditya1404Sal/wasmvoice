@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildM4a } from "../site/js/audio/mp4.js";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
-import { encodeWav } from "../site/js/audio/wav.js";
+import { encodeWav, parseWav } from "../site/js/audio/wav.js";
 import { splitAdts } from "./helpers/adts.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
@@ -37,6 +37,7 @@ function find(file, path) {
     from = found.start + 8;
     to = found.end;
     if (type === "stsd") from += 8; // version/flags and entry count
+    if (type === "meta") from += 4; // version and flags
     if (type === "mp4a") from += 28; // the audio sample entry fields before the child boxes
   }
   return found;
@@ -132,21 +133,97 @@ test("macOS reads a real AAC file that we wrote", { skip: !hasAfconvert }, () =>
   }
 });
 
-test("macOS reads a file made with our encoder and its 5-byte config", { skip: !hasAfconvert }, async () => {
+/** @returns {Int16Array} the same white noise on every run */
+function noise(count) {
+  const pcm = new Int16Array(count);
+  let x = 1;
+  for (let i = 0; i < count; i++) {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    pcm[i] = ((x >>> 16) - 32768) >> 1;
+  }
+  return pcm;
+}
+
+/** @returns {number} the shift k (-limit..limit) where decoded[i + k] best matches input[i], over a window in the middle */
+function bestOffset(input, decoded, limit = 3000) {
+  const from = 8000;
+  const length = 4000;
+  let best = 0;
+  let bestScore = -Infinity;
+  for (let k = -limit; k <= limit; k++) {
+    let score = 0;
+    for (let i = from; i < from + length; i++) score += input[i] * decoded[i + k];
+    if (score > bestScore) {
+      bestScore = score;
+      best = k;
+    }
+  }
+  return best;
+}
+
+test("macOS plays a file made with our encoder from its first sample", { skip: !hasAfconvert }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "mp4-"));
   try {
-    const pcm = new Int16Array(48000);
-    for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(16384 * Math.sin((2 * Math.PI * 440 * i) / 24000));
+    const pcm = noise(48000);
     const enc = await createAacEncoder({ sampleRate: 24000, bitrate: 48000, loadModule });
     const frames = [...enc.encode(pcm), ...enc.flush()];
-    const file = buildM4a({ sampleRate: 24000, channels: 1, audioSpecificConfig: enc.audioSpecificConfig, frames });
+    const file = buildM4a({
+      sampleRate: 24000,
+      channels: 1,
+      audioSpecificConfig: enc.audioSpecificConfig,
+      frames,
+      priming: enc.priming,
+      sampleCount: pcm.length,
+    });
     enc.close();
     writeFileSync(join(dir, "enc.m4a"), file);
     const info = execFileSync("afinfo", [join(dir, "enc.m4a")]).toString();
-    console.log(info.split("\n").filter((l) => /Data format|estimated duration/.test(l)).join("\n"));
+    console.log(info.split("\n").filter((l) => /Data format|estimated duration|valid frames/.test(l)).join("\n"));
     assert.match(info, /1 ch,\s+24000 Hz, '?aac '?/);
-    assert.ok(Math.abs(Number(/estimated duration: ([0-9.]+)/.exec(info)[1]) - 2.0) < 0.15);
+    assert.ok(Math.abs(Number(/estimated duration: ([0-9.]+)/.exec(info)[1]) - 2.0) < 0.01);
+
+    execFileSync("afconvert", ["-f", "WAVE", "-d", "LEI16", join(dir, "enc.m4a"), join(dir, "dec.wav")]);
+    const decoded = parseWav(readFileSync(join(dir, "dec.wav"))).pcm;
+    console.log(`decoded ${decoded.length} samples, best offset ${bestOffset(pcm, decoded)}`);
+    assert.ok(Math.abs(decoded.length - pcm.length) <= 1, `${decoded.length} samples`);
+    assert.ok(Math.abs(bestOffset(pcm, decoded)) <= 2, `shift ${bestOffset(pcm, decoded)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("an edit list skips the priming and plays sampleCount samples", () => {
+  const file = build({ priming: 1024, sampleCount: 3000 });
+  const elst = find(file, ["moov", "trak", "edts", "elst"]);
+  assert.equal(u32(file, elst.start + 8), 0, "version 0, no flags");
+  assert.equal(u32(file, elst.start + 12), 1, "one entry");
+  assert.equal(u32(file, elst.start + 16), 3000, "segment duration");
+  assert.equal(u32(file, elst.start + 20), 1024, "media time");
+  assert.equal(u32(file, elst.start + 24), 0x00010000, "media rate 1.0");
+  assert.equal(u32(file, find(file, ["moov", "mvhd"]).start + 24), 3000);
+  assert.equal(u32(file, find(file, ["moov", "trak", "tkhd"]).start + 28), 3000);
+  assert.equal(u32(file, find(file, ["moov", "trak", "mdia", "mdhd"]).start + 24), 3072, "media duration stays the frame sum");
+});
+
+test("the gapless tag iTunSMPB carries the priming, the remainder and the sample count", () => {
+  const file = build({ priming: 1024, sampleCount: 1500 }); // frames last 3072 in all, so the remainder is 548
+  const ilst = find(file, ["moov", "udta", "meta", "ilst"]);
+  const item = boxes(file, ilst.start + 8, ilst.end).find((b) => b.type === "----");
+  assert.ok(item, "the ---- item is missing");
+  const children = boxes(file, item.start + 8, item.end);
+  const text = (type) => {
+    const b = children.find((c) => c.type === type);
+    return Buffer.from(file.subarray(b.start + 12, b.end)).toString();
+  };
+  assert.equal(text("mean"), "com.apple.iTunes");
+  assert.equal(text("name"), "iTunSMPB");
+  const data = children.find((b) => b.type === "data");
+  assert.equal(u32(file, data.start + 8), 1, "UTF-8 text");
+  const value = Buffer.from(file.subarray(data.start + 16, data.end)).toString();
+  assert.equal(
+    value,
+    " 00000000 00000400 00000224 00000000000005DC" + " 00000000".repeat(8),
+  );
+  assert.equal(boxes(build()).length, 3);
+  assert.ok(!Buffer.from(build()).includes("iTunSMPB"), "no tag without priming and sampleCount");
 });

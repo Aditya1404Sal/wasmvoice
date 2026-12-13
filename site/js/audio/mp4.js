@@ -40,16 +40,36 @@ function esds(config) {
   return fullBox("esds", 0, es);
 }
 
-/** The iTunes-style metadata that holds the title. */
-function titleBoxes(title) {
-  const data = box("data", u32s(1, 0), encoder.encode(title)); // type 1 = UTF-8, locale 0
-  const hdlr = fullBox("hdlr", 0, zeros(4), encoder.encode("mdir"), encoder.encode("appl"), zeros(9));
-  return box("udta", fullBox("meta", 0, hdlr, box("ilst", box("©nam", data))));
+const ascii = (text) => encoder.encode(text);
+const hex = (n, digits) => n.toString(16).toUpperCase().padStart(digits, "0");
+
+/** The iTunes-style metadata: items such as the title and the gapless tag. */
+function metaBoxes(items) {
+  const hdlr = fullBox("hdlr", 0, zeros(4), ascii("mdir"), ascii("appl"), zeros(9));
+  return box("udta", fullBox("meta", 0, hdlr, box("ilst", ...items)));
+}
+
+const textItem = (type, text) => box(type, box("data", u32s(1, 0), encoder.encode(text))); // type 1 = UTF-8, locale 0
+
+/** Apple's gapless tag: encoder delay, padding at the end and the real sample count, as iTunes writes it. */
+function gaplessItem(priming, remainder, sampleCount) {
+  const text = ` 00000000 ${hex(priming, 8)} ${hex(remainder, 8)} ${hex(sampleCount, 16)}` + " 00000000".repeat(8);
+  return box(
+    "----",
+    fullBox("mean", 0, ascii("com.apple.iTunes")),
+    fullBox("name", 0, ascii("iTunSMPB")),
+    box("data", u32s(1, 0), ascii(text)),
+  );
 }
 
 /** @returns {Uint8Array} the moov box; its size does not depend on `chunkOffset` */
-function moov({ sampleRate, channels, audioSpecificConfig, frames, title }, chunkOffset) {
-  const duration = frames.reduce((n, f) => n + f.duration, 0);
+function moov({ sampleRate, channels, audioSpecificConfig, frames, title, priming, sampleCount }, chunkOffset) {
+  const mediaDuration = frames.reduce((n, f) => n + f.duration, 0);
+  const edited = priming !== undefined && sampleCount !== undefined;
+  const items = [];
+  if (title) items.push(textItem("\u00a9nam", title));
+  if (edited) items.push(gaplessItem(priming, mediaDuration - priming - sampleCount, sampleCount));
+  const duration = edited ? sampleCount : mediaDuration; // movie and track duration, in samples
   /** @type {[number, number][]} count and duration of each run of equal frame durations */
   const runs = [];
   for (const { duration: d } of frames) {
@@ -81,13 +101,14 @@ function moov({ sampleRate, channels, audioSpecificConfig, frames, title }, chun
   );
   const mdia = box(
     "mdia",
-    fullBox("mdhd", 0, u32s(0, 0, sampleRate, duration), Uint8Array.of(0x55, 0xc4, 0, 0)), // language "und"
+    fullBox("mdhd", 0, u32s(0, 0, sampleRate, mediaDuration), Uint8Array.of(0x55, 0xc4, 0, 0)), // language "und"
     fullBox("hdlr", 0, zeros(4), encoder.encode("soun"), zeros(12), encoder.encode("SoundHandler"), zeros(1)),
     minf,
   );
   const trak = box(
     "trak",
     fullBox("tkhd", 3, u32s(0, 0, 1, 0, duration), zeros(8), Uint8Array.of(0, 0, 0, 0, 1, 0, 0, 0), MATRIX, zeros(8)),
+    ...(edited ? [box("edts", fullBox("elst", 0, u32s(1, sampleCount, priming, 0x00010000)))] : []),
     mdia,
   );
   const mvhd = fullBox(
@@ -99,13 +120,15 @@ function moov({ sampleRate, channels, audioSpecificConfig, frames, title }, chun
     zeros(24), // pre-defined
     u32s(2), // next track id
   );
-  return box("moov", mvhd, trak, ...(title ? [titleBoxes(title)] : []));
+  return box("moov", mvhd, trak, ...(items.length ? [metaBoxes(items)] : []));
 }
 
 /**
  * Writes an .m4a file: ftyp, moov, mdat.
  * @param {{ sampleRate: number, channels: number, audioSpecificConfig: Uint8Array,
- *   frames: { data: Uint8Array, duration: number }[], title?: string }} input `duration` is in samples
+ *   frames: { data: Uint8Array, duration: number }[], title?: string, priming?: number, sampleCount?: number }} input
+ *   `duration` is in samples. With `priming` (samples to skip) and `sampleCount` (samples to play) the track gets an
+ *   edit list, so players drop the encoder delay and the padding at the end.
  * @returns {Uint8Array}
  */
 export function buildM4a(input) {

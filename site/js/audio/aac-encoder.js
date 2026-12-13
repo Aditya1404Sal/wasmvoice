@@ -4,6 +4,7 @@
 /**
  * @typedef {object} AacEncoder
  * @property {Uint8Array} audioSpecificConfig
+ * @property {number} priming samples at the start of the decoded output that are encoder delay, for the M4A edit list
  * @property {(pcm: Int16Array) => AacFrame[]} encode
  * @property {() => AacFrame[]} flush
  * @property {() => void} close
@@ -53,6 +54,7 @@ export async function createAacEncoder({ sampleRate, bitrate, loadModule = () =>
 
   return {
     audioSpecificConfig,
+    priming: 1024, // FFmpeg's AAC encoder always sets initial_padding to 1024
     encode(pcm) {
       const out = [];
       for (let at = 0; at < pcm.length; ) {

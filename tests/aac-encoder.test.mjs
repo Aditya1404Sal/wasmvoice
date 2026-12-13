@@ -108,3 +108,9 @@ test("it is fast enough for a book", async (t) => {
   t.diagnostic(`60 s of audio in ${seconds.toFixed(2)} s: ${(60 / seconds).toFixed(1)}x real time, ${frames} frames`);
   assert.ok(seconds < 3, `${seconds.toFixed(2)} s`);
 });
+
+test("the encoder reports its priming", async () => {
+  const enc = await createAacEncoder({ sampleRate: 24000, bitrate: 48000, loadModule });
+  assert.equal(enc.priming, 1024);
+  enc.close();
+});
