@@ -38,10 +38,8 @@ The AAC encoder in `site/codec/aac/` is FFmpeg's (n9.1, built by `engine/aac/bui
 
 Only on the owner's word, and the test site first.
 
-    node deploy/stage-site.mjs                         # builds .deploy/site
-    node deploy/scan.mjs                               # must print "scan clean"
-    deploy/wr.sh --config deploy/wrangler.test.jsonc deploy
+    deploy/wr.sh deploy test                           # stages, scans, then deploys wasmvoice-test
     deploy/smoke.sh https://test.wasmvoice.com
     node deploy/smoke-page.mjs https://test.wasmvoice.com
 
-`wr.sh` refuses any Worker name except `wasmvoice-test` and `wasmvoice`. The live site uses `deploy/wrangler.jsonc`.
+`wr.sh` takes only `deploy test`, `deploy live`, `versions test` and `versions live`; any other form exits 2. A deploy stages the site, runs the scan (`node deploy/scan.mjs --require-env`) and stops on any finding. The live site uses `deploy/wrangler.live.jsonc`.

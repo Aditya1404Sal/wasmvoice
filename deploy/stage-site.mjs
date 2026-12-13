@@ -18,31 +18,45 @@ The Corresponding Source:
 The full notices are at /notices.html.
 `;
 
-/** @param {string} dir @returns {string[]} every file below dir */
-function filesBelow(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? filesBelow(join(dir, e.name)) : [join(dir, e.name)]);
+/** @param {string} dir @param {string} lab @returns {string[]} the files of site/ that are served */
+function servedSiteFiles(dir, lab) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const path = join(dir, e.name);
+    if (path === lab || e.name === ".DS_Store") return [];
+    return e.isDirectory() ? servedSiteFiles(path, lab) : [path];
+  });
 }
 
-/** Builds the deploy folder at `out`; throws when a family folder or a file is missing, or a file is too big. */
+/**
+ * Builds the deploy folder at `out`. Every check runs before the old folder is touched, and a failure
+ * while copying removes the folder, so a failed stage never leaves a folder that looks complete.
+ */
 export function stageSite(out = join(REPO, ".deploy", "site")) {
   const families = Object.keys(JSON.parse(readFileSync(join(REPO, "engine/families.json"), "utf8")).families);
   for (const f of families) {
-    const dir = join(REPO, "site/engine", f);
-    if (!existsSync(join(dir, "audiocpp_cli.wasm"))) throw new Error(`the engine folder site/engine/${f}/ is missing`);
+    if (!existsSync(join(REPO, "site/engine", f, "audiocpp_cli.wasm"))) throw new Error(`the engine folder site/engine/${f}/ is missing`);
   }
   if (!existsSync(join(REPO, "site/codec/aac/aac.wasm"))) throw new Error("site/codec/aac/aac.wasm is missing");
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
-  const lab = join(REPO, "site/lab");
-  cpSync(join(REPO, "site"), out, { recursive: true, filter: (src) => src !== lab && !src.endsWith(".DS_Store") });
-  for (const { from, as } of SOURCE_FILES) {
-    mkdirSync(dirname(join(out, as)), { recursive: true });
-    cpSync(join(REPO, from), join(out, as));
+  const sources = [
+    ...servedSiteFiles(join(REPO, "site"), join(REPO, "site/lab")),
+    ...SOURCE_FILES.map(({ from }) => join(REPO, from)),
+  ];
+  for (const file of sources) {
+    if (statSync(file).size > MAX_BYTES) throw new Error(`${file.slice(REPO.length)} is above 25 MiB`);
   }
-  writeFileSync(join(out, "engine/kokoro_tts/README.txt"), KOKORO_README);
-  for (const file of filesBelow(out)) {
-    if (statSync(file).size > MAX_BYTES) throw new Error(`${file.slice(out.length + 1)} is above 25 MiB`);
+  rmSync(out, { recursive: true, force: true });
+  try {
+    mkdirSync(out, { recursive: true });
+    const lab = join(REPO, "site/lab");
+    cpSync(join(REPO, "site"), out, { recursive: true, filter: (src) => src !== lab && !src.endsWith(".DS_Store") });
+    for (const { from, as } of SOURCE_FILES) {
+      mkdirSync(dirname(join(out, as)), { recursive: true });
+      cpSync(join(REPO, from), join(out, as));
+    }
+    writeFileSync(join(out, "engine/kokoro_tts/README.txt"), KOKORO_README);
+  } catch (e) {
+    rmSync(out, { recursive: true, force: true });
+    throw e;
   }
   return out;
 }

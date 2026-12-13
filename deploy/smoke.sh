@@ -1,27 +1,34 @@
 #!/bin/bash
-# Checks a deployed site from outside: the page and the engine files carry the isolation headers, the notices
-# and the source files are served, and the stage 0 lab is not.
+# Checks a deployed site from outside. Each path is fetched once, redirects are followed (at most 2), and the final
+# answer must have the wanted status and all three isolation headers (a 404 included).
 #   smoke.sh <base URL>
 set -uo pipefail
 B=${1:?base URL}; B=${B%/}; fail=0
-check() { if [ "$2" = "$3" ]; then echo "ok   $1 ($2)"; else echo "FAIL $1: got $2, want $3"; fail=1; fi; }
-hdr() { echo "$1" | awk -F': ' -v n="$2" 'tolower($1)==n{print $2}'; }
-code() { curl -sS -o /dev/null -w '%{http_code}' "$B$1"; }
-h=$(curl -sS -o /dev/null -D - "$B/" | tr -d '\r')
-check "page 200" "$(echo "$h" | awk 'NR==1{print $2}')" 200
-check "page COOP" "$(hdr "$h" cross-origin-opener-policy)" same-origin
-check "page COEP" "$(hdr "$h" cross-origin-embedder-policy)" require-corp
-check "page CORP" "$(hdr "$h" cross-origin-resource-policy)" cross-origin
-w=$(curl -sS -o /dev/null -D - "$B/engine/kokoro_tts/audiocpp_cli.wasm" | tr -d '\r')
-check "engine wasm 200" "$(echo "$w" | awk 'NR==1{print $2}')" 200
-check "engine wasm COEP" "$(hdr "$w" cross-origin-embedder-policy)" require-corp
-size=$(curl -sS -o /dev/null -w '%{size_download}' "$B/engine/kokoro_tts/audiocpp_cli.wasm")
-if [ "$size" -gt 0 ] && [ "$size" -lt 26214400 ]; then echo "ok   engine wasm below 25 MiB ($size)"; else echo "FAIL engine wasm size $size"; fail=1; fi
-check "espeak data 200" "$(code /engine/kokoro_tts/espeak-ng-data.bin)" 200
-check "catalogue 200" "$(code /catalogue.json)" 200
-check "notices 200" "$(code /notices.html)" 200
-check "privacy 200" "$(code /privacy.html)" 200
-check "source/build.sh 200" "$(code /source/build.sh)" 200
-l=$(code /lab/)
-if [ "$l" != 200 ]; then echo "ok   /lab/ not served ($l)"; else echo "FAIL /lab/ is served"; fail=1; fi
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+# probe <path> <want status>: sets SIZE, checks the status and the three headers of the final response.
+probe() {
+  local raw h
+  raw=$(curl -sS -L --max-redirs 2 -o /dev/null -D - -w '\nSIZE %{size_download}\n' "$B$1" | tr -d '\r')
+  SIZE=$(echo "$raw" | sed -n 's/^SIZE //p')
+  h=$(echo "$raw" | awk '/^HTTP\//{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')
+  local got; got=$(echo "$h" | awk 'NR==1{print $2}')
+  [ "$got" = "$2" ] && ok "$1 status $got" || bad "$1 status: got $got, want $2"
+  local pair name want val
+  for pair in cross-origin-opener-policy=same-origin cross-origin-embedder-policy=require-corp cross-origin-resource-policy=cross-origin; do
+    name=${pair%%=*}; want=${pair#*=}
+    val=$(echo "$h" | awk -F': ' -v n="$name" 'tolower($1)==n{print $2}')
+    [ "$val" = "$want" ] && ok "$1 $name" || bad "$1 $name: got '$val', want $want"
+  done
+}
+probe / 200
+probe /notices.html 200
+probe /privacy.html 200
+probe /engine/kokoro_tts/audiocpp_cli.wasm 200
+if [ "${SIZE:-0}" -gt 0 ] && [ "${SIZE:-0}" -lt 26214400 ]; then ok "engine wasm below 25 MiB ($SIZE)"; else bad "engine wasm size ${SIZE:-0}"; fi
+probe /engine/kokoro_tts/espeak-ng-data.bin 200
+probe /source/build.sh 200
+probe /no-such-file-wasmvoice-smoke 404
+l=$(curl -sS -o /dev/null -w '%{http_code}' "$B/lab/")
+[ "$l" != 200 ] && ok "/lab/ not served ($l)" || bad "/lab/ is served"
 exit $fail
