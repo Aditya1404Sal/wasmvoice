@@ -8,3 +8,4 @@ engine/aac/.src/
 engine/aac/.build/
 site/codec/aac/aac.js
 site/codec/aac/aac.wasm
+.browser-report/
