@@ -301,13 +301,15 @@ On the owner's Mac this gives Supertonic 3 for both purposes, and marks OmniVoic
 ### 6.10 Voices
 
 - **Built-in voices:** each catalogue entry lists them. A "Listen" button plays a short sample that is made on the device.
-- **Voice from a description:** OmniVoice only (for example "female, young adult, moderate pitch"). **Designer's call:** in the first version this is a plain text field in the voice view of OmniVoice.
+- **Voice from a description:** OmniVoice only (for example "female, young adult, moderate pitch"). **Designer's call:** in the first version this is a plain text field in the voice view of OmniVoice. (replaced 2026-12-14: see the next point)
+- **(2026-12-14, ruling P4-R15)** "Describe a voice" is a set of lists built from OmniVoice's own words: gender, age, pitch, style (normal or whisper) and an optional accent. The page joins the choices into the description, for example "female, young adult, moderate pitch". OmniVoice refuses any other word (for example "older"), so a plain text field would save voices that cannot speak.
 - **Your own voice (owner decision: in the first version):**
   - A person records approximately 15 seconds, or drops an audio clip. The page shows a text to read aloud.
   - The person must tick: "This is my own voice, or I have the permission of the speaker." Without the tick, the voice cannot be saved.
   - The clip is converted to the model's sample rate in the page. The voice is stored in `voices/` on the device and is never sent anywhere.
   - **PocketTTS:** the voice is prepared one time in a separate engine run (`--voice-state-out`), and stored as a voice file of approximately 9 MB.
-  - **OmniVoice:** the clip is stored and given to each run (`--voice-ref`). A transcript of the clip is optional, so a dropped clip needs no text. The engine uses at most 15 seconds of a long clip.
+  - **OmniVoice:** the clip is stored and given to each run (`--voice-ref`). A transcript of the clip is optional, so a dropped clip needs no text. (replaced 2026-12-14: see the next point) The engine uses at most 15 seconds of a long clip.
+  - **(2026-12-14, ruling P4-R16)** OmniVoice needs the words of the clip: the engine refuses a clip without them (`--request-option reference_text=<words>`). A recording keeps the text read aloud as its words when the clip is long enough to hold it; for a dropped clip, the person types what it says. A clip without words is used by PocketTTS only: PocketTTS takes any clip, and OmniVoice does not offer a clip without words.
   - Supertonic 3 and Kokoro cannot do this. The interface says so where the person selects "Use your own voice".
 
 ### 6.11 Screens
