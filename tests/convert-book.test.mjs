@@ -281,3 +281,20 @@ test("a book with a voice that has a file mounts it in every run", async () => {
   assert.ok(calls.length >= 2);
   for (const call of calls) assert.deepEqual(call.files.map((f) => f.mount), ["/model.gguf", "/alba.safetensors"]);
 });
+
+test("recordSpeed gets each chapter's audio and work, and speedFor plans the runs", async () => {
+  const { deps, shelf, item, engineCalls } = await setup();
+  const base = deps.runEngine;
+  deps.runEngine = Object.assign(async (o) => { await new Promise((r) => setTimeout(r, 5)); return base(o); }, { calls: base.calls });
+  const recorded = [];
+  const asked = [];
+  deps.speedFor = (model) => { asked.push(model.id); return 1000; };
+  deps.recordSpeed = (id, measure) => recorded.push([id, measure]);
+  assert.equal(await convertBook({ id: item.id, deps }), "ready");
+  // entry.referenceSpeed is 0.001 (a run for each chunk); speedFor makes one run for each chapter.
+  assert.equal(engineCalls.length, 2);
+  assert.ok(asked.length > 0 && asked.every((id) => id === entry.id));
+  assert.deepEqual(recorded.map(([id, m]) => [id, m.audioSeconds]), [[entry.id, 3], [entry.id, 2]]);
+  assert.ok(recorded.every(([, m]) => m.workSeconds > 0.003));
+  assert.equal((await shelf.get(item.id)).state, "ready");
+});

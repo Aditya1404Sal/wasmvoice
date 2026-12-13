@@ -235,3 +235,28 @@ test("a stereo result is refused before encodeM4a", async () => {
   await assert.rejects(narrate({ ...base, text: "One.", deps: { ...deps, runEngine: stereo } }), { name: "NarrationError" });
   assert.equal(encodeCalls.length, 0);
 });
+
+const slowly = (runEngine) => Object.assign(async (options) => {
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  return runEngine(options);
+}, { calls: runEngine.calls });
+
+test("onMeasured gets the summed audio and the page-side work of all runs", async () => {
+  const { deps, base, engineCalls } = setup();
+  deps.runEngine = slowly(deps.runEngine);
+  const measures = [];
+  await narrate({ ...base, speed: 0.001, onMeasured: (m) => measures.push(m) });
+  assert.equal(engineCalls.length, 2);
+  assert.equal(measures.length, 1);
+  assert.equal(measures[0].audioSeconds, 2.15);
+  assert.ok(measures[0].workSeconds > 0.008);
+});
+
+test("the given speed plans the runs", async () => {
+  const fast = setup();
+  await narrate({ ...fast.base, speed: 32 });
+  const slow = setup();
+  await narrate({ ...slow.base, speed: 0.001 });
+  assert.equal(fast.engineCalls.length, 1);
+  assert.equal(slow.engineCalls.length, 2);
+});
