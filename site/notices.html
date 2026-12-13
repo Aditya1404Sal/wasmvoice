@@ -57,12 +57,13 @@
   </section>
 
   <h2 id="parts">Parts inside the engine files</h2>
-  <p>Each engine file is one program built from the parts below. Each part has its licence text on this site and its copyright line. The sources of all of them are on this site, at <a href="/source/index.html">/source/</a>.</p>
+  <p>Each engine file is one program built from the parts below. Each part has its licence text on this site and its copyright line. <a href="/source/index.html">/source/</a> on this site holds the source of audio.cpp (with the libraries in its external/ folder), eSpeak-ng 1.52.0, FFmpeg n9.1 and our build files. The other parts come with the build tools, and their source is upstream: <a href="https://github.com/emscripten-core/emscripten/tree/e13ee988ce3d87a738dd8f3661d02223308c412a">Emscripten 6.0.13</a> (with musl, dlmalloc and the LLVM runtime libraries) and <a href="https://dawn.googlesource.com/dawn/+log/31e25af254ab572c77054edec4946d2244e184dd">Dawn</a> (emdawnwebgpu and webgpu.h).</p>
   <section class="notice">
     <h3>engine/supertonic/, engine/kokoro_tts/, engine/pocket_tts/ and engine/omnivoice/ (each audiocpp_cli.wasm and audiocpp_cli.js)</h3>
     <ul>
       <li class="part"><b>audio.cpp</b> at commit 5c3becb: <a href="/licenses/audio.cpp-Apache-2.0.txt">Apache-2.0</a>. Copyright 2026 ShugoAI LLC.</li>
       <li class="part"><b>llama_tokenizer</b> (audio.cpp's folder external/llama_tokenizer): it has no licence file and no copyright line of its own in audio.cpp's tree, so it comes with audio.cpp under <a href="/licenses/audio.cpp-Apache-2.0.txt">Apache-2.0</a>, Copyright 2026 ShugoAI LLC. Its parts appear to come from llama.cpp, so llama.cpp's notice is here too: <a href="/licenses/llama.cpp-MIT.txt">MIT</a>, Copyright (c) 2023-2026 The ggml authors (the LICENSE file of llama.cpp at commit 5e2a182d83913362371493031fe8f3a0c3aa1d82, SHA-256 94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d).</li>
+      <li class="part"><b>pocketfft</b> (FFT code inside audio.cpp, in src/framework/audio/detail/speech_fft_internal.h): <a href="/licenses/pocketfft-BSD-3-Clause.txt">BSD-3-Clause</a>. Copyright (C) 2010-2024 Max-Planck-Society; Copyright (C) 2019-2020 Peter Bell; Copyright (C) 2003, 2007-14 Matteo Frigo and Massachusetts Institute of Technology; Copyright (C) 2024 Tan Ping Liang, Peter Bell; Copyright (C) 2024 Cris Luengo.</li>
       <li class="part"><b>ggml</b> (audio.cpp's external/ggml, with its CPU and WebGPU backends): <a href="/licenses/ggml-MIT.txt">MIT</a>. Copyright (c) 2023-2026 The ggml authors.</li>
       <li class="part"><b>libyaml</b> 0.2.5 (external/libyaml): <a href="/licenses/libyaml-MIT.txt">MIT</a>. Copyright (c) 2017-2020 Ingy döt Net, Copyright (c) 2006-2016 Kirill Simonov.</li>
       <li class="part"><b>cJSON</b> (external/cJSON): <a href="/licenses/cJSON-MIT.txt">MIT</a>. Copyright (c) 2009-2017 Dave Gamble and cJSON contributors.</li>

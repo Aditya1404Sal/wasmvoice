@@ -220,12 +220,13 @@ test("deploy stages, scans, then runs wrangler with fixed arguments, a clean env
 test("proxy, TLS and CA variables do not reach wrangler", () => {
   const ca = join(tmp, "ca.pem"); writeFileSync(ca, "");
   const dropped = { HTTP_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", All_Proxy: "socks5://127.0.0.1:9", NO_PROXY: "*",
-    no_proxy: "*", http_proxy: "http://127.0.0.1:9", NODE_TLS_REJECT_UNAUTHORIZED: "0", NODE_EXTRA_CA_CERTS: ca, SSL_CERT_FILE: ca, SSL_CERT_DIR: tmp };
+    no_proxy: "*", http_proxy: "http://127.0.0.1:9", NODE_TLS_REJECT_UNAUTHORIZED: "0", NODE_EXTRA_CA_CERTS: ca, SSL_CERT_FILE: ca, SSL_CERT_DIR: tmp,
+    NODE_USE_SYSTEM_CA: "1" };
   const r = run("deploy/wr.sh", ["versions", "test"], { WRANGLER_BIN: fakeWrangler(), WASMVOICE_CF_ENV: goodEnv(), ...dropped });
   assert.equal(r.status, 0, r.stderr);
   const names = /^ENV: (.*)$/m.exec(r.stdout)[1].split(" ").filter(Boolean);
   assert.ok(names.includes("CLOUDFLARE_API_TOKEN") && names.includes("PATH"), names.join(" "));
-  for (const n of names) assert.ok(!/^(https?_proxy|all_proxy|no_proxy|node_tls_reject_unauthorized|node_extra_ca_certs|ssl_cert_file|ssl_cert_dir)$/i.test(n), n);
+  for (const n of names) assert.ok(!/^(https?_proxy|all_proxy|no_proxy|node_tls_reject_unauthorized|node_extra_ca_certs|node_use_system_ca|ssl_cert_file|ssl_cert_dir)$/i.test(n), n);
 });
 
 test("a deploy scan fails when git has no user.email", () => {

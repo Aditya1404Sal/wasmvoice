@@ -80,7 +80,10 @@ test("the parts list covers every engine folder and the AAC encoder", () => {
   for (const family of Object.keys(JSON.parse(read("engine/families.json")).families))
     assert.ok(section.includes(`engine/${family}/`), family);
   assert.ok(section.includes("codec/aac/"));
-  for (const name of ["ggml", "libyaml", "cJSON", "utf8proc", "SentencePiece", "protobuf-lite", "darts-clone", "Abseil",
+  assert.ok(section.includes('href="/licenses/pocketfft-BSD-3-Clause.txt"'));
+  // /source/ hosts only audio.cpp, eSpeak-ng, FFmpeg and our build files; the other parts' sources are upstream.
+  assert.ok(!/sources of all of them are on this site/.test(pages.notices));
+  for (const name of ["ggml", "pocketfft", "libyaml", "cJSON", "utf8proc", "SentencePiece", "protobuf-lite", "darts-clone", "Abseil",
     "Dawn", "Emscripten", "musl", "libc++", "compiler-rt", "eSpeak-ng", "FFmpeg"]) assert.ok(section.includes(name), name);
 });
 test("the notices and the AAC README point to the source on this site", () => {

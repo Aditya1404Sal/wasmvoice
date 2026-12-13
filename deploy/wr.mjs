@@ -20,7 +20,7 @@ export const TARGETS = {
 // what wrangler deploys, so the guard refuses it.
 const CONFIG_KEYS = ["name", "compatibility_date", "assets", "workers_dev", "preview_urls", "routes"];
 // Names of variables that point wrangler's requests at a proxy or change how it checks TLS certificates (any case).
-const NETWORK_VARS = /^(https?_proxy|all_proxy|no_proxy|node_tls_reject_unauthorized|node_extra_ca_certs|ssl_cert_file|ssl_cert_dir)$/i;
+const NETWORK_VARS = /^(https?_proxy|all_proxy|no_proxy|node_tls_reject_unauthorized|node_extra_ca_certs|node_use_system_ca|ssl_cert_file|ssl_cert_dir)$/i;
 
 /** Parses JSONC (comments and trailing commas allowed) and throws on a duplicate key in any object. */
 export function parseJsonc(text) {
