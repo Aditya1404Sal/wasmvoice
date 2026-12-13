@@ -10,7 +10,6 @@ const book = (modelId, voice, language) => ({ modelId, voice, language });
 test("a book whose model cannot speak its language says so, from the catalogue", () => {
   const reason = unusableReason(book("supertonic-3-f16", "M1", "sw"), findModel(cat, "supertonic-3-f16"));
   assert.match(reason, /cannot speak the language of this book/);
-  assert.match(reason, /Change voice/);
 });
 
 test("a voice that left the catalogue has its own reason", () => {

@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 /** Characters of text for one second of speech (planRuns' default). */
 const CHARS_PER_SECOND = 16;
 const GONE = "This voice is no longer available. Choose another voice.";
-const CANNOT_SPEAK = "This voice cannot speak the language of this book. Use Change voice to choose another.";
+const CANNOT_SPEAK = "This voice cannot speak the language of this book. Choose another language.";
 
 /**
  * Why a book cannot go on with its voice, from the catalogue (not stored): the voice left the catalogue, or its
