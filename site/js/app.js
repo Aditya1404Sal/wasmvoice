@@ -17,6 +17,8 @@ import { createShelfView } from "./ui/shelf-view.js";
 import { createBooksTool } from "./ui/books-tool.js";
 import { createManageView } from "./ui/manage-view.js";
 import { createPlayer } from "./ui/player.js";
+import { deviceKey, browserVersion } from "./device/device-result.js";
+import { createSpeedStore, speedOf } from "./device/speeds.js";
 
 const MODEL_ID = "supertonic-3-f16";
 const MIRROR_KEY = "wasmvoice.mirror";
@@ -30,6 +32,26 @@ start().catch((e) => {
   console.error(e);
   $("loading").textContent = `The page could not start: ${e?.message ?? e}`;
 });
+
+/** The measured speeds under the device key; the GPU test (not run here) sets `score`. */
+async function createSpeeds() {
+  let key = "unknown";
+  try {
+    const adapter = await navigator.gpu.requestAdapter();
+    key = deviceKey({ adapterInfo: adapter.info, browserVersion: await browserVersion() });
+  } catch { /* an unknown device: the speeds are kept under one key */ }
+  const store = createSpeedStore(localStorage, key);
+  return {
+    key,
+    /** @type {number | null} */
+    score: null,
+    measured: () => store.get(),
+    record: (modelId, measure) => store.record(modelId, measure),
+    speedOf(model) {
+      return speedOf(model, { score: this.score, measured: store.get() });
+    },
+  };
+}
 
 async function start() {
   const { ok, missing } = checkFeatures(await probeFeatures());
@@ -53,7 +75,13 @@ async function start() {
 
   const ensureModel = (model, options) => store.ensure(model, options);
   const deps = { ensureModel, runEngine, encodeM4a, shelf };
-  const bookDeps = { shelf, entryFor, ensureModel, runEngine, openSegmentEncoder, joinSegments };
+  // The speeds of this device. Task 5 sets `speeds.score` from the device test; until then every speed is the reference speed.
+  const speeds = await createSpeeds();
+  const bookDeps = {
+    shelf, entryFor, ensureModel, runEngine, openSegmentEncoder, joinSegments,
+    speedFor: (model) => speeds.speedOf(model).speed,
+    recordSpeed: (modelId, measure) => speeds.record(modelId, measure),
+  };
 
   /** The selected book or narration; a newer `seq` makes an older selection that still reads come to nothing. */
   const selection = { id: null, seq: 0 };
@@ -156,7 +184,8 @@ async function start() {
       // A short job: it runs at the next run boundary of a book in work, inside the queue's engine lock.
       if (queue.converting() !== null) tool.showStatus(WAITING);
       const item = await queue.runShort((jobSignal) => narrate({
-        text, entry, language, voice, speed: entry.referenceSpeed, deps, signal: jobSignal,
+        text, entry, language, voice, speed: speeds.speedOf(entry).speed, deps, signal: jobSignal,
+        onMeasured: (measure) => speeds.record(entry.id, measure),
         onProgress: (progress) => {
           tool.showProgress(progress);
           // The item is on the shelf from the first speech event (after the model); each new phase shows its state.

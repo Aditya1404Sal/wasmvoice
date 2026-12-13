@@ -10,6 +10,7 @@ import { GAP_SECONDS, loadModel, throwIfAborted } from "../text/narration.js";
 
 /** Silence at the end of each chapter, so the M4B pauses between chapters. */
 export const CHAPTER_END_SECONDS = 1;
+const WAV_HEADER_BYTES = 44;
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
@@ -25,6 +26,8 @@ export const CHAPTER_END_SECONDS = 1;
  *   runEngine: typeof import("../engine/engine-client.js").runEngine,
  *   openSegmentEncoder: typeof import("../audio/encoder-client.js").openSegmentEncoder,
  *   joinSegments: typeof import("../audio/encoder-client.js").joinSegments,
+ *   speedFor?: (entry: ModelEntry) => number,
+ *   recordSpeed?: (modelId: string, measure: { audioSeconds: number, workSeconds: number }) => void,
  * }} BookDeps
  */
 
@@ -83,6 +86,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
   const texts = await shelf.readBookText(id);
   const args = engineArgs(entry, { language, voice });
   const { sampleRate } = entry;
+  const speed = deps.speedFor?.(entry) ?? entry.referenceSpeed;
   const gap = Math.round(GAP_SECONDS * sampleRate);
 
   /** @returns {Promise<"ready" | "failed" | "paused">} */
@@ -98,7 +102,9 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
     });
     speech(done);
 
-    for (const lines of planRuns(chunks.slice(done), { speed: entry.referenceSpeed })) {
+    let audioSeconds = 0;
+    let workSeconds = 0;
+    for (const lines of planRuns(chunks.slice(done), { speed })) {
       if ((await betweenRuns()) === "pause") {
         await shelf.update(id, (latest) => ({
           state: "paused",
@@ -111,6 +117,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
       const first = done; // the engine counts the lines of each run from 0
       const encoder = deps.openSegmentEncoder({ sampleRate, signal });
       let bytes;
+      const started = performance.now();
       try {
         await deps.runEngine({
           engineUrl: engineUrlFor(entry), files, env: entry.env ?? {}, args, lines, signal,
@@ -118,10 +125,12 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
             const at = first + index;
             if (at > 0) encoder.pushSilence(gap);
             encoder.pushWav(wav);
+            audioSeconds += (wav.length - WAV_HEADER_BYTES) / 2 / sampleRate;
             if (at === chunks.length - 1) encoder.pushSilence(CHAPTER_END_SECONDS * sampleRate);
             speech(at + 1);
           },
         });
+        workSeconds += (performance.now() - started) / 1000;
         bytes = await encoder.finish();
       } catch (e) {
         encoder.close();
@@ -141,6 +150,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
     const { m4a, seconds } = await deps.joinSegments({ segments: parts, sampleRate, title: item.chapters[c].title, signal });
     await shelf.saveFile(id, chapterFile(c), m4a);
     item = await shelf.updateChapter(id, c, { state: "ready", seconds });
+    deps.recordSpeed?.(entry.id, { audioSeconds, workSeconds });
     await shelf.removeFiles(id, partsFolder(c));
     onProgress?.({ phase: "chapter", chapter: c });
     return "ready";
