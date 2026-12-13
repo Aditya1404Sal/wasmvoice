@@ -1,6 +1,7 @@
 // A small Chrome DevTools Protocol client on Node built-ins: starts the installed Chrome with a
 // throwaway profile (or connects to Chrome on an Android phone) and drives pages over one WebSocket.
 import { spawn, execFile } from "node:child_process";
+import { rmSync } from "node:fs";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,17 +46,26 @@ function withTimeout(promise, ms, message) {
   ]).finally(() => clearTimeout(timer));
 }
 
-/** One WebSocket to the browser; page sessions share it, addressed by sessionId (flatten mode). */
-class Connection {
+/**
+ * One WebSocket to the browser; page sessions share it, addressed by sessionId (flatten mode).
+ * Exported for the unit tests, which drive it over a fake socket.
+ */
+export class Connection {
   /** @param {WebSocket} ws */
   constructor(ws) {
     this.ws = ws;
     this.nextId = 1;
-    /** @type {Map<number, { resolve: Function, reject: Function, method: string }>} */
+    /** @type {Map<number, { resolve: Function, reject: Function, method: string, sessionId?: string }>} */
     this.pending = new Map();
     /** @type {Map<string, Set<Function>>} key: `${sessionId}|${method}`, "" for the browser */
     this.handlers = new Map();
     this.closed = false;
+    /** @type {Error | null} */
+    this.closeError = null;
+    /** @type {Map<string, Error>} sessions whose page crashed or went away */
+    this.endedSessions = new Map();
+    /** @type {Map<string, Set<(error: Error) => void>>} */
+    this.endWatchers = new Map();
     ws.addEventListener("message", (event) => this.receive(JSON.parse(String(event.data))));
     ws.addEventListener("close", () => this.fail(new Error("the connection to Chrome closed")));
     ws.addEventListener("error", () => this.fail(new Error("the connection to Chrome failed")));
@@ -72,11 +82,47 @@ class Connection {
 
   fail(error) {
     this.closed = true;
+    this.closeError ??= error;
     for (const { reject } of this.pending.values()) reject(error);
     this.pending.clear();
+    for (const watchers of this.endWatchers.values()) for (const watch of watchers) watch(error);
+    this.endWatchers.clear();
+  }
+
+  /** Rejects the pending and all later calls of `sessionId` with `error`, and tells its watchers. */
+  endSession(sessionId, error) {
+    if (this.endedSessions.has(sessionId)) return;
+    this.endedSessions.set(sessionId, error);
+    for (const [id, call] of this.pending) {
+      if (call.sessionId === sessionId) {
+        this.pending.delete(id);
+        call.reject(error);
+      }
+    }
+    for (const watch of this.endWatchers.get(sessionId) ?? []) watch(error);
+    this.endWatchers.delete(sessionId);
+  }
+
+  /** @returns {Error | null} why calls on `sessionId` can no longer work */
+  endError(sessionId) {
+    if (this.closed) return this.closeError ?? new Error("the connection to Chrome is closed");
+    return this.endedSessions.get(sessionId) ?? null;
+  }
+
+  /** Calls `watch(error)` once, when `sessionId` ends or the connection closes. */
+  onEnd(sessionId, watch) {
+    const error = this.endError(sessionId);
+    if (error) return void queueMicrotask(() => watch(error));
+    if (!this.endWatchers.has(sessionId)) this.endWatchers.set(sessionId, new Set());
+    this.endWatchers.get(sessionId).add(watch);
   }
 
   receive(message) {
+    if (message.method === "Inspector.targetCrashed" && message.sessionId) {
+      this.endSession(message.sessionId, new Error("the page crashed"));
+    } else if (message.method === "Target.detachedFromTarget" && message.params?.sessionId) {
+      this.endSession(message.params.sessionId, new Error("the page went away (its tab closed or its process ended)"));
+    }
     if (message.id !== undefined) {
       const call = this.pending.get(message.id);
       if (!call) return;
@@ -92,10 +138,11 @@ class Connection {
 
   /** @param {string} method @param {object} [params] @param {string} [sessionId] */
   send(method, params = {}, sessionId) {
-    if (this.closed) return Promise.reject(new Error(`${method}: the connection to Chrome is closed`));
+    const ended = this.endError(sessionId ?? "");
+    if (ended) return Promise.reject(new Error(`${method}: ${ended.message}`));
     const id = this.nextId++;
     this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method }));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method, sessionId }));
   }
 
   /** @returns {() => void} removes the handler */
@@ -152,13 +199,17 @@ const argText = (arg) => (arg.value !== undefined ? String(arg.value) : arg.desc
  * @param {{ downloadPath: () => string | null }} browserState
  * @returns {Promise<Page>}
  */
-async function attachPage(conn, sessionId, browserState) {
+export async function attachPage(conn, sessionId, browserState) {
   const send = (method, params) => conn.send(method, params, sessionId);
   const on = (event, handler) => conn.on(event, handler, sessionId);
   /** @type {string[]} */
   const consoleLines = [];
   /** @type {string[]} */
   const dialogs = [];
+  // Rejects when the page crashes or goes away, or the connection closes; waits on events race it.
+  /** @type {Promise<never>} */
+  const gone = new Promise((_, reject) => conn.onEnd(sessionId, reject));
+  gone.catch(() => {});
 
   on("Runtime.consoleAPICalled", ({ type, args }) => {
     if (type === "error") consoleLines.push(args.map(argText).join(" "));
@@ -183,7 +234,7 @@ async function attachPage(conn, sessionId, browserState) {
     const loaded = conn.once("Page.loadEventFired", sessionId);
     const answer = await start();
     if (answer?.errorText) throw new Error(`the page did not load: ${answer.errorText}`);
-    await withTimeout(loaded, LOAD_TIMEOUT_MS, "the page did not finish loading");
+    await withTimeout(Promise.race([loaded, gone]), LOAD_TIMEOUT_MS, "the page did not finish loading");
   }
 
   const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`;
@@ -204,16 +255,20 @@ async function attachPage(conn, sessionId, browserState) {
       let lastError = null;
       for (;;) {
         try {
-          const value = await evaluate(expression);
+          // A busy or hung page may not answer at all: the deadline holds during the call too.
+          const value = await withTimeout(evaluate(expression), Math.max(0, deadline - Date.now()), "the page did not answer");
           if (value) return value;
           lastError = null;
         } catch (e) {
+          const ended = conn.endError(sessionId);
+          if (ended) throw new Error(`waiting for ${what}: ${ended.message}`);
           lastError = e; // the page may be between two documents
         }
-        if (Date.now() >= deadline) {
+        const left = deadline - Date.now();
+        if (left <= 0) {
           throw new Error(`waited ${timeout / 1000} s for ${what}${lastError ? ` (last error: ${lastError.message})` : ""}`);
         }
-        await sleep(interval);
+        await sleep(Math.min(interval, left));
       }
     },
 
@@ -280,12 +335,12 @@ async function attachPage(conn, sessionId, browserState) {
       const begun = conn.once("Browser.downloadWillBegin");
       try {
         await action();
-        const { guid, suggestedFilename } = await withTimeout(begun, timeout, "the download did not start");
+        const { guid, suggestedFilename } = await withTimeout(Promise.race([begun, gone]), timeout, "the download did not start");
         const done = new Promise((resolve) => {
           notify = () => { if (finished.has(guid)) resolve(finished.get(guid)); };
           notify();
         });
-        const { state } = await withTimeout(done, timeout, `the download of ${suggestedFilename} did not finish`);
+        const { state } = await withTimeout(Promise.race([done, gone]), timeout, `the download of ${suggestedFilename} did not finish`);
         if (state !== "completed") throw new Error(`the download of ${suggestedFilename} was ${state}`);
         // "allowAndName" saves the file under its guid; keep the name for tools that look at the extension.
         const path = join(dir, `${guid}-${suggestedFilename}`);
@@ -357,6 +412,20 @@ export async function launchChrome({ headless }) {
   let running = true;
   exited.then(() => { running = false; });
 
+  // The last resort when Node ends without close(): only synchronous work runs in an "exit" handler.
+  const onExit = () => {
+    if (running) child.kill("SIGKILL");
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        rmSync(profileDir, { recursive: true, force: true });
+        return;
+      } catch {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); // Chrome may still be writing
+      }
+    }
+  };
+  process.on("exit", onExit);
+
   async function shutdown(conn) {
     if (running && conn && !conn.closed) {
       await withTimeout(conn.send("Browser.close"), 5000, "").catch(() => {});
@@ -370,11 +439,12 @@ export async function launchChrome({ headless }) {
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         await rm(profileDir, { recursive: true, force: true });
-        return;
+        break;
       } catch {
         await sleep(300);
       }
     }
+    process.off("exit", onExit);
   }
 
   let conn = null;

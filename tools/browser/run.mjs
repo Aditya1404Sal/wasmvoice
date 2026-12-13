@@ -132,11 +132,20 @@ async function main(argv) {
       open.delete(close);
     }
   };
+  // Ctrl-C, or an error that no check awaited (for example a missing `await`), still closes everything.
+  let ending = false;
+  const endNow = (code, message) => {
+    ending = true;
+    console.log(message);
+    closeAll().finally(() => process.exit(code));
+  };
   for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
-    process.once(signal, () => {
-      console.log(`\n${signal}: closing Chrome and the server`);
-      closeAll().finally(() => process.exit(code));
-    });
+    // A second signal while closing exits at once; launchChrome's exit hook still ends Chrome.
+    process.on(signal, () => (ending ? process.exit(code) : endNow(code, `\n${signal}: closing Chrome and the server`)));
+  }
+  for (const event of ["unhandledRejection", "uncaughtException"]) {
+    // Later errors while closing (calls on a closed Chrome) change nothing.
+    process.on(event, (error) => ending || endNow(1, `\nan error that no check awaited (${event}):\n${error?.stack ?? error}\nclosing Chrome and the server`));
   }
 
   const server = createServer({ root: SITE_DIR, mirrorDir: options.realDownload ? undefined : MIRROR_DIR });

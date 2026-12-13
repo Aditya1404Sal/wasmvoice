@@ -1,7 +1,42 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDevToolsActivePort, chromeArgs } from "../tools/browser/cdp.mjs";
+import { parseDevToolsActivePort, chromeArgs, Connection, attachPage } from "../tools/browser/cdp.mjs";
 import { parseRunArgs, matchesOnly } from "../tools/browser/run.mjs";
+
+const SESSION = "session-1";
+
+/** A WebSocket stand-in: answers every call with {}, and Runtime.evaluate with `evaluate()` (undefined: never). */
+class FakeSocket extends EventTarget {
+  constructor(evaluate) {
+    super();
+    this.evaluate = evaluate;
+  }
+  send(text) {
+    const { id, method } = JSON.parse(text);
+    const result = method === "Runtime.evaluate" ? this.evaluate() : {};
+    if (result !== undefined) setTimeout(() => this.emit({ id, result }));
+  }
+  emit(message) {
+    this.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(message) }));
+  }
+  close() {
+    this.dispatchEvent(new Event("close"));
+  }
+}
+
+async function fakePage(evaluate) {
+  const ws = new FakeSocket(evaluate);
+  return { ws, page: await attachPage(new Connection(ws), SESSION, { downloadPath: () => null }) };
+}
+
+/** Rejects like `promise` must, and within `ms`. */
+async function rejectsWithin(promise, pattern, ms) {
+  const started = Date.now();
+  await assert.rejects(promise, pattern);
+  assert.ok(Date.now() - started < ms, `took ${Date.now() - started} ms`);
+}
+
+const notReady = () => ({ result: { value: false } });
 
 test("the DevToolsActivePort file gives the port and the path", () =>
   assert.deepEqual(parseDevToolsActivePort("53211\n/devtools/browser/abc-123\n"), { port: 53211, path: "/devtools/browser/abc-123" }));
@@ -28,4 +63,28 @@ test("--only matches a file stem or a part of a check name", () => {
   assert.equal(matchesOnly("stage-1.check.mjs", "make the audio", "stage-2"), false);
   assert.equal(matchesOnly("stage-1.check.mjs", "make the audio", "make the"), true);
   assert.equal(matchesOnly("stage-1.check.mjs", "x", null), true);
+});
+
+test("waitFor gives up at its timeout while the page does not answer", async () => {
+  const { page } = await fakePage(() => undefined);
+  await rejectsWithin(page.waitFor("ready()", { timeout: 300, what: "the busy page" }), /waited 0.3 s for the busy page/, 1000);
+});
+
+test("a crashed page ends a wait at once", async () => {
+  const { ws, page } = await fakePage(notReady);
+  setTimeout(() => ws.emit({ method: "Inspector.targetCrashed", params: {}, sessionId: SESSION }), 100);
+  await rejectsWithin(page.waitFor("ready()", { timeout: 10_000, what: "the crash test" }), /the crash test: the page crashed/, 2000);
+  await rejectsWithin(page.eval("1"), /the page crashed/, 100);
+});
+
+test("a page that goes away ends a load at once", async () => {
+  const { ws, page } = await fakePage(notReady);
+  setTimeout(() => ws.emit({ method: "Target.detachedFromTarget", params: { sessionId: SESSION } }), 100);
+  await rejectsWithin(page.goto("http://127.0.0.1:1/"), /the page went away/, 2000);
+});
+
+test("a closed connection ends a wait at once", async () => {
+  const { ws, page } = await fakePage(notReady);
+  setTimeout(() => ws.close(), 100);
+  await rejectsWithin(page.waitFor("ready()", { timeout: 10_000, what: "the close test" }), /the close test: the connection to Chrome closed/, 2000);
 });

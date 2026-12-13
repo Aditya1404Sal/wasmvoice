@@ -113,6 +113,14 @@ async function openLab(page, site) {
   await page.waitFor(`document.getElementById("status")?.textContent === "Ready."`, { what: "the lab to be ready" });
 }
 
+/** Whether the page's own model store already holds Supertonic 3 (a phone may have it from earlier runs). */
+const modelStored = (page) => page.eval(`(async () => {
+  const [{ findModel }, { createModelStore }, { createOpfsStorage }] = await Promise.all([
+    import("/js/catalogue/catalogue.js"), import("/js/store/model-store.js"), import("/js/store/opfs.js")]);
+  const entry = findModel(await (await fetch("/catalogue.json")).json(), "supertonic-3-f16");
+  return createModelStore({ storage: await createOpfsStorage() }).isStored(entry);
+})()`);
+
 /** The MB number of the storage line ("312 MB used in this browser" or "1.2 GB ..."). */
 async function storageMb(page) {
   const line = await page.text("#storage");
@@ -130,13 +138,17 @@ export const checks = [
       assert.equal(await page.eval(`document.getElementById("language").value`), "en");
       assert.equal(await page.eval(`document.getElementById("voice").value`), "M1");
       const before = await shelfRows(page);
+      // The model line shows only when the model is downloaded ("one time").
+      const storedBefore = await modelStored(page);
       await page.fill("#text", TEST_TEXT);
       const end = await make(page);
       assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
       const model = end.seen.filter((t) => MODEL_LINE.test(t));
       const speech = end.seen.filter((t) => /^Making the audio: \d+ of 3 parts$/.test(t));
-      log(`${model.length} model lines (${model[0]} ... ${model.at(-1)}); ${speech.join(", ")}`);
-      assert.ok(model.length > 0, `no model line; seen: ${end.seen.join(" | ")}`);
+      log(`model stored before: ${storedBefore ? "yes" : "no"}; ${model.length} model lines` +
+        `${model.length ? ` (${model[0]} ... ${model.at(-1)})` : ""}; ${speech.join(", ")}`);
+      if (storedBefore) assert.equal(model.length, 0, `a model line for a stored model; seen: ${end.seen.join(" | ")}`);
+      else assert.ok(model.length > 0, `no model line; seen: ${end.seen.join(" | ")}`);
       assert.ok(speech.length > 0, `no "Making the audio: N of 3 parts"; seen: ${end.seen.join(" | ")}`);
       const rows = await waitForShelf(page, (r) => r.length === before.length + 1 && r[0].state.startsWith("ready"), "the new narration");
       assert.equal(rows[0].title, ENGLISH_TITLE);
@@ -229,16 +241,26 @@ export const checks = [
       const before = await shelfRows(page);
       await watchStatus(page);
       await page.click("#make");
+      // Cancel while the parts count, after the engine has made at least one.
       const working = await page.waitFor(`(() => {
-        const text = document.getElementById("status").textContent;
-        return /^Making the audio: \\d+ of \\d+ parts$/.test(text) ? text : "";
-      })()`, { timeout: 120_000, what: "Making the audio: N of M parts" });
+        const m = /^Making the audio: (\\d+) of \\d+ parts$/.exec(document.getElementById("status").textContent);
+        return m && Number(m[1]) >= 1 ? m[0] : "";
+      })()`, { timeout: 120_000, what: "Making the audio: N of M parts, N at least 1" });
+      // The converting item is drawn first, so the count at the end shows that it was removed.
+      await waitForShelf(page, (r) => r.length === before.length + 1 && r[0].state === "converting", "the converting item");
       await page.click("#cancel");
       const end = await waitForEnd(page, 60_000);
       log(`cancelled at "${working}"`);
       assert.equal(end.text, STOPPED, `the status says ${js(end.text)}; details: ${end.details}`);
       assert.equal(await page.eval(`document.getElementById("make").disabled`), false);
-      await waitForShelf(page, (r) => r.length === before.length, `${before.length} items on the shelf`);
+      // The work has really stopped: no part is counted after "Stopped.".
+      await sleep(2000);
+      const seen = await page.eval("window.__statusSeen");
+      const later = seen.slice(seen.indexOf(STOPPED) + 1);
+      assert.deepEqual(later.filter((t) => t.startsWith("Making the audio")), [], `after Stopped.: ${later.join(" | ")}`);
+      assert.equal(await page.text("#status"), STOPPED);
+      await waitForShelf(page, (r) => r.length === before.length && !r.some((row) => row.state === "converting"),
+        `${before.length} items on the shelf, none converting`);
     },
   },
   {
