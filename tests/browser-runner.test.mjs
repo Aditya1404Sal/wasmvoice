@@ -52,6 +52,14 @@ test("Chrome always gets a throwaway profile and no fixed port", () => {
 test("a headed window is placed off-screen", () =>
   assert.ok(chromeArgs({ headless: false, profileDir: "/p" }).includes("--window-position=-2400,0")));
 
+test("every Chrome gets the fake microphone and no permission prompt", () => {
+  for (const headless of [true, false]) {
+    const args = chromeArgs({ headless, profileDir: "/p" });
+    assert.ok(args.includes("--use-fake-device-for-media-stream"));
+    assert.ok(args.includes("--use-fake-ui-for-media-stream"));
+  }
+});
+
 test("the run options", () => {
   assert.deepEqual(parseRunArgs(["--only", "stage-2", "--real-download", "--epub", "/b.epub"]),
     { only: "stage-2", realDownload: true, headed: false, phone: false, epub: "/b.epub" });
