@@ -79,7 +79,7 @@ A third tool, **timed narration from subtitles** (SRT or VTT in, one audio track
 - The site checks for these features. It does not check for a system name.
 - **Owner decision:** the first version is tested on the owner's Mac and on his Android phone. A Windows or Linux computer that has the features can use the site, but it is not tested before the release. Fixes follow the first reports.
 - The host must send the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
-- Cloudflare Pages, the proposed host, limits one file to 25 MiB.
+- Cloudflare Pages, the proposed host, limits one file to 25 MiB. (replaced 2026-12-13: see 6.13)
 
 ### Working rules of the owner
 
@@ -333,7 +333,7 @@ The colours and the style are not decided. The builder proposes a simple, calm l
 
 ### 6.13 Hosting
 
-- A static host that can set the two isolation headers. **Designer's call:** Cloudflare Pages, because the owner already uses Cloudflare. It limits one file to 25 MiB, which is the reason for the size rule in 6.2. The decision is made at release, on his word.
+- A static host that can set the two isolation headers. **Designer's call:** Cloudflare Pages, because the owner already uses Cloudflare. It limits one file to 25 MiB, which is the reason for the size rule in 6.2. The decision is made at release, on his word. (replaced 2026-12-13: see 6.13)
 - **(2026-12-13, owner decision)** The domain is wasmvoice.com, bought on Cloudflare. The host is Cloudflare Workers static assets: an assets-only Worker with no Worker code, so file requests do not count against the Workers request limit. The Worker `wasmvoice` serves wasmvoice.com and `wasmvoice-test` serves test.wasmvoice.com. The 25 MiB file limit is the same. The deploy token can change only these two Workers. Deploys happen only on his word.
 - For local work, the site runs from a small local server that sets the same headers. For a phone test, `adb reverse` maps the phone's `localhost` to the Mac.
 
@@ -429,5 +429,5 @@ Each stage ends with automatic tests (Node built-ins, curl and the browser check
 13. One voice for each book. A change of voice converts the book again.
 14. The language comes from the EPUB, or from the browser's built-in detector, or from the person. No detector library.
 15. pdf.js is the one outside library, and it needs the owner's yes.
-16. Cloudflare Pages as the host, decided at release.
+16. Cloudflare Pages as the host, decided at release. (replaced 2026-12-13: see 6.13)
 17. The repo is `~/Desktop/wasmvoice`. It becomes a git repo when the build starts.

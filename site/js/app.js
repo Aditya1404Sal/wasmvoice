@@ -167,7 +167,8 @@ async function start() {
         },
       }), { signal });
       tool.showStatus("The narration is ready.");
-      await select(item);
+      // What plays keeps playing and the tab stays; the narration waits on the shelf with its Play button.
+      if (!player.playing()) await select(item);
     } catch (e) {
       if (e?.name === "AbortError") tool.showStatus("Stopped.");
       else {

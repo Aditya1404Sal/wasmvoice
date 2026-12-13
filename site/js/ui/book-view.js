@@ -221,7 +221,7 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
       chapters.replaceChildren();
     },
 
-    showError: (error) => setStatus(messageFor(error), true),
+    showError: (error) => setStatus(messageFor(error, { book: true }), true),
     /** @param {string} message a plain sentence that is not an error */
     showMessage: (message) => setStatus(message, false),
     clearStatus: () => setStatus("", false),

@@ -153,7 +153,8 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
   const queue = {
     /** The book becomes "waiting" and joins the waiting books in createdAt order (the book in work runs again after its job). */
     async enqueueBook(id) {
-      const item = await shelf.update(id, { state: "waiting" });
+      // The book in work stays "converting"; its job picks up the retried chapter.
+      const item = current?.id === id ? await shelf.get(id) : await shelf.update(id, { state: "waiting" });
       if (!waiting.some((w) => w.id === id)) {
         const entry = { id, createdAt: item.createdAt };
         const at = waiting.findIndex((w) => before(entry, w));
@@ -266,8 +267,8 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
       } finally {
         restarts.delete(back);
         done();
+        start();
       }
-      start();
     },
 
     /** After a reload: unfinished books are "paused", unfinished narrations "failed". */

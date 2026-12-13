@@ -39,13 +39,19 @@ function isHeading(paragraph) {
   return !paragraph.includes("\n") && paragraph.length <= 80 && (WORD_HEADING.test(paragraph) || ROMAN_HEADING.test(paragraph));
 }
 
+/** The line indexes of the Project Gutenberg START marker (-1 when there is none) and of the END marker after it (else the line count). */
+export function gutenbergBounds(lines) {
+  const start = lines.findIndex((l) => /^\*\*\* ?START OF (THE|THIS) PROJECT GUTENBERG EBOOK/i.test(l));
+  if (start < 0) return { start, end: lines.length };
+  const end = lines.findIndex((l, i) => i > start && /^\*\*\* ?END OF (THE|THIS) PROJECT GUTENBERG EBOOK/i.test(l));
+  return { start, end: end < 0 ? lines.length : end };
+}
+
 /** The text between the Project Gutenberg markers, with the header's title and author. */
 function stripGutenberg(text) {
   const lines = text.split("\n");
-  const start = lines.findIndex((l) => /^\*\*\* ?START OF (THE|THIS) PROJECT GUTENBERG EBOOK/i.test(l));
+  const { start, end } = gutenbergBounds(lines);
   if (start < 0) return { body: text, title: "", author: "" };
-  let end = lines.findIndex((l, i) => i > start && /^\*\*\* ?END OF (THE|THIS) PROJECT GUTENBERG EBOOK/i.test(l));
-  if (end < 0) end = lines.length;
   const header = (key) => lines.slice(0, start).find((l) => l.startsWith(`${key}:`))?.slice(key.length + 1).trim() ?? "";
   return { body: lines.slice(start + 1, end).join("\n"), title: header("Title"), author: header("Author") };
 }

@@ -7,13 +7,19 @@ import { BookError } from "../books/book.js";
 const DAMAGED = "The voice model file was damaged. Try again; it downloads again.";
 const MESSAGES = {
   empty: "Type or paste some text first.",
-  "too-long": `This text is longer than ${TEXT_MAX_CHARS.toLocaleString("en-US")} characters. Longer texts come with the Audiobooks tool.`,
+  "too-long": `This text is longer than ${TEXT_MAX_CHARS.toLocaleString("en-US")} characters. Save the text as a .txt file and drop it on the shelf under Audiobooks.`,
   language: "This voice cannot speak that language.",
   quota: "There is not enough space on this device for the voice model.",
   space: "There is not enough space on this device to save this narration.",
   http: "The download stopped. Try again; it continues where it stopped.",
   hash: DAMAGED,
   size: DAMAGED,
+};
+// In the book view the button is Continue.
+const BOOK_DOWNLOAD_MESSAGES = {
+  http: "The download stopped. Use Continue; it goes on where it stopped.",
+  hash: "The voice model file was damaged. Use Continue; it downloads again.",
+  size: "The voice model file was damaged. Use Continue; it downloads again.",
 };
 
 const BROKEN_EPUB = "This EPUB file is damaged. The site cannot read it.";
@@ -28,8 +34,9 @@ const BOOK_MESSAGES = {
   space: "There is not enough space on this device for this audiobook.",
 };
 
-/** @param {any} error @returns {string} one plain message */
-export function messageFor(error) {
+/** @param {any} error @param {{ book?: boolean }} [options] book: the message is shown in the book view @returns {string} one plain message */
+export function messageFor(error, { book = false } = {}) {
+  if (book && error instanceof ModelStoreError && BOOK_DOWNLOAD_MESSAGES[error.code]) return BOOK_DOWNLOAD_MESSAGES[error.code];
   if (error instanceof BookError && BOOK_MESSAGES[error.code]) return BOOK_MESSAGES[error.code];
   if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
   if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";

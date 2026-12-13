@@ -147,3 +147,32 @@ test("an EPUB without text is refused", async () => {
 test("an EPUB without container.xml is refused", async () => {
   await assert.rejects(read(makeZip([{ name: "mimetype", data: "application/epub+zip", store: true }])), { name: "BookError", code: "epub" });
 });
+
+test("a three-letter language code becomes its two-letter tag; an unparsable tag keeps the plain rule", async () => {
+  const lang = async (language) => (await read(makeEpub({ language, toc: "nav", chapters: [ch("One")] }))).language;
+  assert.equal(await lang("eng"), "en");
+  assert.equal(await lang("fre"), "fr");
+  assert.equal(await lang("fra"), "fr");
+  assert.equal(await lang("ger"), "de");
+  assert.equal(await lang("spa"), "es");
+  assert.equal(await lang("fr-FR"), "fr");
+  assert.equal(await lang("not a tag"), "not a tag".split(/[-_]/)[0]);
+});
+
+test("a Project Gutenberg EPUB keeps the text between its markers and no licence chapter", async () => {
+  const START = "*** START OF THE PROJECT GUTENBERG EBOOK THE TEST MACHINE ***";
+  const END = "*** END OF THE PROJECT GUTENBERG EBOOK THE TEST MACHINE ***";
+  const book = await read(makeEpub({
+    title: "The Test Machine", toc: "nav",
+    chapters: [
+      { title: "The Test Machine", file: "one.xhtml", paragraphs: ["Title: The Test Machine", "Release date: 2026", START, "Opening words."] },
+      { title: "Chapter 2", file: "two.xhtml", paragraphs: ["Second chapter text.", END] },
+      { title: "THE FULL PROJECT GUTENBERG LICENSE", file: "two.xhtml", paragraphs: ["Licence terms and conditions."] },
+    ],
+  }));
+  assert.deepEqual(book.chapters.map((c) => c.title), ["The Test Machine", "Chapter 2"]);
+  const all = book.chapters.map((c) => c.text).join("\n");
+  assert.match(all, /Opening words\./);
+  assert.match(all, /Second chapter text\./);
+  assert.doesNotMatch(all, /Release date|Title: |START OF|END OF|Licence terms|LICENSE/);
+});

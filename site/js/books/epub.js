@@ -1,5 +1,7 @@
+import { primary } from "../catalogue/catalogue.js";
 import { BookError, cleanChapters } from "./book.js";
 import { readZip, unzip } from "./zip.js";
+import { gutenbergBounds } from "./txt.js";
 import { parseXml, children, descendants, first, attr, textOf, localName } from "./xml.js";
 
 const FONT_OBFUSCATION = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
@@ -62,10 +64,21 @@ export async function parseEpub(bytes, { fileName, inflate }) {
 
   const title = collapse(textOf(first(opf, "title") ?? { children: [] })) || fileName.replace(/\.[^./\\]*$/, "");
   const author = descendants(opf, "creator").map((el) => collapse(textOf(el))).filter(Boolean).join(", ");
-  const language = collapse(textOf(first(opf, "language") ?? { children: [] })).split(/[-_]/)[0].toLowerCase() || null;
-  const book = { title, author, language, chapters: cleanChapters(chapters), cover: await readCover(opf, items, readEntry) };
+  const language = primary(collapse(textOf(first(opf, "language") ?? { children: [] }))) || null;
+  const book = { title, author, language, chapters: cleanChapters(trimGutenberg(chapters)), cover: await readCover(opf, items, readEntry) };
   if (!book.chapters.length) throw new BookError("empty", "the book has no text");
   return book;
+}
+
+/** Keeps only the text between the Project Gutenberg markers (the TXT reader's rule); a chapter left empty is dropped. */
+function trimGutenberg(chapters) {
+  const flat = chapters.flatMap((c, chapter) => c.text.split("\n").map((line) => ({ chapter, line })));
+  const { start, end } = gutenbergBounds(flat.map((l) => l.line));
+  if (start < 0) return chapters;
+  const kept = flat.slice(start + 1, end);
+  return chapters
+    .map((c, i) => ({ ...c, text: kept.filter((l) => l.chapter === i).map((l) => l.line).join("\n").trim() }))
+    .filter((c) => c.text);
 }
 
 /** A damaged file is skipped on purpose (the book still opens); an encrypted one is DRM and stops the import. */

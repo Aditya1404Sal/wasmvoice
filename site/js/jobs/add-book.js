@@ -1,5 +1,5 @@
 // A dropped file becomes a book on the shelf; the default language and the space a book needs.
-import { supportsLanguage } from "../catalogue/catalogue.js";
+import { primary, supportsLanguage } from "../catalogue/catalogue.js";
 import { aacBitrate } from "../audio/bitrate.js";
 import { spaceNeeded } from "../text/narration.js";
 import { chunkCounts } from "./convert-book.js";
@@ -15,7 +15,7 @@ import { chunkCounts } from "./convert-book.js";
  * @returns {string} the primary tag of `navigatorLanguage` when the entry speaks it, else "en"
  */
 export function defaultLanguageFor(entry, navigatorLanguage) {
-  const own = String(navigatorLanguage).toLowerCase().split(/[-_]/)[0];
+  const own = primary(navigatorLanguage);
   return own && supportsLanguage(entry, own) ? own : "en";
 }
 

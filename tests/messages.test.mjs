@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BookError } from "../site/js/books/book.js";
 import { NarrationError } from "../site/js/text/narration.js";
+import { ModelStoreError } from "../site/js/store/model-store.js";
 import { messageFor } from "../site/js/ui/messages.js";
 
 test("every BookError code is one plain sentence, without the technical text", () => {
@@ -20,4 +21,19 @@ test("every BookError code is one plain sentence, without the technical text", (
 test("a narration and a book with the same code get their own message", () => {
   assert.equal(messageFor(new NarrationError("empty", "the text is empty")), "Type or paste some text first.");
   assert.equal(messageFor(new BookError("empty")), "This book has no text that the site can read.");
+});
+
+test("the download messages of a book name Continue; the Text tool keeps Try again", () => {
+  for (const code of ["http", "hash", "size"]) {
+    const error = new ModelStoreError(code, "technical");
+    assert.match(messageFor(error), /Try again/, code);
+    const book = messageFor(error, { book: true });
+    assert.match(book, /Use Continue/, code);
+    assert.doesNotMatch(book, /Try again/, code);
+  }
+  assert.equal(messageFor(new ModelStoreError("http", "x"), { book: true }), "The download stopped. Use Continue; it goes on where it stopped.");
+});
+
+test("the too-long text message points to a .txt file on the shelf", () => {
+  assert.match(messageFor(new NarrationError("too-long", "x")), /Save the text as a \.txt file and drop it on the shelf under Audiobooks\./);
 });

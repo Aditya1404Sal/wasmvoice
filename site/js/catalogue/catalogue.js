@@ -24,7 +24,15 @@ export const PHONE_MAX_BYTES = 500 * 1024 * 1024;
  * @property {Record<string, string>} [env]
  */
 
-const primary = (language) => String(language).toLowerCase().split(/[-_]/)[0];
+/** The primary language subtag in lower case; a three-letter code that has a two-letter tag becomes that tag ("eng" gives "en"). */
+export function primary(language) {
+  const tag = String(language).toLowerCase().split(/[-_]/)[0];
+  try {
+    return new Intl.Locale(tag).language;
+  } catch {
+    return tag;
+  }
+}
 
 /** @returns {string[]} the errors; empty means valid */
 export function validateCatalogue(data) {

@@ -144,6 +144,39 @@ export const jobChecks = [
     },
   },
   {
+    name: "a narration that is ready while a chapter plays does not take the player",
+    timeout: 300_000,
+    async run({ page, tmp, assert, log }) {
+      const title = "Playing Book";
+      await page.setFiles("#book-file", [await tmpFile(tmp, "playing-book.epub", checkBook(title))]);
+      await waitForBookView(page, title);
+      await page.waitFor(`${chapterMark(1)} === "✓" && ${converting}.test(${bookState(title)})`,
+        { timeout: 240_000, what: `chapter 1 of ${title} ✓ while the book converts` });
+      // Make a narration, then play the chapter (slowly, so that it lasts) before the narration ends.
+      await page.choose("#speed", "0.75");
+      await page.click("#tab-text");
+      await page.fill("#text", TWO_SENTENCES);
+      await watchStatus(page);
+      await page.click("#make");
+      await page.click("#tab-books");
+      await page.click(playButton(1));
+      await page.waitFor(`${PLAYER_TITLE} === ${js(CHECK_CHAPTERS[0])}`, { timeout: 10_000, what: "chapter 1 in the player" });
+      await waitUntilPlaying(page);
+      const end = await waitForEnd(page, 120_000);
+      assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
+      await sleep(1000);
+      const now = await page.eval(`({
+        title: ${PLAYER_TITLE}, paused: ${AUDIO}.paused,
+        booksTab: document.getElementById("tab-books").classList.contains("on"),
+        textTab: document.getElementById("tab-text").classList.contains("on"),
+      })`);
+      log(`the narration is ready; the player: ${js(now)}`);
+      assert.deepEqual(now, { title: CHECK_CHAPTERS[0], paused: false, booksTab: true, textTab: false });
+      await page.choose("#speed", "1");
+      await removeBook(page, title);
+    },
+  },
+  {
     name: "two books convert one after the other",
     timeout: 300_000,
     async run({ page, assert, log }) {
