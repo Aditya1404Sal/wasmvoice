@@ -66,6 +66,7 @@ A third tool, **timed narration from subtitles** (SRT or VTT in, one audio track
 | Kokoro 82M weights | Apache-2.0 | No limit of note. |
 | PocketTTS weights | CC-BY-4.0 | Credit is required. |
 | OmniVoice weights | CC-BY-NC | Non-commercial. The catalogue marks it "personal use only". The model card forbids voice cloning without permission. |
+| FFmpeg, its native AAC encoder only (added 2026-12-13) | LGPL-2.1-or-later | It is built from unmodified source of a pinned release into its own wasm file. That one file is distributed under LGPL terms, with the licence text, the version and the build script. Our own source code can stay Apache-2.0. |
 
 - **Owner decision:** the site is free and its code is open source. It has no ads and no paid tier while it offers a non-commercial model.
 - **Designer's call:** our code is Apache-2.0, the same as the engine.
@@ -73,7 +74,8 @@ A third tool, **timed narration from subtitles** (SRT or VTT in, one audio track
 
 ### Browser and computers
 
-- The engine needs WebGPU with the `shader-f16` feature, JavaScript Promise Integration (JSPI), threads (cross-origin isolation) and wasm SIMD. The audio output needs an AAC encoder in the browser (WebCodecs). Only Chrome-type browsers have all of these today.
+- The engine needs WebGPU with the `shader-f16` feature, JavaScript Promise Integration (JSPI), threads (cross-origin isolation) and wasm SIMD. Only Chrome-type browsers have all of these today.
+- The audio output does not use the browser's AAC encoder. Chrome's WebCodecs AAC encoder accepts only 44100 and 48000 Hz (measured on the owner's Mac on 2026-12-13, and confirmed in Chrome's source), and on Windows only 96 kbit/s or more. Three of the four voices speak at 24000 Hz. So the site ships its own AAC encoder (see 6.7).
 - The site checks for these features. It does not check for a system name.
 - **Owner decision:** the first version is tested on the owner's Mac and on his Android phone. A Windows or Linux computer that has the features can use the site, but it is not tested before the release. Fixes follow the first reports.
 - The host must send the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
@@ -233,7 +235,7 @@ First entries:
 
 **Designer's call, how:**
 
-- The test downloads no model. It checks the features (WebGPU, `shader-f16`, JSPI, isolation, AAC encoder, storage quota) and runs a matrix multiply program on the GPU for approximately two seconds. The result is one number, the device score.
+- The test downloads no model. It checks the features (WebGPU, `shader-f16`, JSPI, isolation, storage quota) and runs a matrix multiply program on the GPU for approximately two seconds. The result is one number, the device score.
 - Estimated speed of a model = its `referenceSpeed` x (device score / score of the reference Mac). The reference numbers are in section 5.1.
 - The stored result has a key: browser version and GPU description. A change of the key runs the test again. A button runs it again by hand.
 - After the first real conversion with a model, the site stores the measured speed for that model and shows it in place of the estimate. The interface marks each number as "estimate" or "measured".
@@ -275,13 +277,13 @@ On the owner's Mac this gives Supertonic 3 for both purposes, and marks OmniVoic
 
 ### 6.7 Audio output
 
-- Audio from the engine is encoded to AAC as it arrives (WebCodecs `AudioEncoder`, in the encoder worker). WAV is not stored: one hour of 44.1 kHz WAV is more than 300 MB.
+- Audio from the engine is encoded to AAC as it arrives, in the encoder worker, with our own AAC encoder: FFmpeg's native AAC encoder compiled to wasm (**owner decision 2026-12-13**, "Bundle an AAC encoder (wasm)", after Chrome refused AAC at 24000 Hz). The browser's own AAC encoder is not used. WAV is not stored: one hour of 44.1 kHz WAV is more than 300 MB.
 - **Designer's call:** mono, 64 kbit/s for 44.1 kHz voices and 48 kbit/s for 24 kHz voices.
 - Each ready chapter is one playable M4A file on the shelf.
 - **Download of a book:** one M4B file (an MP4 file with AAC audio) with chapter marks, title, author and cover. It is made from the chapter audio without a second encoding. Apple Books and Audiobookshelf must show the chapters.
 - **Download of a text narration:** M4A, or WAV for people who edit video.
 - **Designer's call:** the MP4 writer is our own small module, with no library. If the builder prefers a library, he names it to the owner first.
-- A device without an AAC encoder gets the "cannot run here" page in the first version. If the owner's phone has no AAC encoder, the builder brings the options to the owner. This is checked in stage 0.
+- Because the site has its own AAC encoder, a device without a browser AAC encoder can still make M4A and M4B files.
 
 ### 6.8 The shelf and the storage
 
@@ -327,7 +329,7 @@ The colours and the style are not decided. The builder proposes a simple, calm l
 
 - No analytics, no tracking, no error reports to a server.
 - The privacy text says plainly: the site downloads model files from Hugging Face, so Hugging Face sees the device's address. Nothing else leaves the device.
-- The notices page lists the engine, eSpeak-ng and each model with its licence, source and credit.
+- The notices page lists the engine, eSpeak-ng, the FFmpeg AAC encoder and each model with its licence, source and credit.
 
 ### 6.13 Hosting
 
@@ -367,7 +369,7 @@ Each stage ends with automatic tests (Node built-ins and curl) and a short list 
 | Risk | What we do |
 |---|---|
 | Phones cannot run the engine, or are too slow | Stage 0 tests it first. If no model passes, the owner decides: no phones in this version, or more work. |
-| AAC encoding is missing on the phone | Checked in stage 0. The owner decides between a bundled encoder and a different format. |
+| AAC encoding is missing on the phone | Closed 2026-12-13: Chrome refused AAC at 24000 Hz on the Mac too, and the owner chose a bundled wasm AAC encoder (FFmpeg). |
 | The speed estimate is wrong on other GPUs | The estimate is marked as such, and the first real use replaces it with a measurement. |
 | The site fails on Windows or Linux | These are not tested before the release. The feature check gives a clear message where a feature is missing. Fixes follow reports. |
 | The engine changes upstream | The build pins one commit. An update is a deliberate step with a new test. |
@@ -403,6 +405,7 @@ Each stage ends with automatic tests (Node built-ins and curl) and a short list 
 - Desktop Chrome and Edge, and also Android phones.
 - Tested before the release: his Mac and his Android phone. Windows and Linux are not tested before the release.
 - The working name is wasmvoice.
+- (2026-12-13) The site ships its own AAC encoder in wasm ("Bundle an AAC encoder (wasm)"), because Chrome's AAC encoder refuses 24000 Hz.
 
 ### Designer's calls, for the owner to check
 

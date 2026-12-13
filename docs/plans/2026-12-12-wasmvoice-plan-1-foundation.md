@@ -25,6 +25,7 @@
 - A run is at most 20 chunks, or approximately 30 seconds of work, whichever is less.
 - Phones do not get a model whose files are larger than 500 MB (`500 * 1024 * 1024` bytes).
 - AAC audio is mono: 64000 bit/s for 44100 Hz voices, 48000 bit/s for 24000 Hz voices.
+- (2026-12-13, owner decision) AAC is made by our own encoder: FFmpeg's native AAC encoder, release `n9.1` (commit `74e4393595cf2b5857f0da925c4e0dd74ea306e5`), LGPL-2.1-or-later, compiled to its own wasm file with nothing else of FFmpeg in it. The browser's WebCodecs AAC encoder is not used (Chrome accepts only 44100 and 48000 Hz). See Task 7b.
 - The local server sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
 - Our code is Apache-2.0.
 - Git: commit locally with `git commit -s`. No co-author trailer. No `#123` references in messages. Never push, publish or deploy.
@@ -742,6 +743,81 @@ Give the owner `docs/try/stage-0.md`. Do not start Task 8 before he gave the res
 
 **If a check fails, do not work around it.** The spec's risk table says which choice goes to the owner: a phone that cannot run the engine, a phone without AAC encoding, an engine file that is too large, voice cloning that fails in the browser, a conversion that stops in a background tab on the Mac.
 
+### Task 7b: AAC encoder in wasm (added 2026-12-13)
+
+**Why:** in stage 0, Chrome on the owner's Mac encoded AAC at 44100 Hz but refused 24000 Hz. Chrome's source accepts only 44100 and 48000 Hz for AAC (`VerifyCodecSupportStatic` in `third_party/blink/renderer/modules/webcodecs/audio_encoder.cc`). Kokoro, PocketTTS and OmniVoice speak at 24000 Hz. The owner chose "Bundle an AAC encoder (wasm)". This encoder becomes the only AAC path, for all sample rates.
+
+**Files:**
+- Create: `engine/aac/build.sh`, `engine/aac/ffmpeg.json`, `engine/aac/aac_shim.c`, `site/codec/aac/LICENSE.LGPL-2.1.txt`, `site/codec/aac/README.txt`, `site/js/audio/aac-encoder.js`, `tests/helpers/adts.mjs`, `tests/aac-encoder.test.mjs`
+- Modify: `.gitignore` (add `engine/aac/.src/`, `engine/aac/.build/`, `site/codec/aac/aac.js`, `site/codec/aac/aac.wasm`), `site/js/features.js` and `tests/features.test.mjs` (drop `"aac"` from the required features), `README.md` (one line on the encoder's licence)
+- Output, not in git: `site/codec/aac/aac.js`, `site/codec/aac/aac.wasm`
+
+**Interfaces:**
+- Produces: `createAacEncoder({ sampleRate: number, bitrate: number }) -> Promise<AacEncoder>` from `site/js/audio/aac-encoder.js`, mono only.
+  - `AacEncoder`: `{ audioSpecificConfig: Uint8Array, encode(pcm: Int16Array) -> AacFrame[], flush() -> AacFrame[], close(): void }`
+  - `AacFrame`: `{ data: Uint8Array, duration: number }` (raw AAC frames without ADTS headers; `duration` in samples, 1024).
+  - In a browser it loads `/codec/aac/aac.js`; in Node the test passes the module factory in: `createAacEncoder({ sampleRate, bitrate, loadModule })`, where `loadModule` defaults to `() => import("/codec/aac/aac.js")`.
+  - `encode` may be called with any number of samples; the encoder keeps the rest below one frame for the next call.
+- Produces: `FEATURES = ["webgpu", "shader-f16", "jspi", "isolation", "opfs"]` (no `"aac"`). `probeFeatures` still returns `aac` as information for the lab.
+- Produces: `tests/helpers/adts.mjs` with `toAdts({ sampleRate, frames }) -> Uint8Array` (adds a 7-byte ADTS header to each raw frame). Task 8 adds `splitAdts` to the same file.
+
+- [ ] **Step 1: Write `engine/aac/ffmpeg.json` and get the source**
+
+`{ "tag": "n9.1", "commit": "74e4393595cf2b5857f0da925c4e0dd74ea306e5", "licence": "LGPL-2.1-or-later" }`. `build.sh` fetches that tag into `engine/aac/.src/ffmpeg` (`git init`, `git fetch --depth 1 https://github.com/FFmpeg/FFmpeg.git refs/tags/n9.1`, `git checkout FETCH_HEAD`) and stops if `git rev-parse HEAD` is not the pinned commit.
+
+- [ ] **Step 2: Write `engine/aac/build.sh`**
+
+With the Emscripten of `.toolchain/emsdk` (as in `engine/build.sh`), in `engine/aac/.build` (never in the repo root):
+1. `emconfigure <src>/configure` with `--target-os=none --arch=x86_32 --enable-cross-compile --cc=emcc --cxx=em++ --ar=emar --ranlib=emranlib --nm=emnm --disable-everything --disable-programs --disable-doc --disable-avdevice --disable-avformat --disable-swscale --disable-swresample --disable-avfilter --disable-network --disable-pthreads --disable-asm --disable-x86asm --disable-inline-asm --disable-debug --disable-autodetect --enable-encoder=aac --extra-cflags=-O3`. No `--enable-gpl`, no `--enable-nonfree`.
+2. `emmake make -j 8` for `libavcodec/libavcodec.a` and `libavutil/libavutil.a`.
+3. `emcc -O3 aac_shim.c libavcodec.a libavutil.a -o site/codec/aac/aac.js -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createAacModule -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1 -sEXPORTED_FUNCTIONS=<the shim functions, _malloc, _free> -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16`. No threads.
+4. Copies `COPYING.LGPLv2.1` of the source to `site/codec/aac/LICENSE.LGPL-2.1.txt`, and prints the size of `aac.wasm`.
+
+This is a small build (one library); it does not need the shared build slot.
+
+- [ ] **Step 3: Write `engine/aac/aac_shim.c`**
+
+A thin C layer over `avcodec_send_frame` / `avcodec_receive_packet` with the `aac` encoder, `AV_SAMPLE_FMT_FLTP`, mono, the given sample rate and bit rate. Functions: open (returns a handle or 0), the extradata pointer and length (the AudioSpecificConfig), encode one frame of 1024 samples (16-bit in, converted to float), flush, the packets out (pointer, size, duration), close. `site/codec/aac/README.txt` names FFmpeg n9.1, the licence, the source URL and `engine/aac/build.sh`.
+
+- [ ] **Step 4: Write the failing tests `tests/aac-encoder.test.mjs`**
+
+Each test loads the built module with `loadModule: () => import(<absolute path of site/codec/aac/aac.js>)`.
+
+```js
+test("the AudioSpecificConfig is AAC-LC mono at 24000 Hz", async () => {
+  const enc = await createAacEncoder({ sampleRate: 24000, bitrate: 48000, loadModule });
+  assert.deepEqual([...enc.audioSpecificConfig.subarray(0, 2)], [0x13, 0x08]); enc.close();
+});
+test("the AudioSpecificConfig is AAC-LC mono at 44100 Hz", async () => { /* [0x12, 0x08] at 64000 bit/s */ });
+test("every frame lasts 1024 samples", async () => { /* 3 s of a tone: each frame.duration === 1024 */ });
+test("the frames cover the whole input", async () => {
+  // 2 s at 24000 Hz in 7 uneven encode() calls, then flush(): frames x 1024 >= 48000 and < 48000 + 3 x 1024
+});
+test("macOS decodes our AAC to the same tone", { skip: !hasAfconvert }, async () => {
+  // 1. 2 s of a 440 Hz sine, 24000 Hz, 16-bit, amplitude 0.5; encode + flush
+  // 2. write toAdts({ sampleRate: 24000, frames }) to out.aac
+  // 3. afinfo out.aac matches /1 ch,\s+24000 Hz, 'aac '/
+  // 4. afconvert -f WAVE -d LEI16 out.aac out.wav; parseWav: duration within 0.2 s of 2.0 s
+  // 5. the zero crossings of the middle second give 440 Hz +- 5
+});
+test("it is fast enough for a book", async () => {
+  // 60 s of noise at 24000 Hz: encode + flush takes less than 3 s (at least 20x real time); print the measured factor
+});
+```
+
+Change `tests/features.test.mjs`: the full object has no `aac`; the missing-features test expects `["shader-f16"]` for `{ webgpu: true, "shader-f16": false, jspi: true, isolation: true, opfs: true }`; an empty object misses 5.
+
+- [ ] **Step 5: Run them to see them fail, build, implement `aac-encoder.js`, run them to see them pass**
+
+Run: `node --test tests/aac-encoder.test.mjs tests/features.test.mjs`. Expected first: FAIL (no module). Then `engine/aac/build.sh`, then implement. Expected: PASS, and the full suite passes. Record the size of `aac.wasm` and the measured speed in the report.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add engine/aac site/codec/aac/LICENSE.LGPL-2.1.txt site/codec/aac/README.txt site/js/audio/aac-encoder.js site/js/features.js tests/aac-encoder.test.mjs tests/features.test.mjs tests/helpers/adts.mjs .gitignore README.md
+git commit -s -m "feat: AAC encoder in wasm from FFmpeg"
+```
+
 ---
 
 ## Stage 1: the Text tool
@@ -802,28 +878,43 @@ git commit -s -m "feat: M4A writer"
 ### Task 9: AAC encoder worker
 
 **Files:**
-- Create: `site/js/audio/encoder-worker.js`, `site/js/audio/encoder-client.js`
+- Create: `site/js/audio/m4a-encode.js`, `site/js/audio/encoder-worker.js`, `site/js/audio/encoder-client.js`
 - Modify: `site/lab/index.html`, `site/lab/lab.js` (one more button)
+- Test: `tests/m4a-encode.test.mjs`
 
 **Interfaces:**
-- Consumes: `buildM4a`, `aacBitrate` (Task 8).
-- Produces: `encodeM4a({ sampleRate: number, pcm: Int16Array, title?: string }) -> Promise<{ m4a: Uint8Array, seconds: number }>`. Mono only. It rejects with an `Error` whose `code` is `"aac"` when the browser's encoder refuses the configuration.
+- Consumes: `buildM4a`, `aacBitrate` (Tasks 8 and 7); `createAacEncoder` (Task 7b).
+- Produces: `pcmToM4a({ sampleRate, pcm: Int16Array, title?, createEncoder = createAacEncoder }) -> Promise<{ m4a: Uint8Array, seconds: number }>` in `m4a-encode.js` (pure; Node-tested). It feeds the samples in pieces of one second, flushes, and calls `buildM4a` with the encoder's `audioSpecificConfig` and frames, at `aacBitrate(sampleRate)`.
+- Produces: `encodeM4a({ sampleRate: number, pcm: Int16Array, title?: string }) -> Promise<{ m4a: Uint8Array, seconds: number }>` in `encoder-client.js`. Mono only. The module worker (`new Worker(url, { type: "module" })`) calls `pcmToM4a` and posts the result with a transfer.
 
-- [ ] **Step 1: Implement the worker and the client**
+- [ ] **Step 1: Write the failing test `tests/m4a-encode.test.mjs`**
 
-The worker is a module worker (`new Worker(url, { type: "module" })`). It uses `AudioEncoder` with `{ codec: "mp4a.40.2", sampleRate, numberOfChannels: 1, bitrate: aacBitrate(sampleRate) }`. It feeds the samples as `AudioData` of format `s16` in pieces of one second. It takes the `audioSpecificConfig` from `metadata.decoderConfig.description` of the first output, and the frame duration from each chunk (`duration` in microseconds, converted to samples). After `flush()` it calls `buildM4a` and posts the result with a transfer.
+```js
+test("macOS reads the M4A that we make at 24000 Hz", { skip: !hasAfinfo }, async () => {
+  // 2 s of a 440 Hz sine; pcmToM4a with createEncoder bound to the Node loadModule of Task 7b
+  // afinfo out.m4a matches /1 ch,\s+24000 Hz, 'aac '/ and the duration is within 0.15 s of 2.0
+});
+test("the same at 44100 Hz", { skip: !hasAfinfo }, async () => { /* ... */ });
+test("seconds is the PCM length divided by the sample rate", async () => { /* 1.5 s in, seconds === 1.5 */ });
+```
 
-- [ ] **Step 2: Add the lab button "Make an M4A"**
+Run: `node --test tests/m4a-encode.test.mjs`. Expected: FAIL (no module).
+
+- [ ] **Step 2: Implement `m4a-encode.js`, the worker and the client; run the test to see it pass**
+
+Expected: PASS, 3 tests.
+
+- [ ] **Step 3: Add the lab button "Make an M4A"**
 
 It encodes the audio of the last "Speak" run and shows a download link `lab-test.m4a` and a row with the bytes and the seconds.
 
-- [ ] **Step 3: Check what a machine can check, then commit**
+- [ ] **Step 4: Check what a machine can check, then commit**
 
-Run: `node --test tests/ && node --check site/js/audio/encoder-worker.js && node --check site/js/audio/encoder-client.js && node --check site/lab/lab.js`
+Run: `node --test "tests/**/*.test.mjs" && node --check site/js/audio/encoder-worker.js && node --check site/js/audio/encoder-client.js && node --check site/lab/lab.js`
 Expected: all tests pass and no syntax error. The owner checks the audio in Task 11's try guide.
 
 ```bash
-git add site
+git add site/js/audio/m4a-encode.js site/js/audio/encoder-worker.js site/js/audio/encoder-client.js site/lab/index.html site/lab/lab.js tests/m4a-encode.test.mjs
 git commit -s -m "feat: AAC encoder worker"
 ```
 
@@ -932,7 +1023,7 @@ Follow the spec section 6.11 and the confirmed wireframe (`~/Desktop/audiobook-s
 - **While it works:** for the model, `Getting the voice model: 120 of 298 MB (one time)`; for the speech, `Making the audio: 3 of 12 parts`; a `Cancel` button.
 - **When it is ready:** the item is selected on the shelf, the player plays `audio.m4a`, and two links download `audio.m4a` and `audio.wav`. Each shelf item has a `Remove` button.
 - **Errors, in plain words:** `empty`: `Type or paste some text first.` `too-long`: `This text is longer than 20,000 characters. Longer texts come with the Audiobooks tool.` `language`: `This voice cannot speak that language.` Model store `quota`: `There is not enough space on this device for the voice model.` Model store `http`: `The download stopped. Try again; it continues where it stopped.` Model store `hash` or `size`: `The voice model file was damaged. Try again; it downloads again.` An engine error: `The voice engine stopped. Try again.`
-- **A browser that cannot run the engine:** `app.js` runs `probeFeatures` first. If `checkFeatures` is not ok, it shows only the page from `unsupported.js`: the title `wasmvoice cannot run in this browser`, the missing features in plain words (`webgpu`: `WebGPU`, `shader-f16`: `16-bit numbers on the GPU`, `jspi`: `JavaScript Promise Integration`, `isolation`: `cross-origin isolation`, `aac`: `an AAC audio encoder`, `opfs`: `private file storage`), and the line `It works in Google Chrome and Microsoft Edge on a computer, and in Chrome on many Android phones.`
+- **A browser that cannot run the engine:** `app.js` runs `probeFeatures` first. If `checkFeatures` is not ok, it shows only the page from `unsupported.js`: the title `wasmvoice cannot run in this browser`, the missing features in plain words (`webgpu`: `WebGPU`, `shader-f16`: `16-bit numbers on the GPU`, `jspi`: `JavaScript Promise Integration`, `isolation`: `cross-origin isolation`, `opfs`: `private file storage`), and the line `It works in Google Chrome and Microsoft Edge on a computer, and in Chrome on many Android phones.`
 
 `app.js` connects the real `deps`: the model store on OPFS with `rewriteModelUrl(url, localStorage.getItem("wasmvoice.mirror") === "1")`, `runEngine` with `engineUrlFor(entry)`, `encodeM4a`, and the shelf. The `speed` for `planRuns` is `entry.referenceSpeed`.
 
