@@ -89,7 +89,7 @@ function fakeWrangler(extra = "") {
   const bin = join(tmp, "fake-wrangler.sh");
   writeFileSync(bin, `#!/bin/bash
 echo "ARGS: $*"; echo "CWD: $(pwd)"; echo "CF_ENV=[$CLOUDFLARE_ENV] WR=[$WRANGLER_FOO] METRICS=[$WRANGLER_SEND_METRICS]"
-echo "token $CLOUDFLARE_API_TOKEN account $CLOUDFLARE_ACCOUNT_ID"; echo "err $CLOUDFLARE_ACCOUNT_ID" >&2
+echo "LOG=[$WRANGLER_LOG_PATH]"; echo "token $CLOUDFLARE_API_TOKEN account $CLOUDFLARE_ACCOUNT_ID"; echo "err $CLOUDFLARE_ACCOUNT_ID" >&2
 touch "${tmp}/wrangler-ran"
 ${extra}
 `, { mode: 0o755 });
@@ -102,12 +102,23 @@ const goodEnv = () => envFile("cf.env", `CLOUDFLARE_API_TOKEN=${TOKEN}\nCLOUDFLA
 test("the wrapper accepts only its four forms", () => {
   const env = { WRANGLER_BIN: fakeWrangler(), WASMVOICE_CF_ENV: join(tmp, "missing.env") };
   for (const args of [[], ["deploy"], ["deploy", "prod"], ["deploy", "test", "--name", "x"], ["deploy", "--name", "x", "test"], ["versions", "upload", "test"],
-    ["--config", "x.jsonc", "deploy"], ["whoami", "test"], ["deploy", "test", "live"]]) {
+    ["--config", "x.jsonc", "deploy"], ["whoami", "test"], ["deploy", "test", "live"], ["versions", "constructor"], ["versions", "__proto__"], ["deploy", "toString"]]) {
     rmSync(join(tmp, "wrangler-ran"), { force: true });
     const r = run("deploy/wr.sh", args, env);
     assert.equal(r.status, 2, args.join(" "));
     assert.ok(!existsSync(join(tmp, "wrangler-ran")));
   }
+});
+
+test("a .env file in deploy/ stops the wrapper before wrangler runs", () => {
+  const dotenv = join(REPO, "deploy", ".env");
+  rmSync(join(tmp, "wrangler-ran"), { force: true });
+  writeFileSync(dotenv, "WRANGLER_CI_OVERRIDE_NAME=other-worker\n");
+  try {
+    const r = run("deploy/wr.sh", ["versions", "test"], { WRANGLER_BIN: fakeWrangler(), WASMVOICE_CF_ENV: goodEnv() });
+    assert.equal(r.status, 2);
+    assert.ok(!existsSync(join(tmp, "wrangler-ran")));
+  } finally { rmSync(dotenv, { force: true }); }
 });
 
 test("the config guard refuses a duplicate key, a comment-hidden name, an env block, another directory and a main key", () => {
@@ -130,7 +141,10 @@ test("deploy stages, scans, then runs wrangler with fixed arguments, a clean env
   assert.equal(r.status, 0, r.stderr);
   assert.ok(existsSync(join(tmp, "wrangler-ran")));
   assert.ok(r.stdout.includes(`ARGS: deploy --config ${join(REPO, "deploy/wrangler.test.jsonc")}`), r.stdout);
-  assert.ok(r.stdout.includes(`CWD: ${join(REPO, "deploy")}`) || r.stdout.includes("/deploy\n"));
+  const cwd = /^CWD: (.*)$/m.exec(r.stdout)[1];
+  assert.ok(!cwd.startsWith(REPO) && cwd.includes("wasmvoice-wrangler-"), cwd);
+  assert.ok(!existsSync(cwd), "the working folder is removed");
+  assert.match(r.stdout, /LOG=\[[^\]]*wasmvoice-wrangler-[^\]]*\/logs\]/);
   assert.ok(r.stdout.includes("CF_ENV=[] WR=[] METRICS=[false]"));
   assert.ok(r.stdout.includes("token <CLOUDFLARE_API_TOKEN> account <CLOUDFLARE_ACCOUNT_ID>"));
   assert.ok(r.stderr.includes("err <CLOUDFLARE_ACCOUNT_ID>"));
@@ -200,6 +214,7 @@ test("smoke.sh passes on a Workers-like site with redirects", async () => {
     const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`]);
     assert.equal(r.status, 0, r.stdout);
     assert.ok(r.stdout.includes("ok   /notices.html status 200"));
+    assert.ok(r.stdout.includes("ok   /catalogue.json status 200"));
     assert.ok(r.stdout.includes("ok   /engine/kokoro_tts/espeak-ng-data.bin cross-origin-resource-policy"));
     assert.ok(r.stdout.includes("ok   /no-such-file-wasmvoice-smoke status 404"));
     assert.ok(!r.stdout.includes("FAIL"));

@@ -27,6 +27,7 @@ probe /privacy.html 200
 probe /engine/kokoro_tts/audiocpp_cli.wasm 200
 if [ "${SIZE:-0}" -gt 0 ] && [ "${SIZE:-0}" -lt 26214400 ]; then ok "engine wasm below 25 MiB ($SIZE)"; else bad "engine wasm size ${SIZE:-0}"; fi
 probe /engine/kokoro_tts/espeak-ng-data.bin 200
+probe /catalogue.json 200
 probe /source/build.sh 200
 probe /no-such-file-wasmvoice-smoke 404
 l=$(curl -sS -o /dev/null -w '%{http_code}' "$B/lab/")

@@ -3,14 +3,15 @@
 // with a clean environment, and replaces every Cloudflare env value in wrangler's output with its name.
 //   WASMVOICE_CF_ENV: the env file (default ~/.config/wasmvoice/cloudflare.env). WRANGLER_BIN: the wrangler executable.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv, scan } from "./scan.mjs";
 import { stageSite } from "./stage-site.mjs";
 
 const DEPLOY_DIR = fileURLToPath(new URL(".", import.meta.url));
+const REPO = join(DEPLOY_DIR, "..");
 const TARGETS = {
   test: { name: "wasmvoice-test", config: join(DEPLOY_DIR, "wrangler.test.jsonc") },
   live: { name: "wasmvoice", config: join(DEPLOY_DIR, "wrangler.live.jsonc") },
@@ -109,13 +110,18 @@ export function redactor(secrets, write) {
 
 async function main(args) {
   const [verb, target, ...rest] = args;
-  if (!["deploy", "versions"].includes(verb) || !(target in TARGETS) || rest.length) {
+  if (!["deploy", "versions"].includes(verb) || !Object.hasOwn(TARGETS, target) || rest.length) {
     console.error("usage: wr.sh deploy|versions test|live");
     return 2;
   }
   const { name, config } = TARGETS[target];
   const problems = configProblems(readFileSync(config, "utf8"), name);
   if (problems.length) { console.error(`wr.sh: refusing ${config.slice(DEPLOY_DIR.length)}: ${problems.join(", ")}`); return 2; }
+
+  // Wrangler loads .env files from its working folder; none may exist where we or it could look.
+  for (const dir of [DEPLOY_DIR, REPO]) {
+    if (readdirSync(dir).some((f) => f.startsWith(".env"))) { console.error(`wr.sh: refusing: a .env file exists in ${dir}`); return 2; }
+  }
 
   const envFile = process.env.WASMVOICE_CF_ENV || join(homedir(), ".config/wasmvoice/cloudflare.env");
   if (!existsSync(envFile)) { console.error("wr.sh: the Cloudflare env file is missing"); return 3; }
@@ -143,15 +149,19 @@ async function main(args) {
   const wrangler = process.env.WRANGLER_BIN || join(homedir(), "Desktop/android-unkernel/tools/wrangler/node_modules/.bin/wrangler");
   const wranglerArgs = verb === "deploy" ? ["deploy", "--config", config] : ["versions", "list", "--config", config];
 
+  // An empty working folder of its own: wrangler finds no .env or config there, and its debug log goes away with it.
+  const work = mkdtempSync(join(tmpdir(), "wasmvoice-wrangler-"));
+  env.WRANGLER_LOG_PATH = join(work, "logs");
   return new Promise((resolve) => {
-    const child = spawn(wrangler, wranglerArgs, { cwd: DEPLOY_DIR, env, stdio: ["ignore", "pipe", "pipe"] });
+    const done = (code) => { rmSync(work, { recursive: true, force: true }); resolve(code); };
+    const child = spawn(wrangler, wranglerArgs, { cwd: work, env, stdio: ["ignore", "pipe", "pipe"] });
     const out = redactor(secrets, (s) => process.stdout.write(s));
     const err = redactor(secrets, (s) => process.stderr.write(s));
     child.stdout.setEncoding("utf8").on("data", (d) => out.push(d));
     child.stderr.setEncoding("utf8").on("data", (d) => err.push(d));
     for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
-    child.on("error", (e) => { err.push(`wr.sh: could not start wrangler: ${e.code}\n`); err.end(); resolve(1); });
-    child.on("close", (code, signal) => { out.end(); err.end(); resolve(code ?? (signal ? 128 + 9 : 1)); });
+    child.on("error", (e) => { err.push(`wr.sh: could not start wrangler: ${e.code}\n`); err.end(); done(1); });
+    child.on("close", (code, signal) => { out.end(); err.end(); done(code ?? (signal ? 128 + 9 : 1)); });
   });
 }
 
