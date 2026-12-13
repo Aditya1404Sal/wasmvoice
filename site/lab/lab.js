@@ -6,6 +6,7 @@ import { splitIntoChunks } from "../js/text/chunker.js";
 import { planRuns } from "../js/engine/run-plan.js";
 import { runEngine, runEngineSingle } from "../js/engine/engine-client.js";
 import { parseWav, encodeWav, concatPcm } from "../js/audio/wav.js";
+import { encodeM4a } from "../js/audio/encoder-client.js";
 import { FEATURES, probeFeatures, probeAac, deviceClass } from "../js/features.js";
 import { rewriteModelUrl, engineUrlFor } from "../js/config.js";
 
@@ -64,6 +65,7 @@ $("background").onclick = () => {
   const entry = findModel(catalogue, $("background-model").value);
   guarded(`Background test with ${entry.name} (${testText().label})`, (check) => backgroundTest(check, entry));
 };
+$("make-m4a").onclick = () => guarded("Make an M4A", makeM4a);
 $("remove").onclick = () => guarded("Remove the stored models", removeModels);
 $("copy").onclick = copyResults;
 status("Ready.");
@@ -287,7 +289,23 @@ function median(values) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-// Button 6
+// Button 6: encodes the audio of the last Speak run
+async function makeM4a(check) {
+  if (!lastSpeech) throw new Error("Click a Speak button first.");
+  const started = performance.now();
+  // A copy: the worker takes over the buffer that it is given.
+  const { m4a, seconds } = await encodeM4a({ sampleRate: lastSpeech.sampleRate, pcm: lastSpeech.pcm.slice(), title: "lab test" });
+  row(check, "encode seconds", (performance.now() - started) / 1000);
+  row(check, "M4A bytes", m4a.length);
+  row(check, "M4A audio seconds", seconds);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([m4a], { type: "audio/mp4" }));
+  link.download = "lab-test.m4a";
+  link.textContent = "Download lab-test.m4a";
+  $("player").prepend(link);
+}
+
+// Button 7
 async function removeModels(check) {
   const modelFiles = await modelStore();
   for (const entry of catalogue.models) await modelFiles.remove(entry);
@@ -296,7 +314,7 @@ async function removeModels(check) {
   row(check, "storage in use afterwards (MiB)", usage / 1048576);
 }
 
-// Button 7
+// Button 8
 async function copyResults() {
   const json = JSON.stringify(report, null, 2);
   try {
