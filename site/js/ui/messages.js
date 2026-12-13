@@ -1,0 +1,37 @@
+// The plain messages that the page shows for an error.
+import { NarrationError, TEXT_MAX_CHARS } from "../text/narration.js";
+import { ModelStoreError } from "../store/model-store.js";
+import { EngineRunError } from "../engine/run-controller.js";
+import { BookError } from "../books/book.js";
+
+const DAMAGED = "The voice model file was damaged. Try again; it downloads again.";
+const MESSAGES = {
+  empty: "Type or paste some text first.",
+  "too-long": `This text is longer than ${TEXT_MAX_CHARS.toLocaleString("en-US")} characters. Longer texts come with the Audiobooks tool.`,
+  language: "This voice cannot speak that language.",
+  quota: "There is not enough space on this device for the voice model.",
+  space: "There is not enough space on this device to save this narration.",
+  http: "The download stopped. Try again; it continues where it stopped.",
+  hash: DAMAGED,
+  size: DAMAGED,
+};
+
+const BROKEN_EPUB = "This EPUB file is damaged. The site cannot read it.";
+const BOOK_MESSAGES = {
+  type: "The site reads EPUB and TXT files.",
+  pdf: "PDF books come later. For now, use an EPUB or a TXT file.",
+  zip: BROKEN_EPUB,
+  epub: BROKEN_EPUB,
+  drm: "This book is locked (DRM). The site can only read books without DRM.",
+  empty: "This book has no text that the site can read.",
+  language: "This voice cannot speak the language of this book. Choose another language.",
+  space: "There is not enough space on this device for this audiobook.",
+};
+
+/** @param {any} error @returns {string} one plain message */
+export function messageFor(error) {
+  if (error instanceof BookError && BOOK_MESSAGES[error.code]) return BOOK_MESSAGES[error.code];
+  if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
+  if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
+  return `Something went wrong: ${error?.message ?? error}`;
+}

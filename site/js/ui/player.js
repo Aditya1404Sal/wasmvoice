@@ -5,7 +5,7 @@ import {
 } from "../player/playback.js";
 
 const $ = (id) => document.getElementById(id);
-const HINT = "Select a narration on the shelf to play it.";
+const HINT = "Select a book or a narration on the shelf to play it.";
 const SPEED_KEY = "wasmvoice.speed";
 
 /** A download name from the title: letters, digits, spaces, "_" and "-" only. */

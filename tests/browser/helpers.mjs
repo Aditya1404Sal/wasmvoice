@@ -6,7 +6,7 @@ export const js = (value) => JSON.stringify(value);
 export const READY = "The narration is ready.";
 export const STOPPED = "Stopped.";
 
-/** Opens the Text tool and waits until it has started. */
+/** Opens the page, waits until it has started, and clicks #tab-text (the page opens on Audiobooks). */
 export async function openTextTool(page, site) {
   await page.goto(site);
   const state = await page.waitFor(`(() => {
@@ -14,6 +14,7 @@ export async function openTextTool(page, site) {
     return document.getElementById("app") && !/could not start/.test(document.getElementById("loading")?.textContent ?? "") ? "" : "failed";
   })()`, { what: "the Text tool to start" });
   if (state !== "started") throw new Error(`the page did not start: ${await page.visibleText()}`);
+  await page.click("#tab-text");
 }
 
 /** From now on, records each text that #status shows in window.__statusSeen. */

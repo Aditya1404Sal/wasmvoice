@@ -14,19 +14,53 @@
   <header class="top">
     <span class="name">wasmvoice</span>
     <nav class="tabs" aria-label="Tools">
-      <span class="tab off" aria-disabled="true">Audiobooks <small>next stage</small></span>
-      <span class="tab on" aria-current="page">Text</span>
+      <button id="tab-books" class="tab on" type="button" aria-current="page">Audiobooks</button>
+      <button id="tab-text" class="tab" type="button">Text</button>
       <span class="tab off" aria-disabled="true">Subtitles <small>version 2</small></span>
     </nav>
   </header>
 
-  <aside class="shelf" aria-labelledby="shelf-heading">
+  <aside class="shelf" aria-label="Shelf">
+    <h2 id="books-heading">Books</h2>
+    <ul id="books-list" class="items" aria-labelledby="books-heading"></ul>
     <h2 id="shelf-heading">Narrations</h2>
-    <ul id="shelf-list" class="items"></ul>
+    <ul id="shelf-list" class="items" aria-labelledby="shelf-heading"></ul>
+    <div id="drop" class="drop">
+      <span>+ Drop a book here</span>
+      <button id="choose-book" type="button">or choose a file</button>
+      <input type="file" id="book-file" accept=".epub,.txt,application/epub+zip,text/plain" hidden>
+    </div>
     <p id="storage" class="muted small"></p>
   </aside>
 
-  <main class="tool">
+  <main id="books-pane" class="tool">
+    <p id="book-status" class="status" role="status"></p>
+    <p id="book-empty" class="muted">Drop an EPUB or TXT file on the shelf to make an audiobook.</p>
+    <section id="book" hidden>
+      <div class="book-head">
+        <img id="book-cover" class="book-cover" alt="" hidden>
+        <div>
+          <h1 id="book-title" class="book-title"></h1>
+          <p id="book-facts" class="muted"></p>
+        </div>
+      </div>
+      <div class="choices">
+        <label>Voice: <span id="book-model"></span> · <select id="book-voice"></select></label>
+        <label>Language <select id="book-language"></select></label>
+      </div>
+      <p id="book-licence" class="muted small"></p>
+      <p id="book-progress" class="book-progress"></p>
+      <div class="actions">
+        <button id="book-pause" type="button">Pause</button>
+        <button id="book-continue" class="primary" type="button">Continue</button>
+        <button id="book-download" class="primary" type="button" disabled>Download the audiobook (M4B)</button>
+        <button id="book-remove" type="button">Remove</button>
+      </div>
+      <ol id="chapters" class="chapters"></ol>
+    </section>
+  </main>
+
+  <main id="text-pane" class="tool" hidden>
     <label for="text" class="visually-hidden">Text for the narration</label>
     <textarea id="text" rows="12" placeholder="Paste or type the text for the narration here."></textarea>
     <p class="muted small">The text stays on this device. The voice runs in this tab.</p>
@@ -44,7 +78,7 @@
   </main>
 
   <footer id="player" class="player">
-    <span id="player-title" class="player-title muted">Select a narration on the shelf to play it.</span>
+    <span id="player-title" class="player-title muted">Select a book or a narration on the shelf to play it.</span>
     <div class="player-buttons">
       <button id="back15" type="button" disabled>Back 15 s</button>
       <button id="play" class="primary" type="button" disabled>Play</button>

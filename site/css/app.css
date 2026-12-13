@@ -68,7 +68,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 }
 .name { font-weight: 700; font-size: 1.1rem; }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-.tab { padding: 3px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.9rem; }
+.tab { padding: 3px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 0.9rem; background: none; }
 .tab.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .tab.off { color: var(--muted); border-style: dashed; }
 .tab small { font-size: 0.75rem; }
@@ -100,6 +100,40 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .item-state.converting { color: var(--accent); }
 .item-state.failed { color: var(--error); }
 .remove { grid-column: 2; grid-row: 1 / span 2; align-self: center; padding: 3px 10px; font-size: 0.85rem; }
+.item.with-cover { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 0 10px; }
+.item-cover { grid-column: 1; grid-row: 1 / span 2; width: 40px; height: 56px; object-fit: cover; border-radius: 4px; }
+.item.with-cover .item-title, .item.with-cover .item-state { grid-column: 2; }
+.item.with-cover .remove { grid-column: 3; }
+
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  margin: 4px 0 12px;
+  padding: 14px 10px;
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+  text-align: center;
+}
+.drop.over { border-color: var(--accent); background: var(--panel); }
+.drop button { padding: 3px 10px; font-size: 0.85rem; }
+
+.book-head { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 8px; }
+.book-cover { width: 80px; height: 112px; object-fit: cover; border-radius: 6px; flex: none; }
+.book-title { margin: 0 0 2px; font-size: 1.3rem; }
+.book-head p { margin: 0; }
+.book-progress { margin: 12px 0 4px; }
+.chapters { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.chapter { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.chapter-mark { flex: none; min-width: 3.5em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chapter-mark.ready { color: var(--ok); }
+.chapter-mark.converting { color: var(--accent); }
+.chapter-mark.failed { color: var(--error); }
+.chapter-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chapter-length { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chapter button { padding: 3px 10px; font-size: 0.85rem; }
 
 .tool { grid-area: tool; width: 100%; max-width: 760px; padding: 20px; }
 .tool textarea {
