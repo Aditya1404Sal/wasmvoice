@@ -1,6 +1,7 @@
 // Stage 2 browser checks of the encoder worker: a chapter file and an M4B with chapter marks.
 import { writeFile } from "node:fs/promises";
 import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
+import { closeIntro } from "./helpers.mjs";
 import { COVER_PNG, SINE_CHAPTER, avfoundationChapters } from "./book-helpers.mjs";
 
 export const audioChecks = [
@@ -9,6 +10,7 @@ export const audioChecks = [
     timeout: 120_000,
     async run({ page, site, tmp, assert, audioFacts, log }) {
       await page.goto(site);
+      await closeIntro(page);
       const made = await page.eval(`(async () => {
         const { openSegmentEncoder, joinSegments } = await import("/js/audio/encoder-client.js");
         const { encodeWav } = await import("/js/audio/wav.js");
@@ -47,6 +49,7 @@ export const audioChecks = [
     timeout: 180_000,
     async run({ page, site, assert, audioFacts, log }) {
       await page.goto(site);
+      await closeIntro(page);
       const made = await page.eval(`(async () => {
         const { makeM4b } = await import("/js/audio/encoder-client.js");
         const sine = ${SINE_CHAPTER};

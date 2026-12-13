@@ -10,6 +10,17 @@
 <body>
 <p id="loading" class="loading" role="status">Checking this browser.</p>
 
+<div id="intro" class="intro" role="dialog" aria-labelledby="intro-title" hidden>
+  <div class="intro-box">
+    <h1 id="intro-title">Welcome to wasmvoice</h1>
+    <p>wasmvoice turns text and books into speech, and it does the work inside this browser.</p>
+    <p>Nothing leaves this device except the voice model files, which come from Hugging Face.</p>
+    <p>A test of about two seconds comes now. It shows how fast this device is.</p>
+    <p id="intro-status" class="status" role="status"></p>
+    <button id="intro-start" class="primary" type="button" disabled>Start</button>
+  </div>
+</div>
+
 <div id="app" class="app" hidden>
   <header class="top">
     <span class="name">wasmvoice</span>
@@ -18,6 +29,11 @@
       <button id="tab-text" class="tab" type="button">Text</button>
       <span class="tab off" aria-disabled="true">Subtitles <small>version 2</small></span>
     </nav>
+    <span class="device-line">
+      <span id="device" class="device" role="status"></span>
+      <button id="device-again" class="small" type="button">Test again</button>
+      <span id="device-note" class="small muted"></span>
+    </span>
   </header>
 
   <aside class="shelf" aria-label="Shelf">

@@ -17,6 +17,8 @@ import { createShelfView } from "./ui/shelf-view.js";
 import { createBooksTool } from "./ui/books-tool.js";
 import { createManageView } from "./ui/manage-view.js";
 import { createPlayer } from "./ui/player.js";
+import { createIntro } from "./ui/intro.js";
+import { deviceClass } from "./features.js";
 import { deviceKey, browserVersion } from "./device/device-result.js";
 import { createSpeedStore, speedOf } from "./device/speeds.js";
 
@@ -33,7 +35,7 @@ start().catch((e) => {
   $("loading").textContent = `The page could not start: ${e?.message ?? e}`;
 });
 
-/** The measured speeds under the device key; the GPU test (not run here) sets `score`. */
+/** The measured speeds under the device key; the intro (ui/intro.js) sets `score`, from the stored result or the GPU test. */
 async function createSpeeds() {
   let key = "unknown";
   try {
@@ -75,12 +77,16 @@ async function start() {
 
   const ensureModel = (model, options) => store.ensure(model, options);
   const deps = { ensureModel, runEngine, encodeM4a, shelf };
-  // The speeds of this device. Task 5 sets `speeds.score` from the device test; until then every speed is the reference speed.
+  // The speeds of this device; until the score is known every speed is the reference speed.
   const speeds = await createSpeeds();
+  const intro = createIntro({
+    catalogue, deviceClass: deviceClass(), device: speeds, storage: localStorage,
+    jobRuns: () => queue.converting() !== null || work !== null,
+  });
   const bookDeps = {
     shelf, entryFor, ensureModel, runEngine, openSegmentEncoder, joinSegments,
     speedFor: (model) => speeds.speedOf(model).speed,
-    recordSpeed: (modelId, measure) => speeds.record(modelId, measure),
+    recordSpeed: (modelId, measure) => { speeds.record(modelId, measure); intro.showLine(); },
   };
 
   /** The selected book or narration; a newer `seq` makes an older selection that still reads come to nothing. */
@@ -96,7 +102,7 @@ async function start() {
     shelf,
     convertBook: (id, options) => convertBook({ id, deps: bookDeps, ...options }),
     runExclusive: (fn) => navigator.locks.request(LOCK, fn),
-    onChange: (change) => books.onQueueChange(change),
+    onChange: (change) => { books.onQueueChange(change); intro.refresh(); },
   });
 
   // A function patch in the shelf's per-book chain: the converter's checkpoints in the same book stay.
@@ -174,6 +180,7 @@ async function start() {
     }
     busy = true;
     work = new AbortController();
+    intro.refresh();
     const { signal } = work;
     tool.setBusy(true);
     tool.showStatus("Starting.");
@@ -207,6 +214,7 @@ async function start() {
     } finally {
       busy = false;
       work = null;
+      intro.refresh();
       tool.setBusy(false);
       refreshLater();
     }
@@ -248,6 +256,7 @@ async function start() {
   await navigator.locks.request(LOCK, { ifAvailable: true }, (lock) => lock && queue.recover())
     .catch((e) => console.error(e));
   await refreshShelf();
+  intro.start();
   $("loading").remove();
   $("app").hidden = false;
 }

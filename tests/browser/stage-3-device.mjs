@@ -1,4 +1,5 @@
 // Stage 3 browser checks of the device test (site/js/device/gpu-score.js).
+import { closeIntro } from "./helpers.mjs";
 
 /** A page expression: one run of measureGpuScore, timed in the page. */
 const measureInPage =(options = {}) => `(async () => {
@@ -14,6 +15,7 @@ export const deviceChecks = [
     timeout: 60_000,
     async run({ page, site, assert, log }) {
       await page.goto(site);
+      await closeIntro(page);
       const first = await page.eval(measureInPage());
       const second = await page.eval(measureInPage());
       log(`first ${first.score} GFLOP/s in ${first.seconds.toFixed(2)} s, second ${second.score} GFLOP/s in ${second.seconds.toFixed(2)} s`);
@@ -28,6 +30,7 @@ export const deviceChecks = [
     timeout: 60_000,
     async run({ page, site, assert, log }) {
       await page.goto(site);
+      await closeIntro(page);
       const run = await page.eval(measureInPage({ seconds: 30, capSeconds: 3 }));
       log(`${run.score} GFLOP/s in ${run.seconds.toFixed(2)} s`);
       assert.ok(run.score > 0, `score ${run.score}`);

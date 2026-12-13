@@ -6,6 +6,22 @@ export const js = (value) => JSON.stringify(value);
 export const READY = "The narration is ready.";
 export const STOPPED = "Stopped.";
 
+/**
+ * Waits until the page has started and the first-visit test (if this profile still has none) has ended, then
+ * closes the intro. A check must not measure while the intro's own GPU test runs, so every page load goes
+ * through here.
+ */
+export async function closeIntro(page) {
+  await page.waitFor(`(() => {
+    if (document.getElementById("app")?.hidden !== false) return false;
+    if (document.getElementById("intro").hidden) return true;
+    const start = document.getElementById("intro-start");
+    if (start.disabled) return false;
+    start.click();
+    return true;
+  })()`, { timeout: 30_000, what: "the intro to end" });
+}
+
 /** Opens the page, waits until it has started, and clicks #tab-text (the page opens on Audiobooks). */
 export async function openTextTool(page, site) {
   await page.goto(site);
@@ -14,6 +30,7 @@ export async function openTextTool(page, site) {
     return document.getElementById("app") && !/could not start/.test(document.getElementById("loading")?.textContent ?? "") ? "" : "failed";
   })()`, { what: "the Text tool to start" });
   if (state !== "started") throw new Error(`the page did not start: ${await page.visibleText()}`);
+  await closeIntro(page);
   await page.click("#tab-text");
 }
 

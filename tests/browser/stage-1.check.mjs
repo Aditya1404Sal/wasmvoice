@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { parseWav } from "../../site/js/audio/wav.js";
 import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
 import {
-  READY, STOPPED, js, sleep, openTextTool, watchStatus, waitForEnd, shelfRows, poll, waitForShelf, mark, storageMb,
+  READY, STOPPED, js, sleep, closeIntro, openTextTool, watchStatus, waitForEnd, shelfRows, poll, waitForShelf, mark, storageMb,
 } from "./helpers.mjs";
 import { TEST_TEXT, TEST_TITLE as ENGLISH_TITLE } from "./texts.mjs";
 
@@ -118,6 +118,7 @@ export const checks = [
       const before = await shelfRows(page);
       await page.reload();
       await page.waitFor(`document.getElementById("app")?.hidden === false`, { what: "the Text tool to start again" });
+      await closeIntro(page);
       await watchStatus(page);
       const rows = await shelfRows(page);
       assert.deepEqual(rows, before);

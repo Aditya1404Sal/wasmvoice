@@ -6,7 +6,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { makeEpub } from "../helpers/epub.mjs";
-import { js, mark, poll, sleep } from "./helpers.mjs";
+import { closeIntro, js, mark, poll, sleep } from "./helpers.mjs";
 
 const execFileAsync = promisify(execFile);
 const SWIFT = "/usr/bin/swift";
@@ -170,7 +170,10 @@ export const waitForReady = (page, title, timeout) => page.waitFor(
   `document.getElementById("book-title").textContent === ${js(title)} && document.getElementById("book-progress").textContent === "Ready."`,
   { timeout, what: `${title}: Ready.` });
 
-export const waitForStart = (page) => page.waitFor(`document.getElementById("app")?.hidden === false`, { what: "the page to start again" });
+export async function waitForStart(page) {
+  await page.waitFor(`document.getElementById("app")?.hidden === false`, { what: "the page to start again" });
+  await closeIntro(page);
+}
 
 /**
  * Makes the next read of one shelf file 800 ms slower, so a click can land while it is read. Page code:
