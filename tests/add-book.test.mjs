@@ -64,6 +64,12 @@ test("a TXT gets the default language", async () => {
   assert.equal(error, null);
 });
 
+test("a TXT takes the language of its letters", async () => {
+  const greek = { ...bookWith(null), chapters: [{ title: "One", text: "Καλημέρα σας. Ο καιρός είναι πολύ ωραίος σήμερα." }] };
+  const { item } = await add(greek, { defaultLanguage: "de" });
+  assert.equal(item.language, "el");
+});
+
 test("the chunk counts come from the model and the language", async () => {
   const book = bookWith("en");
   const { item } = await add(book);

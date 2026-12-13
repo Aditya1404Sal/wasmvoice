@@ -4,5 +4,6 @@ import { deviceChecks } from "./stage-3-device.mjs";
 import { introChecks } from "./stage-3-intro.mjs";
 import { voiceChecks } from "./stage-3-voices.mjs";
 import { bookChecks } from "./stage-3-books.mjs";
+import { languageChecks } from "./stage-3-language.mjs";
 
-export const checks = [...introChecks, ...deviceChecks, ...voiceChecks, ...bookChecks];
+export const checks = [...introChecks, ...deviceChecks, ...voiceChecks, ...bookChecks, ...languageChecks];

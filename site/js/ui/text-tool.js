@@ -5,9 +5,11 @@ import { defaultLanguage, defaultVoice, findModel, languagesFor, supportsLanguag
 import { deviceClass } from "../features.js";
 import { loadChoice, saveChoice, pickModel } from "./choice.js";
 import { messageFor } from "./messages.js";
+import { guessLanguage } from "../text/language-guess.js";
 
 const $ = (id) => document.getElementById(id);
 const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+const GUESS_DELAY_MS = 500;
 const mb = (bytes) => Math.round(bytes / 1048576);
 
 /**
@@ -86,14 +88,35 @@ export function createTextTool({ catalogue, storage, recommendFor, openVoicePane
   // The list holds only languages that a model for this device class speaks, so the pick is never null here.
   useModel(pick(language.value));
 
-  language.onchange = () => {
-    // The model keeps the voice when the voice speaks the new language too.
+  /** The model keeps the voice when it speaks the new language too; else the model is picked again. */
+  function languageChanged() {
     if (supportsLanguage(entry, language.value)) useModel({ modelId: entry.id, voice: voice.value });
     else {
       const picked = pick(language.value);
       if (picked) useModel(picked);
     }
+  }
+
+  // The guess follows the text until the person chooses a language by hand; an empty text starts it again.
+  let chosenByHand = false;
+  let guessTimer = 0;
+  language.onchange = () => {
+    chosenByHand = true;
+    languageChanged();
   };
+  text.addEventListener("input", () => {
+    clearTimeout(guessTimer);
+    if (text.value.trim() === "") chosenByHand = false;
+    if (chosenByHand || text.value.trim() === "") return;
+    guessTimer = setTimeout(async () => {
+      const sample = text.value;
+      const { language: guess } = await guessLanguage(sample, { detector: globalThis.LanguageDetector, navigatorLanguage: navigator.language });
+      if (chosenByHand || text.value !== sample || !guess || guess === language.value) return;
+      if (!languagesFor(catalogue, device).includes(guess)) return;
+      language.value = guess;
+      languageChanged();
+    }, GUESS_DELAY_MS);
+  });
   voice.onchange = () => {
     choice = { modelId: entry.id, voice: voice.value };
     saveChoice(storage, "text", choice);

@@ -5,6 +5,7 @@ import { BookError } from "../books/book.js";
 import { spaceNeeded } from "../text/narration.js";
 import { pickModel } from "../ui/choice.js";
 import { chunkCounts } from "./convert-book.js";
+import { guessLanguage } from "../text/language-guess.js";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -15,17 +16,19 @@ import { chunkCounts } from "./convert-book.js";
 /**
  * Reads the file as a book and puts it on the shelf with the model and voice for its language: the person's
  * choice for books, else the recommendation (pickModel). When no model on this device speaks the language,
- * the book gets `fallback`, is set to "paused", and the language error comes back.
+ * the book gets `fallback`, is set to "paused", and the language error comes back. A book with no language in
+ * its file (TXT) gets the guess of its first 2000 characters (`deps.guess` replaces the real guess in tests).
  * @param {{ file: { name: string, arrayBuffer(): Promise<ArrayBuffer> }, defaultLanguage: string,
  *   catalogue: { models: ModelEntry[] }, deviceClass: "computer" | "phone", choice: Choice | null,
  *   recommendFor: (input: { purpose: "book", language: string }) => { recommendedId: string | null },
  *   fallback: Choice, deps: { shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
- *   importBook: typeof import("../books/import.js").importBook } }} input
+ *   importBook: typeof import("../books/import.js").importBook,
+ *   guess?: (text: string) => Promise<{ language: string | null }> } }} input
  * @returns {Promise<{ item: ShelfItem, error: BookError | null }>}
  */
 export async function addBookFromFile({ file, defaultLanguage, catalogue, deviceClass, choice, recommendFor, fallback, deps }) {
   const book = await deps.importBook(file);
-  const language = book.language ?? defaultLanguage;
+  const language = book.language ?? (await guessBookLanguage(book, defaultLanguage, deps.guess)) ?? defaultLanguage;
   const picked = pickModel(catalogue, {
     purpose: "book", language, deviceClass, choice, recommendation: recommendFor({ purpose: "book", language }),
   });
@@ -37,6 +40,13 @@ export async function addBookFromFile({ file, defaultLanguage, catalogue, device
     item: await deps.shelf.update(item.id, { state: "paused" }),
     error: new BookError("language", `no model on this device speaks ${language}`),
   };
+}
+
+/** The guess for the first 2000 characters of the book's text; the default language stands in for the browser's. */
+async function guessBookLanguage(book, defaultLanguage, guess) {
+  const text = book.chapters.map((c) => c.text).join("\n\n").slice(0, 2000);
+  const ask = guess ?? ((t) => guessLanguage(t, { detector: globalThis.LanguageDetector, navigatorLanguage: defaultLanguage }));
+  return (await ask(text)).language;
 }
 
 /**
