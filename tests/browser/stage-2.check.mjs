@@ -599,6 +599,42 @@ export const checks = [
     },
   },
   {
+    name: "selecting a book does not stop what is playing",
+    timeout: 60_000,
+    async run({ page, assert, log }) {
+      const playerState = () => page.eval(`({ paused: ${AUDIO}.paused, title: ${PLAYER_TITLE}, time: ${AUDIO}.currentTime })`);
+      // A book plays; another book is selected.
+      await clickBook(page, CHECK_BOOK);
+      await waitForBookView(page, CHECK_BOOK);
+      await page.click(playButton(1));
+      await page.waitFor(`${PLAYER_TITLE} === ${js(CHECK_CHAPTERS[0])}`, { timeout: 10_000, what: "chapter 1 in the player" });
+      await waitUntilPlaying(page);
+      const t0 = await audioTime(page);
+      await clickBook(page, "Le Livre");
+      await waitForBookView(page, "Le Livre");
+      await sleep(1000);
+      const book = await playerState();
+      log(`book: ${t0.toFixed(2)} s, after selecting Le Livre ${js(book)}`);
+      assert.deepEqual([book.paused, book.title], [false, CHECK_CHAPTERS[0]]);
+      assert.ok(book.time > t0, `the time went from ${t0} s to ${book.time} s`);
+
+      // A narration plays; a book is selected.
+      await page.click(await mark(page,
+        `[...document.querySelectorAll("#shelf-list .item-title")].find((b) => b.textContent === ${js(TEST_TITLE)})`, "narration"));
+      await page.waitFor(`${PLAYER_TITLE} === ${js(TEST_TITLE)}`, { timeout: 10_000, what: "the narration in the player" });
+      await waitUntilPlaying(page);
+      const t1 = await audioTime(page);
+      await clickBook(page, CHECK_BOOK);
+      await waitForBookView(page, CHECK_BOOK);
+      await sleep(1000);
+      const narration = await playerState();
+      log(`narration: ${t1.toFixed(2)} s, after selecting ${CHECK_BOOK} ${js(narration)}`);
+      assert.deepEqual([narration.paused, narration.title], [false, TEST_TITLE]);
+      assert.ok(narration.time > t1, `the time went from ${t1} s to ${narration.time} s`);
+      await page.click("#play");
+    },
+  },
+  {
     name: "a real EPUB keeps its table of contents",
     needs: "epub",
     timeout: 180_000,

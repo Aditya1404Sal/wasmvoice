@@ -233,17 +233,17 @@ async function start() {
 
   const readerOf = (id) => (index) => shelf.readFile(id, chapterFile(index));
 
-  /** Shows the book; the player loads its resume point without playing, unless this book already plays. */
+  /** Shows the book. An idle player (empty, or paused) loads the book's resume point without playing; what plays keeps playing. */
   async function selectBook(item, seq) {
     if (item.id !== selectedId) bookView.clearStatus();
     selectedId = item.id;
     showTool("books");
     refreshLater();
-    if (player.current()?.id === item.id) return;
+    if (player.current()?.id === item.id || player.playing()) return;
     const fresh = await shelf.get(item.id);
     const point = fresh && resumePoint(fresh);
     const cover = point && (await coverOf(fresh));
-    if (!point || seq !== selecting) return;
+    if (!point || seq !== selecting || player.playing()) return;
     await player.playBook({ item: fresh, ...point, readChapter: readerOf(fresh.id), cover: cover?.blob ?? null, play: false });
   }
 

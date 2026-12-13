@@ -273,5 +273,10 @@ export function createPlayer({ onPosition }) {
       if (book) return { kind: "book", id: book.id, chapter: book.chapter };
       return narration ? { kind: "narration" } : null;
     },
+
+    /** @returns {boolean} true while audio plays, or while a loaded file is about to start playing */
+    playing() {
+      return !audio.paused || pending?.play === true;
+    },
   };
 }
