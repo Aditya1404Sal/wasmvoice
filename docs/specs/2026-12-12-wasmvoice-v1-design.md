@@ -84,7 +84,7 @@ A third tool, **timed narration from subtitles** (SRT or VTT in, one audio track
 ### Working rules of the owner
 
 - No npm download, and no other new tool or library, before the owner says yes. Each one is named to him first.
-- No Playwright and no browser automation. The owner tests pages by hand from exact steps. Automatic tests use Node built-ins, the shell and curl only.
+- No Playwright, no Puppeteer, no npm test tools. **(2026-12-13, owner decision)** Browser checks are automated: the builder drives the installed Google Chrome over the DevTools Protocol with a script that uses Node built-ins only, always with a throwaway profile, and runs the checks himself. The owner gets only a short list of what needs ears or eyes. Other automatic tests use Node built-ins, the shell and curl.
 - First make it work from end to end. Edge cases wait for a hardening pass after the owner accepts the working version.
 - Nothing is pushed, published or deployed without his word.
 - Heavy builds on his Mac take the shared build slot first (`~/Desktop/golem/tmp/team/locks`).
@@ -334,6 +334,7 @@ The colours and the style are not decided. The builder proposes a simple, calm l
 ### 6.13 Hosting
 
 - A static host that can set the two isolation headers. **Designer's call:** Cloudflare Pages, because the owner already uses Cloudflare. It limits one file to 25 MiB, which is the reason for the size rule in 6.2. The decision is made at release, on his word.
+- **(2026-12-13, owner decision)** The domain is wasmvoice.com, bought on Cloudflare. The host is Cloudflare Workers static assets: an assets-only Worker with no Worker code, so file requests do not count against the Workers request limit. The Worker `wasmvoice` serves wasmvoice.com and `wasmvoice-test` serves test.wasmvoice.com. The 25 MiB file limit is the same. The deploy token can change only these two Workers. Deploys happen only on his word.
 - For local work, the site runs from a small local server that sets the same headers. For a phone test, `adb reverse` maps the phone's `localhost` to the Mac.
 
 ## 7. Acceptance of the first version
@@ -362,7 +363,7 @@ The owner checks these by hand, in Chrome on his Mac. The items with (phone) are
 - **Stage 4: your own voice.**
 - **Stage 5: PDF,** the phone layout, the notices and privacy pages, then one hardening pass.
 
-Each stage ends with automatic tests (Node built-ins and curl) and a short list of hand checks for the owner.
+Each stage ends with automatic tests (Node built-ins, curl and the browser checks) and a short list of hand checks for the owner. **(2026-12-13, owner decision)** Stages 2 to 5 are built one after another without a stop; all hand checks come once, at the end of stage 5.
 
 ## 9. Risks
 
@@ -406,6 +407,10 @@ Each stage ends with automatic tests (Node built-ins and curl) and a short list 
 - Tested before the release: his Mac and his Android phone. Windows and Linux are not tested before the release.
 - The working name is wasmvoice.
 - (2026-12-13) The site ships its own AAC encoder in wasm ("Bundle an AAC encoder (wasm)"), because Chrome's AAC encoder refuses 24000 Hz.
+- (2026-12-13) Stages 2 to 5 are built without a stop, with one hand test at the end.
+- (2026-12-13) Browser checks are automated over the DevTools Protocol (section 3).
+- (2026-12-13) pdf.js: yes, at stage 5. One pinned release from Mozilla's GitHub releases (not npm), stored in the repository with its version and SHA-256.
+- (2026-12-13) The domain is wasmvoice.com on Cloudflare, served by Workers static assets (6.13).
 
 ### Designer's calls, for the owner to check
 
