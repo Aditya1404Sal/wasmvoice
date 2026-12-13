@@ -48,3 +48,8 @@ test("the start page links to both pages", () => {
 });
 test("the notices name the permission rule for cloning a voice", () =>
   assert.ok(pages.notices.includes("This is my own voice, or I have the permission of the speaker.")));
+test("Supertonic's licence text is in site/licenses and linked from the notices", () => {
+  assert.ok(existsSync(new URL("site/licenses/supertonic-3-OpenRAIL-M.txt", root)));
+  assert.ok(pages.notices.includes('href="/licenses/supertonic-3-OpenRAIL-M.txt"'));
+});
+test("the notices claim no open source repository", () => assert.ok(!/open source/i.test(pages.notices)));
