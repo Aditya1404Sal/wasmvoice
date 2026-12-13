@@ -146,6 +146,30 @@ export const voiceChecks = [
     },
   },
   {
+    name: "Stop ends a sample and the next job still works",
+    timeout: 240_000,
+    async run({ page, assert, log }) {
+      await openPane(page);
+      const listen = `${row(SUPERTONIC)} .voice-listen`;
+      await page.click(listen);
+      assert.equal(await page.text(listen), "Stop");
+      await page.click(listen);
+      const line = await page.text(`${row(SUPERTONIC)} .voice-sample`);
+      log(`the row says ${js(line)}`);
+      await page.waitFor(`document.querySelector(${js(listen)}).textContent === "Listen"`, { timeout: 10_000, what: "the button to say Listen" });
+      assert.doesNotMatch(line, /Making the sample|Getting the voice model/);
+      assert.equal(line, "Stopped.");
+      await page.click("#voice-close");
+      const before = await shelfRows(page);
+      await page.fill("#text", "One short sentence.");
+      await watchStatus(page);
+      await page.click("#make");
+      const end = await waitForEnd(page, 180_000);
+      assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
+      await poll(() => shelfRows(page), (r) => r.length === before.length + 1 && r[0].state.startsWith("ready"), "the new narration");
+    },
+  },
+  {
     name: "a language the model does not speak",
     timeout: 60_000,
     async run({ page, assert }) {

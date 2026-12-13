@@ -142,6 +142,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
   async function listenTo({ li, button, line, entry, language, voice }) {
     if (sample && !sample.url && button.textContent === "Stop") {
       stopSample();
+      line.textContent = "Stopped.";
       return;
     }
     stopSample();
