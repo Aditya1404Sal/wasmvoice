@@ -110,10 +110,19 @@ export async function createOpfsStorage() {
       throw e;
     }
     const out = [];
+    // Writes go on during a walk: Chrome lists a writable's "<name>.crswap" until close() moves it over
+    // the file, and a file or folder may be removed. Neither is listed.
     const walk = async (d, base) => {
-      for await (const [name, handle] of d.entries()) {
-        if (handle.kind === "file") out.push({ path: base + name, bytes: (await handle.getFile()).size });
-        else await walk(handle, base + name + "/");
+      try {
+        for await (const [name, handle] of d.entries()) {
+          if (name.endsWith(".crswap")) continue;
+          if (handle.kind === "file") {
+            const file = await handle.getFile().catch((e) => { if (isMissing(e)) return null; throw e; });
+            if (file) out.push({ path: base + name, bytes: file.size });
+          } else await walk(handle, base + name + "/");
+        }
+      } catch (e) {
+        if (!isMissing(e)) throw e;
       }
     };
     await walk(dir, parts.length ? parts.join("/") + "/" : "");
