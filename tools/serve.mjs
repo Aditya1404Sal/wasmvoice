@@ -1,5 +1,6 @@
 // Local dev server for site/. Sends the headers that cross-origin isolation needs.
 import http from "node:http";
+import { pipeline } from "node:stream";
 import { createReadStream, statSync } from "node:fs";
 import { join, resolve, extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,7 +76,7 @@ export function createServer({ root, mirrorDir }) {
     headers["Content-Length"] = st.size === 0 ? 0 : end - start + 1;
     res.writeHead(status, headers);
     if (req.method === "HEAD" || st.size === 0) return res.end();
-    createReadStream(file, { start, end }).pipe(res);
+    pipeline(createReadStream(file, { start, end }), res, () => {});
   });
 }
 
