@@ -28,6 +28,16 @@ export async function ffprobeChapters(path) {
   return (JSON.parse(stdout).chapters ?? []).map((c) => ({ title: c.tags?.title, start: Number(c.start_time) }));
 }
 
+/** @returns {Promise<{ title?: string, artist?: string, cover: boolean } | null>} the title and author tags and whether a cover stream is attached, as ffprobe reads them; null without ffprobe */
+export async function ffprobeTags(path) {
+  if (!FFPROBE) return null;
+  const { stdout } = await execFileAsync(FFPROBE, ["-v", "error", "-show_format", "-show_streams", "-of", "json", path], { timeout: 60_000 });
+  const info = JSON.parse(stdout);
+  const tags = Object.fromEntries(Object.entries(info.format?.tags ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+  const cover = (info.streams ?? []).some((s) => s.codec_type === "video" && s.disposition?.attached_pic === 1);
+  return { title: tags.title, artist: tags.artist ?? tags.album_artist, cover };
+}
+
 export const AUDIO = `document.getElementById("audio")`;
 export const audioTime = (page) => page.eval(`${AUDIO}.currentTime`);
 export const PLAYER_TITLE = `document.getElementById("player-title").textContent`;

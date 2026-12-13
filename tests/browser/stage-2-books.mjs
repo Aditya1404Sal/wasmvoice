@@ -7,7 +7,7 @@ import { parseEpub } from "../../site/js/books/epub.js";
 import { makeEpub } from "../helpers/epub.mjs";
 import { READY, js, mark, openTextTool, poll, sleep, storageMb, waitForEnd, watchStatus } from "./helpers.mjs";
 import {
-  AUDIO, CHECK_BOOK, CHECK_CHAPTERS, PLAYER_TITLE, audioTime, avfoundationChapters, bookRows, bookState, bookTitleButton,
+  AUDIO, CHECK_BOOK, CHECK_CHAPTERS, PLAYER_TITLE, audioTime, avfoundationChapters, ffprobeTags, bookRows, bookState, bookTitleButton,
   chapterMark, chapterRows, checkBook, clickBook, endSlowReads, ffprobeChapters, playButton, slowNextRead, stateOf, storedBook,
   tmpFile, waitForBookView, waitForReady, waitForStart, waitUntilPlaying,
 } from "./book-helpers.mjs";
@@ -227,6 +227,13 @@ export const bookChecks = [
         assert.deepEqual(ffprobe.map((c) => c.title), titles);
       } else {
         log("no ffprobe: the chapters are not read as Audiobookshelf reads them");
+      }
+      const tags = await ffprobeTags(path);
+      if (tags) {
+        log(`ffprobe tags: title ${js(tags.title)}, author ${js(tags.artist)}, cover ${tags.cover}`);
+        assert.equal(tags.title, CHECK_BOOK);
+        assert.equal(tags.artist, "A. Writer");
+        assert.ok(tags.cover, "no cover stream with disposition attached_pic");
       }
     },
   },

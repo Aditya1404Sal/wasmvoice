@@ -15,6 +15,7 @@ import { renderUnsupported } from "./ui/unsupported.js";
 import { createTextTool } from "./ui/text-tool.js";
 import { createShelfView } from "./ui/shelf-view.js";
 import { createBooksTool } from "./ui/books-tool.js";
+import { createManageView } from "./ui/manage-view.js";
 import { createPlayer } from "./ui/player.js";
 
 const MODEL_ID = "supertonic-3-f16";
@@ -87,7 +88,10 @@ async function start() {
   // The tools: Audiobooks (the page opens on it) and Text.
   const tabs = { books: $("tab-books"), text: $("tab-text") };
   const panes = { books: $("books-pane"), text: $("text-pane") };
+  let current = "books";
   function showTool(name) {
+    current = name;
+    manage.hide();
     for (const key of Object.keys(tabs)) {
       tabs[key].classList.toggle("on", key === name);
       if (key === name) tabs[key].setAttribute("aria-current", "page");
@@ -97,6 +101,15 @@ async function start() {
   }
   tabs.books.onclick = () => showTool("books");
   tabs.text.onclick = () => showTool("text");
+
+  const manage = createManageView({
+    shelf, storage, store, catalogue,
+    jobRuns: () => queue.converting() !== null || work !== null,
+    removeItem: (item) => (item.kind === "book" ? books.remove(item) : remove(item)),
+    onOpen: () => { for (const key of Object.keys(panes)) panes[key].hidden = true; },
+    onClose: () => showTool(current),
+    refreshLater,
+  });
 
   /** Draws the shelf and the selected book from storage, and gives the player the new chapter states. */
   async function refreshShelf() {
@@ -108,6 +121,7 @@ async function start() {
     for (const item of bookItems) player.update(item);
     view.render(items, { selectedId: selection.id, usage, busy, covers });
     books.show(bookItems.find((i) => i.id === selection.id) ?? null, covers);
+    manage.refresh();
   }
   function refreshLater() {
     refreshShelf().catch((e) => console.error(e));

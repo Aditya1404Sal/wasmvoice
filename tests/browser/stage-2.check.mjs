@@ -5,5 +5,6 @@ import { audioChecks } from "./stage-2-audio.mjs";
 import { bookChecks, realEpubCheck } from "./stage-2-books.mjs";
 import { playerChecks } from "./stage-2-player.mjs";
 import { jobChecks } from "./stage-2-jobs.mjs";
+import { manageChecks } from "./stage-2-manage.mjs";
 
-export const checks = [...audioChecks, ...bookChecks, ...playerChecks, ...jobChecks, realEpubCheck];
+export const checks = [...audioChecks, ...bookChecks, ...playerChecks, ...jobChecks, ...manageChecks, realEpubCheck];

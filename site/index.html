@@ -30,7 +30,7 @@
       <button id="choose-book" type="button">or choose a file</button>
       <input type="file" id="book-file" accept=".epub,.txt,application/epub+zip,text/plain" hidden>
     </div>
-    <p id="storage" class="muted small"></p>
+    <p class="muted small storage-line"><span id="storage"></span> <button id="manage" type="button">Manage</button></p>
   </aside>
 
   <main id="books-pane" class="tool">
@@ -58,6 +58,16 @@
       </div>
       <ol id="chapters" class="chapters"></ol>
     </section>
+  </main>
+
+  <main id="manage-pane" class="tool" hidden>
+    <h2>Books</h2>
+    <ul id="manage-books" class="manage-list"></ul>
+    <h2>Narrations</h2>
+    <ul id="manage-narrations" class="manage-list"></ul>
+    <h2>Voice models</h2>
+    <ul id="manage-models" class="manage-list"></ul>
+    <p><button id="manage-close" type="button">Close</button></p>
   </main>
 
   <main id="text-pane" class="tool" hidden>
