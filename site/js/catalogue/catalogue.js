@@ -122,11 +122,18 @@ export function modelsFor(catalogue, { language, deviceClass }) {
     (deviceClass !== "phone" || phoneFits(m)));
 }
 
-export function engineArgs(entry, { language, voice }) {
+/**
+ * The engine arguments of a tts run. With `own`, the voice is a person's own (its file is mounted by the caller):
+ * the built-in voice list is not checked and `{voice}` gets the given name.
+ */
+export function engineArgs(entry, { language, voice, own = false }) {
   if (!supportsLanguage(entry, language)) throw new RangeError(`${entry.id} does not support the language ${language}`);
-  const spoken = voicesFor(entry, language).find((v) => v.id === voice);
-  if (!spoken) throw new RangeError(`${entry.id} has no voice ${voice} for the language ${language}`);
-  const code = spoken.code ?? entry.languages[primary(language)];
+  let code = entry.languages[primary(language)];
+  if (!own) {
+    const spoken = voicesFor(entry, language).find((v) => v.id === voice);
+    if (!spoken) throw new RangeError(`${entry.id} has no voice ${voice} for the language ${language}`);
+    code = spoken.code ?? code;
+  }
   const fill = (a) => a.replaceAll("{language}", code).replaceAll("{voice}", voice);
   return ["--task", "tts", "--family", entry.family, "--model", "/model.gguf", "--backend", "webgpu",
     "--threads", "1", "--request-option", "seed=1234", ...entry.args.map(fill)];

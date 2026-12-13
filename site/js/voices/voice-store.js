@@ -110,6 +110,9 @@ export function createVoiceStore({ storage }) {
       return !!marker && (await storage.size(statePath(id, entryId))) === marker.bytes;
     },
 
+    /** @returns {Promise<Blob>} the PocketTTS state file; the caller checked `hasState` */
+    readState: (id, entryId) => storage.read(statePath(id, entryId)),
+
     /** The state file first, the marker last; a failed write removes both. */
     async saveState(id, entryId, bytes) {
       const path = statePath(id, entryId);

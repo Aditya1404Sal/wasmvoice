@@ -5,13 +5,12 @@ import { bookPercent } from "../jobs/convert-book.js";
 import { formatClock } from "../player/playback.js";
 import { fillLanguages, fillVoices, showLicence, modelLine } from "./text-tool.js";
 import { formatLength, languageName } from "./shelf-view.js";
-import { messageFor } from "./messages.js";
+import { messageFor, VOICE_GONE as GONE } from "./messages.js";
 
 const $ = (id) => document.getElementById(id);
 
 /** Characters of text for one second of speech (planRuns' default). */
 const CHARS_PER_SECOND = 16;
-const GONE = "This voice is no longer available. Choose another voice.";
 const CANNOT_SPEAK = "This voice cannot speak the language of this book. Choose another language.";
 
 /**

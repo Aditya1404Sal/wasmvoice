@@ -38,6 +38,11 @@ test("Japanese and Korean get the smaller chunk size", () => {
 });
 test("engineArgs for Kokoro uses the voice's language letter", () =>
   assert.ok(has(engineArgs(findModel(cat, "kokoro-82m-q8"), { language: "en", voice: "af_heart" }), "--language", "a")));
+test("engineArgs with own skips the voice list and fills {voice}", () => {
+  const args = engineArgs(findModel(cat, "pocket-tts-fr-q8"), { language: "fr", voice: "voice", own: true });
+  assert.ok(args.includes("voice_embedding_file=/voice.safetensors"));
+  assert.ok(args.includes("pocket_tts.language=french"));
+});
 test("engineArgs refuses a voice that the entry does not list", () =>
   assert.throws(() => engineArgs(findModel(cat, "supertonic-3-f16"), { language: "en", voice: "nobody" }), RangeError));
 test("engineArgs refuses a language that the entry does not support", () =>

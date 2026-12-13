@@ -1,0 +1,68 @@
+// An entry's voices (built in and the person's own) and the files and arguments of a run with one of them.
+import { voicesFor, engineArgs } from "../catalogue/catalogue.js";
+import { VoiceError } from "./voice-store.js";
+
+const OWN = "own:";
+const OWN_NAME = "voice";
+
+export const isOwnVoice = (voiceId) => typeof voiceId === "string" && voiceId.startsWith(OWN);
+export const ownVoiceId = (voiceId) => voiceId.slice(OWN.length);
+
+/**
+ * @param {any} entry @param {string} language @param {{ id: string, name: string, kind: "clip" | "description" }[]} ownVoices
+ * @returns {{ builtIn: any[], own: { id: string, label: string, kind: string }[] }}
+ */
+export function voiceOptions(entry, language, ownVoices) {
+  const can = { clip: !!entry.features?.clone, description: !!entry.features?.design };
+  return {
+    builtIn: voicesFor(entry, language),
+    own: ownVoices.filter((v) => can[v.kind]).map((v) => ({ id: OWN + v.id, label: v.name, kind: v.kind })),
+  };
+}
+
+/**
+ * The files to mount and the engine arguments for a voice. A PocketTTS voice file is made once for each entry
+ * (`prepare` runs the engine) and kept in the voice store.
+ * @param {{ entry: any, language: string, voiceId: string, files: { mount: string, blob: Blob }[], voiceStore?: any,
+ *   prepare?: (input: { entry: any, files: any[], clip: Blob, signal?: AbortSignal }) => Promise<Uint8Array>, signal?: AbortSignal }} input
+ * @returns {Promise<{ files: { mount: string, blob: Blob }[], args: string[] }>}
+ */
+export async function voiceRun({ entry, language, voiceId, files, voiceStore, prepare, signal }) {
+  if (!isOwnVoice(voiceId)) return { files, args: engineArgs(entry, { language, voice: voiceId }) };
+
+  const id = ownVoiceId(voiceId);
+  const voice = await voiceStore?.get(id);
+  if (!voice) throw new VoiceError("gone", `No such voice: ${id}`);
+  const args = engineArgs(entry, { language, voice: OWN_NAME, own: true });
+
+  if (entry.family === "pocket_tts") {
+    if (!(await voiceStore.hasState(id, entry.id))) {
+      const bytes = await prepare({ entry, files, clip: await voiceStore.clipOf(id), signal });
+      await voiceStore.saveState(id, entry.id, bytes);
+    }
+    const state = await voiceStore.readState(id, entry.id);
+    return { files: [...files, { mount: `/${OWN_NAME}.safetensors`, blob: state }], args };
+  }
+  if (voice.kind === "description") return { files, args: [...args, "--instruct", voice.description] };
+  const transcript = voice.transcript ? ["--request-option", `reference_text=${voice.transcript}`] : [];
+  return {
+    files: [...files, { mount: "/ref.wav", blob: await voiceStore.clipOf(id) }],
+    args: [...args, "--voice-ref", "/ref.wav", ...transcript],
+  };
+}
+
+/** The real `prepare` of `voiceRun`: the clon run of a PocketTTS voice. */
+export function createPrepareVoice({ runEngineSingle, engineUrlFor }) {
+  return async ({ entry, files, clip, signal }) => {
+    const done = await runEngineSingle({
+      engineUrl: engineUrlFor(entry), env: entry.env ?? {}, signal,
+      files: [...files, { mount: "/ref.wav", blob: clip }],
+      args: ["--task", "clon", "--family", entry.family, "--model", "/model.gguf", "--backend", "webgpu", "--threads", "1",
+        "--voice-ref", "/ref.wav", "--voice-state-out", "/voice.safetensors"],
+      collect: ["/voice.safetensors"],
+    });
+    const file = done.files.find((f) => f.path === "/voice.safetensors");
+    if (!file) throw new Error("the run gave no /voice.safetensors");
+    return file.bytes;
+  };
+}

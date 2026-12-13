@@ -1,10 +1,11 @@
 // One text narration from start to end: checks, model, speech runs, audio files on the shelf.
-import { supportsLanguage, engineArgs, chunkCharsFor, filesFor } from "../catalogue/catalogue.js";
+import { supportsLanguage, chunkCharsFor, filesFor } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "./chunker.js";
 import { planRuns } from "../engine/run-plan.js";
 import { parseWav, encodeWav, concatPcm, wavSeconds } from "../audio/wav.js";
 import { engineUrlFor } from "../config.js";
 import { ModelStoreError } from "../store/model-store.js";
+import { voiceRun } from "../voices/voice-options.js";
 
 export const TEXT_MAX_CHARS = 20000;
 export const GAP_SECONDS = 0.15;
@@ -35,13 +36,15 @@ export function spaceNeeded({ textLength, entry, voice, modelStored }) {
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
- * @typedef {{ phase: "model" | "speech" | "file", loadedBytes?: number, totalBytes?: number,
+ * @typedef {{ phase: "model" | "voice" | "speech" | "file", loadedBytes?: number, totalBytes?: number,
  *   doneChunks?: number, totalChunks?: number }} NarrationProgress
  * @typedef {{
  *   ensureModel: (entry: ModelEntry, options: { voice?: string, onProgress?: Function, signal?: AbortSignal }) => Promise<{ mount: string, blob: Blob }[]>,
  *   runEngine: (options: object) => Promise<{ wallMs: number[] }>,
  *   encodeM4a: (input: { sampleRate: number, pcm: Int16Array, title?: string, signal?: AbortSignal }) => Promise<{ m4a: Uint8Array, seconds: number }>,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
+ *   voiceStore?: ReturnType<typeof import("../voices/voice-store.js").createVoiceStore>,
+ *   prepareVoice?: ReturnType<typeof import("../voices/voice-options.js").createPrepareVoice>,
  * }} NarrationDeps
  */
 
@@ -96,12 +99,11 @@ export function checkText({ text, entry, language }) {
 
 /**
  * The speech of a text: its runs through the engine, the parts joined with the gaps. `onProgress` gets the speech phase.
- * @param {{ text: string, entry: ModelEntry, language: string, voice: string, speed: number, files: { mount: string, blob: Blob }[],
+ * @param {{ text: string, entry: ModelEntry, language: string, speed: number, files: { mount: string, blob: Blob }[], args: string[],
  *   runEngine: NarrationDeps["runEngine"], onProgress?: (progress: NarrationProgress) => void, signal?: AbortSignal }} options
  * @returns {Promise<{ sampleRate: number, channels: number, pcm: Int16Array, seconds: number, workMs: number[] }>}
  */
-async function speak({ text, entry, language, voice, speed, files, runEngine, onProgress, signal }) {
-  const args = engineArgs(entry, { language, voice });
+async function speak({ text, entry, language, speed, files, args, runEngine, onProgress, signal }) {
   const chunks = splitIntoChunks(text, { maxChars: chunkCharsFor(entry, language), locale: language });
   const runs = planRuns(chunks, { speed });
   /** @type {Int16Array[]} in the order of the chunks */
@@ -139,6 +141,20 @@ async function speak({ text, entry, language, voice, speed, files, runEngine, on
 }
 
 /**
+ * The files and arguments of a run with the voice; a person's own voice may first need an engine run.
+ * @returns {Promise<{ files: { mount: string, blob: Blob }[], args: string[] }>}
+ */
+export async function prepareVoice({ entry, language, voice, files, deps, onProgress, signal }) {
+  const prepare = deps.prepareVoice && (async (input) => {
+    onProgress?.({ phase: "voice" });
+    return deps.prepareVoice(input);
+  });
+  const run = await voiceRun({ entry, language, voiceId: voice, files, voiceStore: deps.voiceStore, prepare, signal });
+  throwIfAborted(signal);
+  return run;
+}
+
+/**
  * Makes a sample of a voice: the same checks, model and engine path as a narration, with no shelf item and no file.
  * Its speed is not measured (a sample is far under 10 seconds of audio).
  * @param {{ text: string, entry: ModelEntry, language: string, voice: string, speed: number,
@@ -147,8 +163,9 @@ async function speak({ text, entry, language, voice, speed, files, runEngine, on
  */
 export async function makeSample({ text, entry, language, voice, speed, deps, onProgress, signal }) {
   checkText({ text, entry, language });
-  const files = await loadModel({ deps, entry, voice, signal, onProgress });
-  const { sampleRate, channels, pcm, seconds } = await speak({ text, entry, language, voice, speed, files, runEngine: deps.runEngine, onProgress, signal });
+  const loaded = await loadModel({ deps, entry, voice, signal, onProgress });
+  const { files, args } = await prepareVoice({ entry, language, voice, files: loaded, deps, onProgress, signal });
+  const { sampleRate, channels, pcm, seconds } = await speak({ text, entry, language, speed, files, args, runEngine: deps.runEngine, onProgress, signal });
   return { wav: encodeWav({ sampleRate, channels, pcm }), seconds };
 }
 
@@ -163,13 +180,14 @@ export async function makeSample({ text, entry, language, voice, speed, deps, on
  */
 export async function narrate({ text, entry, language, voice, speed, onMeasured, deps, onProgress, signal }) {
   checkText({ text, entry, language });
-  const files = await loadModel({ deps, entry, voice, signal, onProgress });
+  const loaded = await loadModel({ deps, entry, voice, signal, onProgress });
+  const { files, args } = await prepareVoice({ entry, language, voice, files: loaded, deps, onProgress, signal });
 
   const { shelf } = deps;
   const added = await shelf.add({ kind: "narration", language, modelId: entry.id, voice, text });
   const item = await shelf.update(added.id, { state: "converting" });
   try {
-    const spoken = await speak({ text, entry, language, voice, speed, files, runEngine: deps.runEngine, onProgress, signal });
+    const spoken = await speak({ text, entry, language, speed, files, args, runEngine: deps.runEngine, onProgress, signal });
     onProgress?.({ phase: "file" });
     const { sampleRate, channels, pcm, seconds } = spoken;
     // The WAV first: encodeM4a moves the PCM buffer to its worker.

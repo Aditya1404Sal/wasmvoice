@@ -1,13 +1,13 @@
 // One book from start to end: the model, the speech runs of each chapter with a checkpoint after every run,
 // and one M4A for each chapter on the shelf. An interruption loses at most the run in work.
-import { supportsLanguage, engineArgs, chunkCharsFor } from "../catalogue/catalogue.js";
+import { supportsLanguage, chunkCharsFor } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "../text/chunker.js";
 import { planRuns } from "../engine/run-plan.js";
 import { EngineRunError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
 import { wavSeconds } from "../audio/wav.js";
 import { BookError } from "../books/book.js";
-import { GAP_SECONDS, loadModel, throwIfAborted, knownWorkMs } from "../text/narration.js";
+import { GAP_SECONDS, loadModel, prepareVoice, throwIfAborted, knownWorkMs } from "../text/narration.js";
 
 /** Silence at the end of each chapter, so the M4B pauses between chapters. */
 export const CHAPTER_END_SECONDS = 1;
@@ -27,6 +27,8 @@ export const CHAPTER_END_SECONDS = 1;
  *   openSegmentEncoder: typeof import("../audio/encoder-client.js").openSegmentEncoder,
  *   joinSegments: typeof import("../audio/encoder-client.js").joinSegments,
  *   speedFor?: (entry: ModelEntry) => number,
+ *   voiceStore?: ReturnType<typeof import("../voices/voice-store.js").createVoiceStore>,
+ *   prepareVoice?: ReturnType<typeof import("../voices/voice-options.js").createPrepareVoice>,
  *   recordSpeed?: (modelId: string, measure: { audioSeconds: number, workSeconds: number }) => void,
  * }} BookDeps
  */
@@ -81,10 +83,10 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
   const entry = deps.entryFor(item.modelId);
   if (!supportsLanguage(entry, language)) throw new BookError("language", `${entry.id} cannot speak ${language}`);
 
-  const files = await loadModel({ deps, entry, voice, signal, onProgress });
+  const loaded = await loadModel({ deps, entry, voice, signal, onProgress });
+  const { files, args } = await prepareVoice({ entry, language, voice, files: loaded, deps, onProgress, signal });
 
   const texts = await shelf.readBookText(id);
-  const args = engineArgs(entry, { language, voice });
   const { sampleRate } = entry;
   const speed = deps.speedFor?.(entry) ?? entry.referenceSpeed;
   const gap = Math.round(GAP_SECONDS * sampleRate);
