@@ -103,6 +103,7 @@ function oneAnswer(signal, send) {
 
 /**
  * One run of a chapter: push speech and silence, then finish for the packed segment.
+ * `close()` ends the worker; a pending or later `finish()` then rejects with an AbortError.
  * @param {{ sampleRate: number, signal?: AbortSignal }} input
  * @returns {{ pushWav: (wav: Uint8Array) => void, pushSilence: (samples: number) => void, finish: () => Promise<Uint8Array>, close: () => void }}
  */
@@ -138,6 +139,8 @@ export function openSegmentEncoder({ sampleRate, signal }) {
     },
     close() {
       worker.end();
+      failure ??= abortError();
+      settle?.reject(failure);
     },
   };
 }
