@@ -40,7 +40,13 @@ export const manageVoiceChecks = [
     timeout: 120_000,
     async run(ctx) {
       const { page, assert, log } = ctx;
-      await makeVoice(ctx, "Manage voice");
+      const voiceId = (await makeVoice(ctx, "Manage voice")).slice("own:".length);
+      const filesOf = (prefix) => page.eval(`(async () => {
+        const { createOpfsStorage } = await import("/js/store/opfs.js");
+        return (await (await createOpfsStorage()).list(${js(prefix)})).map((f) => f.path);
+      })()`);
+      assert.ok((await filesOf(`voices/${voiceId}/`)).length > 0, "the voice has no files before Remove");
+      const othersBefore = (await filesOf("voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
       const mbBefore = await storageMb(page);
       await page.click("#manage");
       const rows = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Manage voice"), "the voice in the Voices list");
@@ -52,15 +58,10 @@ export const manageVoiceChecks = [
       await page.click(`#manage-voices .manage-row:nth-child(${rows.indexOf(mine) + 1}) .manage-remove`);
       await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === "Manage voice"), "the voice row to go away");
       assert.deepEqual(page.dialogs.slice(dialogs), ['Remove the voice "Manage voice"? Books that use it can choose another voice.']);
-      const mbAfter = await storageMb(page);
-      log(`storage: ${mbBefore} MB -> ${mbAfter} MB`);
-      assert.ok(mbAfter <= mbBefore, `the storage line grew from ${mbBefore} to ${mbAfter} MB`);
-      const left = await page.eval(`(async () => {
-        const { createOpfsStorage } = await import("/js/store/opfs.js");
-        return (await (await createOpfsStorage()).list("voices/")).length;
-      })()`);
-      const others = (await page.eval(voiceRows)).length;
-      log(`${others} voices left, ${left} files under voices/`);
+      assert.deepEqual(await filesOf(`voices/${voiceId}/`), [], "files of the removed voice are left");
+      const othersAfter = (await filesOf("voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
+      assert.deepEqual(othersAfter.sort(), othersBefore.sort(), "Remove touched the files of other voices");
+      log(`storage ${mbBefore} MB; ${othersAfter.length} files of other voices kept`);
       await page.click("#manage-close");
       // The app's list follows: the Text tool's voice list no longer offers it.
       await page.click("#tab-text");
