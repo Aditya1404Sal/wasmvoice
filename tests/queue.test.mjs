@@ -285,6 +285,46 @@ test("restart waits for the stopped job's last write before the reset", async ()
   assert.deepEqual({ done, segments }, { done: 0, segments: 0 });
 });
 
+test("a restarted book keeps its place among the waiting books", async () => {
+  // A reset that takes a while, so the loop could take another book meanwhile.
+  const slowReset = (log) => async () => {
+    log.push("reset");
+    for (let i = 0; i < 5; i++) await macrotask();
+  };
+
+  // The book in work: A converting, B waiting.
+  let restarting = null;
+  const inWork = await setup({
+    gated: true,
+    onRun: (id, run) => {
+      if (id === "A" && run === 0 && !restarting) restarting = inWork.queue.restart("A", slowReset(inWork.log));
+    },
+  });
+  await inWork.queue.enqueueBook("A");
+  await inWork.queue.enqueueBook("B");
+  inWork.open();
+  await inWork.until({ A: "ready", B: "ready" });
+  await restarting;
+  assert.deepEqual(inWork.log, ["A:0", "A:abort", "reset", "A:0", "A:1", "B:0", "B:1"]);
+
+  // A waiting book: C converting, A and B waiting; A restarts while C ends.
+  let waitingRestart = null;
+  const waiting = await setup({
+    items: [itemOf("A", 0), itemOf("B", 1), itemOf("C", 2)],
+    onRun: (id, run) => {
+      if (id === "C" && run === 0) {
+        waiting.queue.enqueueBook("A");
+        waiting.queue.enqueueBook("B");
+      }
+      if (id === "C" && run === 1) waitingRestart = waiting.queue.restart("A", slowReset(waiting.log));
+    },
+  });
+  await waiting.queue.enqueueBook("C");
+  await waiting.until({ A: "ready", B: "ready", C: "ready" });
+  await waitingRestart;
+  assert.deepEqual(waiting.log, ["C:0", "C:1", "reset", "A:0", "A:1", "B:0", "B:1"]);
+});
+
 test("recover pauses unfinished books and fails unfinished narrations", async () => {
   const items = [
     itemOf("B1", 0, { state: "converting", chapterState: "converting" }),

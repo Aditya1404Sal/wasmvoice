@@ -54,6 +54,28 @@ export function throwIfAborted(signal) {
 }
 
 /**
+ * Gets the model's files, for narrations and books. The progress counts all files of the model;
+ * a stopped download rejects with an AbortError.
+ * @param {{ deps: { ensureModel: NarrationDeps["ensureModel"] }, entry: ModelEntry, signal?: AbortSignal,
+ *   onProgress?: (progress: { phase: "model", loadedBytes: number, totalBytes: number }) => void }} input
+ * @returns {Promise<{ mount: string, blob: Blob }[]>}
+ */
+export async function loadModel({ deps, entry, signal, onProgress }) {
+  let files;
+  try {
+    files = await deps.ensureModel(entry, {
+      onProgress: ({ entryLoadedBytes, entryTotalBytes }) =>
+        onProgress?.({ phase: "model", loadedBytes: entryLoadedBytes, totalBytes: entryTotalBytes }),
+      signal,
+    });
+  } catch (e) {
+    throw isAbort(e) ? abortError() : e;
+  }
+  throwIfAborted(signal);
+  return files;
+}
+
+/**
  * The checks of a text before any work.
  * @param {{ text: string, entry: ModelEntry, language: string }} input
  * @throws {NarrationError} "empty", "too-long" or "language"
@@ -74,18 +96,7 @@ export function checkText({ text, entry, language }) {
 export async function narrate({ text, entry, language, voice, speed, deps, onProgress, signal }) {
   checkText({ text, entry, language });
   const args = engineArgs(entry, { language, voice });
-
-  let files;
-  try {
-    files = await deps.ensureModel(entry, {
-      onProgress: ({ entryLoadedBytes, entryTotalBytes }) =>
-        onProgress?.({ phase: "model", loadedBytes: entryLoadedBytes, totalBytes: entryTotalBytes }),
-      signal,
-    });
-  } catch (e) {
-    throw isAbort(e) ? abortError() : e;
-  }
-  throwIfAborted(signal);
+  const files = await loadModel({ deps, entry, signal, onProgress });
 
   const { shelf } = deps;
   const added = await shelf.add({ kind: "narration", language, modelId: entry.id, voice, text });

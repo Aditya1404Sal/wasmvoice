@@ -6,7 +6,7 @@ import { planRuns } from "../engine/run-plan.js";
 import { EngineRunError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
 import { BookError } from "../books/book.js";
-import { GAP_SECONDS, abortError, isAbort, throwIfAborted } from "../text/narration.js";
+import { GAP_SECONDS, loadModel, throwIfAborted } from "../text/narration.js";
 
 /** Silence at the end of each chapter, so the M4B pauses between chapters. */
 export const CHAPTER_END_SECONDS = 1;
@@ -78,17 +78,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
   const entry = deps.entryFor(item.modelId);
   if (!supportsLanguage(entry, language)) throw new BookError("language", `${entry.id} cannot speak ${language}`);
 
-  let files;
-  try {
-    files = await deps.ensureModel(entry, {
-      onProgress: ({ entryLoadedBytes, entryTotalBytes }) =>
-        onProgress?.({ phase: "model", loadedBytes: entryLoadedBytes, totalBytes: entryTotalBytes }),
-      signal,
-    });
-  } catch (e) {
-    throw isAbort(e) ? abortError() : e;
-  }
-  throwIfAborted(signal);
+  const files = await loadModel({ deps, entry, signal, onProgress });
 
   const texts = await shelf.readBookText(id);
   const args = engineArgs(entry, { language, voice });

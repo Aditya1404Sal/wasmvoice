@@ -34,6 +34,8 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
   /** @type {{ id: string, controller: AbortController, pauseAsked: boolean, ended: Promise<void> } | null} */
   let current = null;
   let running = false;
+  /** @type {Set<Promise<void>>} restarts in progress; the loop takes no book until they have queued theirs again */
+  const restarts = new Set();
 
   const notify = (change) => {
     try {
@@ -106,6 +108,11 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
         await runShorts();
         continue;
       }
+      // A restarted book is back in the queue before the next book is taken, so it keeps its place.
+      if (restarts.size > 0) {
+        await Promise.all(restarts);
+        continue;
+      }
       const next = waiting.shift();
       // The last empty check and the end are one synchronous step, so a job added later starts a new loop.
       if (!next) {
@@ -159,11 +166,22 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
       notify({ id });
     },
 
-    /** Stops the book's work, then `reset` (after the stopped job's last write), then queues it again. */
+    /**
+     * Stops the book's work, then `reset` (after the stopped job's last write), then queues it again in its
+     * createdAt place; meanwhile the loop takes no other book.
+     */
     async restart(id, reset) {
-      await stop(id);
-      await reset();
-      await queue.enqueueBook(id);
+      let release = () => {};
+      const held = new Promise((resolve) => { release = resolve; });
+      restarts.add(held);
+      try {
+        await stop(id);
+        await reset();
+        await queue.enqueueBook(id);
+      } finally {
+        restarts.delete(held);
+        release();
+      }
     },
 
     /**
