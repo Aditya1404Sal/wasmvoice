@@ -1,0 +1,241 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createFakeStorage } from "./helpers/fake-storage.mjs";
+import { fakeRunEngine, fakeAudio } from "./helpers/fake-jobs.mjs";
+import { createShelf } from "../site/js/store/shelf.js";
+import { ModelStoreError } from "../site/js/store/model-store.js";
+import { findModel, engineArgs, chunkCharsFor } from "../site/js/catalogue/catalogue.js";
+import { splitIntoChunks } from "../site/js/text/chunker.js";
+import { engineUrlFor } from "../site/js/config.js";
+import { GAP_SECONDS } from "../site/js/text/narration.js";
+import {
+  convertBook, bookPercent, chunkCounts, chapterFile, segmentFile, CHAPTER_END_SECONDS,
+} from "../site/js/jobs/convert-book.js";
+
+const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
+// At this speed each chunk is a run of its own.
+const entry = { ...findModel(catalogue, "supertonic-3-f16"), referenceSpeed: 0.001 };
+const MODEL_FILES = [{ mount: "/model.gguf", blob: new Blob([]) }];
+const TWO_CHAPTERS = ["A.\n\nBb.\n\nCcc.", "Dddd.\n\nEeeee."];
+
+const segmentBytes = (pushes) => new TextEncoder().encode(JSON.stringify(pushes));
+const jsonOf = async (blob) => JSON.parse(await blob.text());
+
+/** One book on a fake shelf, and fake deps that record their calls. */
+async function setup({ chapters = TWO_CHAPTERS, language = "en", failAtCall, onCall } = {}) {
+  const storage = createFakeStorage();
+  const shelf = createShelf(storage);
+  const book = {
+    title: "Book", author: "Someone", language: null, cover: null,
+    chapters: chapters.map((text, i) => ({ title: `Chapter ${i + 1}`, text })),
+  };
+  const item = await shelf.addBook({
+    book, language, modelId: entry.id, voice: "M1", chunkCounts: chunkCounts({ chapters: book.chapters, entry, language }),
+  });
+  const runEngine = fakeRunEngine({ sampleRate: entry.sampleRate, failAtCall, onCall });
+  const audio = fakeAudio();
+  const modelCalls = [];
+  const deps = {
+    shelf,
+    entryFor: (id) => (id === entry.id ? entry : undefined),
+    async ensureModel(model, { onProgress }) {
+      modelCalls.push(model);
+      onProgress?.({ file: "model.gguf", loadedBytes: 5, totalBytes: 10, entryLoadedBytes: 105, entryTotalBytes: 110 });
+      return MODEL_FILES;
+    },
+    runEngine,
+    openSegmentEncoder: audio.openSegmentEncoder,
+    joinSegments: audio.joinSegments,
+  };
+  /** The item's file names under `prefix`, sorted. */
+  const files = async (prefix = "") =>
+    (await storage.list(`shelf/${item.id}/${prefix}`)).map((f) => f.path.slice(`shelf/${item.id}/`.length)).sort();
+  return { shelf, item, deps, job: { id: item.id, deps }, audio, engineCalls: runEngine.calls, modelCalls, files };
+}
+
+test("a book becomes ready with one M4A for each chapter", async () => {
+  const { job, shelf, item, files } = await setup();
+  assert.equal(await convertBook(job), "ready");
+  assert.equal(chapterFile(0), "chapter-001.m4a");
+  assert.equal(segmentFile(0, 0), "parts/001/0001.bin");
+  assert.deepEqual(await files(), ["book.json", "chapter-001.m4a", "chapter-002.m4a", "meta.json"]);
+  const stored = await shelf.get(item.id);
+  assert.equal(stored.state, "ready");
+  assert.deepEqual(stored.chapters.map((c) => [c.state, c.done, c.segments, c.seconds]), [["ready", 3, 3, 3], ["ready", 2, 2, 2]]);
+  assert.equal(stored.seconds, 5);
+});
+
+test("the engine gets the catalogue arguments and each chapter's chunks", async () => {
+  const { job, engineCalls } = await setup();
+  await convertBook(job);
+  const chunksOf = (text) => splitIntoChunks(text, { maxChars: chunkCharsFor(entry, "en"), locale: "en" });
+  assert.deepEqual(engineCalls.slice(0, 3).flatMap((c) => c.lines), chunksOf(TWO_CHAPTERS[0]));
+  assert.deepEqual(engineCalls.slice(3).flatMap((c) => c.lines), chunksOf(TWO_CHAPTERS[1]));
+  for (const call of engineCalls) {
+    assert.deepEqual(call.args, engineArgs(entry, { language: "en", voice: "M1" }));
+    assert.equal(call.engineUrl, engineUrlFor(entry));
+    assert.deepEqual(call.env, {});
+    assert.equal(call.files, MODEL_FILES);
+  }
+});
+
+test("silence goes between chunks and at the end of each chapter", async () => {
+  const { job, shelf, item } = await setup({ chapters: ["A.\n\nBb."] });
+  await convertBook(job);
+  assert.equal(entry.sampleRate, 44100);
+  assert.equal(GAP_SECONDS, 0.15);
+  assert.equal(CHAPTER_END_SECONDS, 1);
+  assert.deepEqual(await jsonOf(await shelf.readFile(item.id, chapterFile(0))),
+    [["wav:2"], ["silence:6615", "wav:3", "silence:44100"]]);
+});
+
+test("each run saves a segment and its checkpoint", async () => {
+  const { job, shelf, item, files } = await setup({ chapters: ["A.\n\nBb."] });
+  const seen = [];
+  const betweenRuns = async () => {
+    const { done, segments, state } = (await shelf.get(item.id)).chapters[0];
+    seen.push({ done, segments, state, parts: await files("parts/") });
+    return "go";
+  };
+  assert.equal(await convertBook({ ...job, betweenRuns }), "ready");
+  assert.deepEqual(seen, [
+    { done: 0, segments: 0, state: "converting", parts: [] },
+    { done: 1, segments: 1, state: "converting", parts: ["parts/001/0001.bin"] },
+  ]);
+});
+
+test("a resumed book goes on from its checkpoint", async () => {
+  const { job, shelf, item, engineCalls, audio } = await setup({ chapters: ["A.\n\nBb.\n\nCcc."] });
+  await shelf.saveFile(item.id, segmentFile(0, 0), segmentBytes(["old 1"]));
+  await shelf.saveFile(item.id, segmentFile(0, 1), segmentBytes(["old 2"]));
+  await shelf.updateChapter(item.id, 0, { done: 2, segments: 2 });
+  assert.equal(await convertBook(job), "ready");
+  assert.deepEqual(engineCalls.map((c) => c.lines), [["Ccc."]]);
+  assert.deepEqual(audio.joins.map((j) => j.segments), [[["old 1"], ["old 2"], ["silence:6615", "wav:4", "silence:44100"]]]);
+});
+
+test("a segment saved without its checkpoint is made again", async () => {
+  const { job, shelf, item, engineCalls, audio } = await setup({ chapters: ["A.\n\nBb.\n\nCcc."] });
+  await shelf.saveFile(item.id, segmentFile(0, 0), segmentBytes(["old 1"]));
+  await shelf.saveFile(item.id, segmentFile(0, 1), segmentBytes(["stale 2"]));
+  await shelf.updateChapter(item.id, 0, { done: 1, segments: 1 });
+  assert.equal(await convertBook(job), "ready");
+  assert.deepEqual(engineCalls.map((c) => c.lines), [["Bb."], ["Ccc."]]);
+  assert.deepEqual(audio.joins.map((j) => j.segments),
+    [[["old 1"], ["silence:6615", "wav:3"], ["silence:6615", "wav:4", "silence:44100"]]]);
+  assert.equal((await shelf.get(item.id)).chapters[0].segments, 3);
+});
+
+test("a chapter whose runs are done but has no file is joined", async () => {
+  const { job, shelf, item, engineCalls, audio, files } = await setup({ chapters: ["A.\n\nBb."] });
+  await shelf.saveFile(item.id, segmentFile(0, 0), segmentBytes(["wav:2"]));
+  await shelf.saveFile(item.id, segmentFile(0, 1), segmentBytes(["silence:6615", "wav:3", "silence:44100"]));
+  // The join reads only the segments the checkpoint counts.
+  await shelf.saveFile(item.id, segmentFile(0, 2), segmentBytes(["stale 3"]));
+  await shelf.updateChapter(item.id, 0, { done: 2, segments: 2, state: "converting" });
+  let boundaries = 0;
+  assert.equal(await convertBook({ ...job, betweenRuns: async () => { boundaries++; return "go"; } }), "ready");
+  assert.equal(engineCalls.length, 0);
+  assert.equal(boundaries, 0);
+  assert.deepEqual(audio.log, []);
+  assert.equal(audio.joins.length, 1);
+  assert.deepEqual(audio.joins[0], {
+    sampleRate: 44100, title: "Chapter 1", segments: [["wav:2"], ["silence:6615", "wav:3", "silence:44100"]],
+  });
+  const chapter = (await shelf.get(item.id)).chapters[0];
+  assert.deepEqual([chapter.state, chapter.seconds], ["ready", 2]);
+  assert.deepEqual(await files(), ["book.json", "chapter-001.m4a", "meta.json"]);
+});
+
+test("a pause at a run boundary keeps the work", async () => {
+  const { job, shelf, item, engineCalls, audio, files } = await setup();
+  let boundaries = 0;
+  const betweenRuns = async () => (++boundaries === 2 ? "pause" : "go");
+  assert.equal(await convertBook({ ...job, betweenRuns }), "paused");
+  const stored = await shelf.get(item.id);
+  assert.equal(stored.state, "paused");
+  assert.deepEqual(stored.chapters.map(({ state, done, segments }) => ({ state, done, segments })), [
+    { state: "waiting", done: 1, segments: 1 },
+    { state: "waiting", done: 0, segments: 0 },
+  ]);
+  assert.equal(engineCalls.length, 1);
+  assert.deepEqual(audio.log, ["open", "finish"]);
+  assert.deepEqual(await files("parts/"), ["parts/001/0001.bin"]);
+});
+
+test("an engine failure fails that chapter and the next chapter goes on", async () => {
+  const { job, shelf, item, audio, files } = await setup({ failAtCall: 1 });
+  assert.equal(await convertBook(job), "failed");
+  const stored = await shelf.get(item.id);
+  assert.equal(stored.state, "failed");
+  assert.deepEqual(stored.chapters.map((c) => c.state), ["failed", "ready"]);
+  assert.deepEqual(audio.log.slice(0, 2), ["open", "close"]);
+  assert.deepEqual(await files(), ["book.json", "chapter-002.m4a", "meta.json"]);
+});
+
+test("ready and failed chapters are skipped", async () => {
+  const { job, shelf, item, engineCalls } = await setup({ chapters: ["A.", "Bb.", "Ccc."] });
+  await shelf.updateChapter(item.id, 0, { state: "ready", done: 1, seconds: 1 });
+  await shelf.updateChapter(item.id, 1, { state: "failed" });
+  assert.equal(await convertBook(job), "failed");
+  assert.deepEqual(engineCalls.flatMap((c) => c.lines), ["Ccc."]);
+  assert.deepEqual((await shelf.get(item.id)).chapters.map((c) => c.state), ["ready", "failed", "ready"]);
+});
+
+test("a language the voice cannot speak is refused before any work", async () => {
+  const { job, shelf, item, engineCalls, modelCalls } = await setup({ language: "mr" });
+  await assert.rejects(convertBook(job), { name: "BookError", code: "language" });
+  assert.equal(modelCalls.length, 0);
+  assert.equal(engineCalls.length, 0);
+  assert.deepEqual(await shelf.get(item.id), item);
+});
+
+test("an abort stops at once and closes the segment encoder", async () => {
+  const during = new AbortController();
+  const run = await setup({ onCall: () => during.abort() });
+  await assert.rejects(convertBook({ ...run.job, signal: during.signal }), { name: "AbortError" });
+  assert.equal(run.engineCalls.length, 1);
+  assert.deepEqual(run.audio.log, ["open", "close"]);
+
+  const atBoundary = new AbortController();
+  const next = await setup();
+  const betweenRuns = async () => { atBoundary.abort(); return "go"; };
+  await assert.rejects(convertBook({ ...next.job, signal: atBoundary.signal, betweenRuns }), { name: "AbortError" });
+  assert.deepEqual(next.audio.log, []);
+
+  const download = await setup();
+  const stopped = async () => { throw new ModelStoreError("aborted", "download aborted"); };
+  await assert.rejects(convertBook({ ...download.job, deps: { ...download.deps, ensureModel: stopped } }), { name: "AbortError" });
+});
+
+test("progress: the model, the chunks and the percent", async () => {
+  const { job } = await setup();
+  const events = [];
+  await convertBook({ ...job, onProgress: (e) => events.push(e) });
+  assert.deepEqual(events[0], { phase: "model", loadedBytes: 105, totalBytes: 110 });
+  const speech = events.filter((e) => e.phase === "speech");
+  assert.deepEqual(speech.map((e) => [e.chapter, e.doneChunks, e.totalChunks, e.percent]), [
+    [0, 0, 3, 0], [0, 1, 3, 20], [0, 2, 3, 40], [0, 3, 3, 60],
+    [1, 0, 2, 60], [1, 1, 2, 80], [1, 2, 2, 100],
+  ]);
+  assert.deepEqual(events.filter((e) => e.phase === "chapter"), [{ phase: "chapter", chapter: 0 }, { phase: "chapter", chapter: 1 }]);
+  const firstOfChapter1 = events.findIndex((e) => e.phase === "speech" && e.chapter === 1);
+  assert.ok(events.findIndex((e) => e.phase === "chapter") < firstOfChapter1);
+});
+
+test("bookPercent counts done chunks and ready chapters", () => {
+  assert.equal(bookPercent({ chapters: [
+    { chunks: 4, done: 0, state: "ready" }, { chunks: 6, done: 3, state: "converting" }, { chunks: 10, done: 0, state: "waiting" },
+  ] }), 35);
+  assert.equal(bookPercent({ chapters: [] }), 0);
+  assert.equal(bookPercent({ chapters: [{ chunks: 0, done: 0, state: "waiting" }] }), 0);
+});
+
+test("chunkCounts uses the model's chunk size and the language", () => {
+  const text = "これは日本語の文です。".repeat(20);
+  assert.equal(chunkCharsFor(entry, "ja"), 120);
+  const counts = chunkCounts({ chapters: [{ text }, { text: "One. Two." }], entry, language: "ja" });
+  assert.deepEqual(counts, [splitIntoChunks(text, { maxChars: 120, locale: "ja" }).length, 1]);
+  assert.ok(counts[0] > splitIntoChunks(text, { maxChars: 300, locale: "ja" }).length);
+});

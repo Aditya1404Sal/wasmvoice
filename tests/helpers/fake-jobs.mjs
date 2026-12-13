@@ -1,0 +1,71 @@
+// Fakes for the engine and the audio workers of a conversion job.
+import { encodeWav, parseWav } from "../../site/js/audio/wav.js";
+import { EngineRunError } from "../../site/js/engine/run-controller.js";
+
+/**
+ * A fake `runEngine`. Each line gives a WAV of one second at `sampleRate` whose samples hold the line's length,
+ * so a test can see which line went where. `calls` records the options of every call.
+ * @param {{ sampleRate: number, failAtCall?: number, onCall?: (options: object, call: number) => void,
+ *   wallMs?: (run: number, line: number) => number }} options `failAtCall` and `call` count from 1
+ */
+export function fakeRunEngine({ sampleRate, failAtCall, onCall, wallMs = () => 100 }) {
+  const calls = [];
+  const runEngine = async (options) => {
+    calls.push(options);
+    onCall?.(options, calls.length);
+    if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (calls.length === failAtCall) throw new EngineRunError("device lost", 1, []);
+    const times = options.lines.map((line, index) => {
+      const pcm = new Int16Array(sampleRate).fill(line.length);
+      const ms = wallMs(calls.length - 1, index);
+      options.onLine({ index, wav: encodeWav({ sampleRate, channels: 1, pcm }), wallMs: ms });
+      return ms;
+    });
+    return { wallMs: times, initMs: 1, mountMs: 1 };
+  };
+  runEngine.calls = calls;
+  return runEngine;
+}
+
+const utf8 = new TextEncoder();
+
+/**
+ * Fakes for `openSegmentEncoder` and `joinSegments`. A segment's bytes are the JSON of its pushes
+ * (`["wav:<first sample>", "silence:<n>", ...]`); a join's M4A is the JSON of the decoded segments, and its
+ * seconds are the number of WAV pushes. `log` records "open", "finish" and "close"; `joins` the join inputs.
+ */
+export function fakeAudio() {
+  const log = [];
+  const joins = [];
+  return {
+    log,
+    joins,
+    openSegmentEncoder({ sampleRate }) {
+      log.push("open");
+      const pushes = [];
+      return {
+        pushWav(wav) {
+          const parsed = parseWav(wav);
+          if (parsed.sampleRate !== sampleRate) throw new RangeError(`the audio is ${parsed.sampleRate} Hz, not ${sampleRate} Hz`);
+          pushes.push(`wav:${parsed.pcm[0]}`);
+        },
+        pushSilence(samples) {
+          pushes.push(`silence:${samples}`);
+        },
+        async finish() {
+          log.push("finish");
+          return utf8.encode(JSON.stringify(pushes));
+        },
+        close() {
+          log.push("close");
+        },
+      };
+    },
+    async joinSegments({ segments, sampleRate, title }) {
+      const decoded = await Promise.all(segments.map(async (blob) => JSON.parse(await blob.text())));
+      joins.push({ sampleRate, title, segments: decoded });
+      const seconds = decoded.flat().filter((push) => push.startsWith("wav:")).length;
+      return { m4a: utf8.encode(JSON.stringify(decoded)), seconds };
+    },
+  };
+}

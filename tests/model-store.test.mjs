@@ -155,5 +155,18 @@ test("progress reports the loaded bytes up to the total", async () => {
   const events = [];
   const store = createModelStore({ storage: createFakeStorage(), fetchFn: fakeFetch({ [URL1]: data }) });
   await store.ensure(entryFor(), { onProgress: (p) => events.push(p) });
-  assert.deepEqual(events.at(-1), { file: "file.gguf", loadedBytes: 5000, totalBytes: 5000 });
+  assert.deepEqual(events.at(-1), { file: "file.gguf", loadedBytes: 5000, totalBytes: 5000, entryLoadedBytes: 5000, entryTotalBytes: 5000 });
+});
+
+test("progress counts the bytes of the whole entry", async () => {
+  const URL2 = "https://huggingface.co/x/y/resolve/abc/second.bin";
+  const second = new Uint8Array(randomBytes(3000));
+  const storage = createFakeStorage();
+  const f = fakeFetch({ [URL1]: data, [URL2]: second });
+  await createModelStore({ storage, fetchFn: f }).ensure(entryFor());
+  const both = { id: "m", files: [...entryFor().files, { url: URL2, bytes: 3000, sha256: sha(second), mount: "/second.bin" }] };
+  const events = [];
+  await createModelStore({ storage, fetchFn: f }).ensure(both, { onProgress: (p) => events.push(p) });
+  assert.deepEqual(events[0], { file: "second.bin", loadedBytes: 500, totalBytes: 3000, entryLoadedBytes: 5500, entryTotalBytes: 8000 });
+  assert.deepEqual(events.at(-1), { file: "second.bin", loadedBytes: 3000, totalBytes: 3000, entryLoadedBytes: 8000, entryTotalBytes: 8000 });
 });

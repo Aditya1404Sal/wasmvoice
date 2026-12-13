@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
+import { fakeRunEngine } from "./helpers/fake-jobs.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
 import { findModel, engineArgs, chunkCharsFor, totalBytes } from "../site/js/catalogue/catalogue.js";
 import { splitIntoChunks } from "../site/js/text/chunker.js";
-import { encodeWav, parseWav } from "../site/js/audio/wav.js";
+import { parseWav } from "../site/js/audio/wav.js";
 import { EngineRunError } from "../site/js/engine/run-controller.js";
 import { engineUrlFor } from "../site/js/config.js";
 import { narrate, spaceNeeded, TEXT_MAX_CHARS, GAP_SECONDS } from "../site/js/text/narration.js";
@@ -15,12 +16,10 @@ const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", impo
 const entry = findModel(catalogue, "supertonic-3-f16");
 const TEXT = "One. Two.\n\nThree.";
 
-/**
- * Fakes for the four deps. Each engine line gives one second of audio at the entry's sample rate;
- * its samples hold the line's length, so a test can see which line went where.
- */
-function setup({ wallMs = () => 100 } = {}) {
-  const engineCalls = [];
+/** Fakes for the four deps (the engine's in tests/helpers/fake-jobs.mjs). */
+function setup({ wallMs } = {}) {
+  const runEngine = fakeRunEngine({ sampleRate: entry.sampleRate, wallMs });
+  const engineCalls = runEngine.calls;
   const encodeCalls = [];
   const deps = {
     shelf: createShelf(createFakeStorage()),
@@ -28,17 +27,7 @@ function setup({ wallMs = () => 100 } = {}) {
       onProgress?.({ file: "supertonic-3-f16.gguf", loadedBytes: 10, totalBytes: 10 });
       return [{ mount: "/model.gguf", blob: new Blob([]) }];
     },
-    async runEngine(options) {
-      engineCalls.push(options);
-      if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      const times = options.lines.map((line, index) => {
-        const pcm = new Int16Array(entry.sampleRate).fill(line.length);
-        const ms = wallMs(engineCalls.length - 1, index);
-        options.onLine({ index, wav: encodeWav({ sampleRate: entry.sampleRate, channels: 1, pcm }), wallMs: ms });
-        return ms;
-      });
-      return { wallMs: times, initMs: 1, mountMs: 1 };
-    },
+    runEngine,
     async encodeM4a({ sampleRate, pcm, title }) {
       encodeCalls.push({ sampleRate, samples: pcm.length, title });
       const seconds = pcm.length / sampleRate;

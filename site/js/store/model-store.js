@@ -1,4 +1,5 @@
 import { createSha256 } from "./sha256.js";
+import { totalBytes } from "../catalogue/catalogue.js";
 
 /**
  * Storage interface (the OPFS adapter and the test fake implement it):
@@ -121,11 +122,21 @@ export function createModelStore({ storage, fetchFn = (...a) => fetch(...a), rew
   }
 
   return {
-    /** @param {ModelEntry} entry */
+    /**
+     * Progress events are per file, plus `entryLoadedBytes` and `entryTotalBytes` for all files of the entry
+     * (files already stored count as loaded).
+     * @param {ModelEntry} entry
+     */
     async ensure(entry, { onProgress, signal } = {}) {
       const out = [];
+      const entryTotalBytes = totalBytes(entry);
+      let before = 0;
       for (const file of entry.files) {
-        if (!(await fileStored(entry, file))) await downloadFile(entry, file, { onProgress, signal });
+        if (!(await fileStored(entry, file))) {
+          const progress = (p) => onProgress?.({ ...p, entryLoadedBytes: before + p.loadedBytes, entryTotalBytes });
+          await downloadFile(entry, file, { onProgress: progress, signal });
+        }
+        before += file.bytes;
         out.push({ mount: file.mount, blob: await storage.read(pathsOf(entry, file).path) });
       }
       return out;

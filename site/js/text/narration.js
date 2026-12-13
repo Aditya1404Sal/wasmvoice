@@ -45,10 +45,11 @@ export function spaceNeeded({ textLength, entry, modelStored }) {
  * }} NarrationDeps
  */
 
-const abortError = () => new DOMException("Aborted", "AbortError");
-const isAbort = (e) => e?.name === "AbortError" || (e instanceof ModelStoreError && e.code === "aborted");
+export const abortError = () => new DOMException("Aborted", "AbortError");
+/** An AbortError, or a model download that was stopped. */
+export const isAbort = (e) => e?.name === "AbortError" || (e instanceof ModelStoreError && e.code === "aborted");
 
-function throwIfAborted(signal) {
+export function throwIfAborted(signal) {
   if (signal?.aborted) throw abortError();
 }
 
