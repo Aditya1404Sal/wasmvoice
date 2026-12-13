@@ -3,5 +3,6 @@
 import { deviceChecks } from "./stage-3-device.mjs";
 import { introChecks } from "./stage-3-intro.mjs";
 import { voiceChecks } from "./stage-3-voices.mjs";
+import { bookChecks } from "./stage-3-books.mjs";
 
-export const checks = [...introChecks, ...deviceChecks, ...voiceChecks];
+export const checks = [...introChecks, ...deviceChecks, ...voiceChecks, ...bookChecks];

@@ -1,5 +1,6 @@
-// The Audiobooks tool: a dropped or chosen file becomes a book; the book view, its buttons, a new voice or
-// language, the queue's progress and errors, and the pause of a phone in the background (spec 6.6).
+// The Audiobooks tool: a dropped or chosen file becomes a book with the model for its language; the book view,
+// its buttons, a new model, voice or language, the queue's progress and errors, and the pause of a phone in the
+// background (spec 6.6).
 import { defaultLanguage } from "../catalogue/catalogue.js";
 import { makeM4b } from "../audio/encoder-client.js";
 import { BookError } from "../books/book.js";
@@ -9,8 +10,8 @@ import { addBookFromFile, bookSpaceNeeded } from "../jobs/add-book.js";
 import { chunkCounts, chapterFile } from "../jobs/convert-book.js";
 import { resumePoint } from "../player/playback.js";
 import { createBookView, hasWork } from "./book-view.js";
+import { loadChoice, saveChoice, pickModel } from "./choice.js";
 
-const BOOK_VOICE = "M1";
 const DOWNLOAD_URL_MS = 60_000;
 const PHONE_MESSAGE = "On a phone, the work pauses while the page is in the background. It goes on now.";
 
@@ -18,10 +19,15 @@ const $ = (id) => document.getElementById(id);
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
+ * @typedef {import("./choice.js").Choice} Choice
  * @param {{
- *   entry: import("../catalogue/catalogue.js").ModelEntry,
- *   entryFor: (modelId: string) => import("../catalogue/catalogue.js").ModelEntry,
+ *   entryFor: (modelId: string) => import("../catalogue/catalogue.js").ModelEntry | undefined,
  *   catalogue: { models: import("../catalogue/catalogue.js").ModelEntry[] },
+ *   storage: Storage,
+ *   recommendFor: (input: { purpose: "book", language: string }) => { recommendedId: string | null },
+ *   openVoicePane: (options: { purpose: "book", language: string, textLength?: number, current?: Choice,
+ *     onUse: (choice: Choice) => void }) => void,
+ *   fallback: Choice,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   store: ReturnType<typeof import("../store/model-store.js").createModelStore>,
  *   queue: ReturnType<typeof import("../jobs/queue.js").createJobQueue>,
@@ -30,25 +36,32 @@ const $ = (id) => document.getElementById(id);
  *   checkSpace: (need: { model: number, output: number }, short: Error) => Promise<void>,
  *   showTool: (name: "books" | "text") => void,
  *   refreshLater: () => void,
- * }} options `selection` is the page's selected item, shared with app.js; a newer `seq` ends an older selection
+ * }} options `selection` is the page's selected item, shared with app.js; a newer `seq` ends an older selection.
+ *   `storage` keeps the person's choice for books; `fallback` is the model of a book that no model speaks.
  */
-export function createBooksTool({ entry, entryFor, catalogue, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater }) {
+export function createBooksTool({
+  entryFor, catalogue, storage, recommendFor, openVoicePane, fallback, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater,
+}) {
   /** @type {Map<string, import("../jobs/convert-book.js").BookProgress>} the newest progress of a book in work */
   const live = new Map();
   /** @type {Map<string, Promise<{ blob: Blob, url: string } | null>>} book covers, read once */
   const covers = new Map();
   /** @type {Map<string, unknown>} why a book stopped; its view shows it until the book goes on */
   const errors = new Map();
+  // Kept here too: a storage that throws keeps the choice for this visit.
+  let choice = loadChoice(storage, "book");
 
   const view = createBookView({
-    entry, catalogue,
+    entryFor, catalogue,
     onPause: (item) => queue.pause(item.id).catch(showError),
     onContinue: (item) => goOn(item).catch(showError),
     onDownload: (item) => download(item).catch(showError),
     onRemove: (item) => remove(item).catch(showError),
     onPlay: (item, chapter) => playChapter(item, chapter).catch(showError),
     onRetry: (item, chapter) => retry(item, chapter).catch(showError),
-    onChoice: (item, choice) => change(item, choice).catch(showError),
+    onVoice: (item, voice) => change(item, { voice }).catch(showError),
+    onLanguage: (item, language) => changeLanguage(item, language).catch(showError),
+    onChangeVoice: (item) => chooseVoice(item),
   });
 
   function showError(error) {
@@ -79,10 +92,13 @@ export function createBooksTool({ entry, entryFor, catalogue, shelf, store, queu
     covers.delete(id);
   }
 
-  /** @param {{ modelId: string, textLength: number, voice: string }} item @param {string} [voice] the voice the book is about to get */
-  async function checkBookSpace(item, voice = item.voice) {
-    const bookEntry = entryFor(item.modelId);
-    const need = bookSpaceNeeded({ textLength: item.textLength, entry: bookEntry, voice, modelStored: await store.isStored(bookEntry, voice) });
+  /**
+   * @param {{ modelId: string, textLength: number, voice: string }} item
+   * @param {{ modelId?: string, voice?: string }} [next] the model and voice the book is about to get
+   */
+  async function checkBookSpace(item, { modelId = item.modelId, voice = item.voice } = {}) {
+    const entry = entryFor(modelId);
+    const need = bookSpaceNeeded({ textLength: item.textLength, entry, voice, modelStored: await store.isStored(entry, voice) });
     await checkSpace(need, new BookError("space", "the free space cannot hold this audiobook"));
   }
 
@@ -140,12 +156,14 @@ export function createBooksTool({ entry, entryFor, catalogue, shelf, store, queu
     showTool("books");
     view.clearStatus();
     try {
-      const { item, supported } = await addBookFromFile({
-        file, entry, voice: BOOK_VOICE, defaultLanguage: defaultLanguage(catalogue, deviceClass(), navigator.language), deps: { shelf, importBook },
+      const device = deviceClass();
+      const { item, error } = await addBookFromFile({
+        file, defaultLanguage: defaultLanguage(catalogue, device, navigator.language),
+        catalogue, deviceClass: device, choice, recommendFor, fallback, deps: { shelf, importBook },
       });
       await select(item);
-      if (supported) await startBook(item);
-      else setError(item.id, new BookError("language", `${entry.id} cannot speak ${item.language}`));
+      if (error) setError(item.id, error);
+      else await startBook(item);
     } catch (e) {
       showError(e);
     } finally {
@@ -157,18 +175,24 @@ export function createBooksTool({ entry, entryFor, catalogue, shelf, store, queu
     for (const file of files) await addFile(file);
   }
 
-  /** A new voice or language: a book with work done asks first; then the space check, and the book starts again. */
-  async function change(item, { voice, language }) {
+  /**
+   * A new model, voice or language (what is not given stays): a book with work done asks first; then the space
+   * check with the new model and voice, and the book starts again.
+   * @param {ShelfItem} item @param {{ modelId?: string, voice?: string, language?: string }} next
+   */
+  async function change(item, next) {
     const fresh = await shelf.get(item.id);
-    if (!fresh || (voice === fresh.voice && language === fresh.language)) return refreshLater();
+    if (!fresh) return refreshLater();
+    const { modelId = fresh.modelId, voice = fresh.voice, language = fresh.language } = next;
+    if (modelId === fresh.modelId && voice === fresh.voice && language === fresh.language) return refreshLater();
     if (hasWork(fresh)) {
-      const what = voice !== fresh.voice ? "voice" : "language";
-      // No: the next drawing sets the list back to the book's own value.
+      const what = language !== fresh.language ? "language" : "voice";
+      // No: the next drawing sets the lists back to the book's own values.
       if (!confirm(`Change the ${what}? The audiobook is made again from the start.`)) return refreshLater();
     }
-    const counts = chunkCounts({ chapters: await shelf.readBookText(fresh.id), entry: entryFor(fresh.modelId), language });
+    const counts = chunkCounts({ chapters: await shelf.readBookText(fresh.id), entry: entryFor(modelId), language });
     try {
-      await checkBookSpace(fresh, voice);
+      await checkBookSpace(fresh, { modelId, voice });
     } catch (e) {
       refreshLater();
       throw e;
@@ -177,7 +201,33 @@ export function createBooksTool({ entry, entryFor, catalogue, shelf, store, queu
     if (player.current()?.id === fresh.id) player.clear();
     clearError(fresh.id);
     // The reset is one shelf call: it always settles and waits for no queue work.
-    await queue.restart(fresh.id, () => shelf.resetBook(fresh.id, { voice, language, chunkCounts: counts }));
+    await queue.restart(fresh.id, () => shelf.resetBook(fresh.id, { modelId, voice, language, chunkCounts: counts }));
+  }
+
+  /** A new language keeps the book's model when it speaks the language (and its voice when that does too); else pickModel. */
+  async function changeLanguage(item, language) {
+    const device = deviceClass();
+    const own = { modelId: item.modelId, voice: item.voice };
+    const picked = pickModel(catalogue, { purpose: "book", language, deviceClass: device, choice: own, recommendation: { recommendedId: null } })
+      ?? pickModel(catalogue, { purpose: "book", language, deviceClass: device, choice, recommendation: recommendFor({ purpose: "book", language }) });
+    // The list offers only languages that a model speaks; without one the lists go back.
+    if (!picked) return refreshLater();
+    await change(item, { ...picked, language });
+  }
+
+  /** "Change voice": the pane for this book's language; `Use this voice` saves the choice for books and changes the book. */
+  function chooseVoice(item) {
+    openVoicePane({
+      purpose: "book",
+      language: item.language,
+      textLength: item.textLength,
+      current: { modelId: item.modelId, voice: item.voice },
+      onUse: (picked) => {
+        choice = picked;
+        saveChoice(storage, "book", picked);
+        change(item, picked).catch(showError);
+      },
+    });
   }
 
   async function download(item) {

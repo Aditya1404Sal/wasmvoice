@@ -147,14 +147,15 @@ export function createShelf(storage) {
       });
     },
 
-    /** Removes the audio and starts every chapter again. */
-    resetBook(id, { voice, language, chunkCounts }) {
+    /** Removes the audio and starts every chapter again; a missing modelId, voice or language stays as it is. */
+    resetBook(id, { modelId, voice, language, chunkCounts }) {
       return inOrder(id, async () => {
         const item = await readItem(id);
         await removeWhere(id, (name) => !/^chapter-/.test(name) && !name.startsWith("parts/"));
         const { position, ...rest } = item;
         const next = {
           ...rest,
+          modelId: modelId ?? item.modelId,
           voice: voice ?? item.voice,
           language: language ?? item.language,
           state: "waiting",

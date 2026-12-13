@@ -158,6 +158,17 @@ test("resetBook removes the audio and starts the chapters again", async () => {
   assert.deepEqual(await shelf.get(id), next);
 });
 
+test("resetBook changes the model", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.addBook(addBase);
+  const next = await shelf.resetBook(id, { modelId: "kokoro-82m-q8", voice: "ff_siwis", language: "fr", chunkCounts: [2, 4] });
+  assert.deepEqual([next.modelId, next.voice, next.language], ["kokoro-82m-q8", "ff_siwis", "fr"]);
+  assert.deepEqual(next.chapters.map((c) => c.chunks), [2, 4]);
+  assert.deepEqual(await shelf.get(id), next);
+  // Without a modelId the model stays.
+  assert.equal((await shelf.resetBook(id, { voice: "ff_siwis", chunkCounts: [2, 4] })).modelId, "kokoro-82m-q8");
+});
+
 test("removeFiles removes only the files with that prefix", async () => {
   const { shelf, storage } = setup();
   const { id } = await shelf.add(base);

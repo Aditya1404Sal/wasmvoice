@@ -11,10 +11,12 @@ const $ = (id) => document.getElementById(id);
 
 /** Characters of text for one second of speech (planRuns' default). */
 const CHARS_PER_SECOND = 16;
+const GONE = "This voice is no longer available. Choose another voice.";
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
  * @typedef {import("../jobs/convert-book.js").BookProgress} BookProgress
+ * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
  */
 
 /** Work done: a chapter with a checkpoint or a ready chapter. */
@@ -66,14 +68,15 @@ function markText(chapter, live) {
 }
 
 /**
- * Connects the book view's elements in index.html.
- * @param {{ entry: import("../catalogue/catalogue.js").ModelEntry, catalogue: { models: import("../catalogue/catalogue.js").ModelEntry[] },
+ * Connects the book view's elements in index.html. Each book shows its own model (`entryFor(item.modelId)`).
+ * @param {{ entryFor: (modelId: string) => ModelEntry | undefined, catalogue: { models: ModelEntry[] },
  *   onPause: (item: ShelfItem) => void, onContinue: (item: ShelfItem) => void,
  *   onDownload: (item: ShelfItem) => Promise<void>, onRemove: (item: ShelfItem) => void,
  *   onPlay: (item: ShelfItem, chapter: number) => void, onRetry: (item: ShelfItem, chapter: number) => void,
- *   onChoice: (item: ShelfItem, choice: { voice: string, language: string }) => void }} handlers
+ *   onVoice: (item: ShelfItem, voice: string) => void, onLanguage: (item: ShelfItem, language: string) => void,
+ *   onChangeVoice: (item: ShelfItem) => void }} handlers
  */
-export function createBookView({ entry, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onChoice }) {
+export function createBookView({ entryFor, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onVoice, onLanguage, onChangeVoice }) {
   const status = $("book-status");
   const empty = $("book-empty");
   const book = $("book");
@@ -93,20 +96,15 @@ export function createBookView({ entry, catalogue, onPause, onContinue, onDownlo
   /** @type {Set<string>} books whose M4B is being made: one build at a time, also across redraws */
   const building = new Set();
 
-  $("book-model").textContent = entry.name;
   fillLanguages(language, languagesFor(catalogue, deviceClass()));
-  fillVoices(voice, entry, language.value);
-  showLicence($("book-licence"), entry);
-  // The book's own language when the voice cannot speak it, so the list shows what to change.
+  // The book's own language when no model in the list speaks it, so the list shows what to change.
   const otherLanguage = new Option("", "");
   otherLanguage.disabled = true;
 
-  const choose = () => onChoice(current, { voice: voice.value, language: language.value });
-  voice.onchange = choose;
-  language.onchange = () => {
-    if (supportsLanguage(entry, language.value)) fillVoices(voice, entry, language.value);
-    choose();
-  };
+  // A change on a book with work done asks first; No draws the book's own values again.
+  voice.onchange = () => onVoice(current, voice.value);
+  language.onchange = () => onLanguage(current, language.value);
+  $("book-change-voice").onclick = () => onChangeVoice(current);
   pause.onclick = () => {
     pause.disabled = true;
     onPause(current);
@@ -188,16 +186,29 @@ export function createBookView({ entry, catalogue, onPause, onContinue, onDownlo
         otherLanguage.textContent = languageName(item.language);
         language.add(otherLanguage, 0);
       }
-      // A change on a book with work done asks first (onChoice).
       language.value = item.language;
-      if (supportsLanguage(entry, item.language)) fillVoices(voice, entry, item.language);
+
+      // The book's own model; a model or voice that left the catalogue leaves an empty voice list.
+      const model = entryFor(item.modelId);
+      const gone = !model || !model.voices.some((v) => v.id === item.voice);
+      $("book-model").textContent = model?.name ?? "";
+      if (model) {
+        fillVoices(voice, model, item.language);
+        showLicence($("book-licence"), model);
+      } else {
+        voice.replaceChildren();
+        $("book-licence").replaceChildren();
+      }
       voice.value = item.voice;
+      // A drawing from before a model change can come last: the message follows the item that is drawn.
+      if (gone) setStatus(GONE, true);
+      else if (status.textContent === GONE) setStatus("", false);
 
       const converting = item.state === "converting" || item.state === "waiting";
       pause.hidden = !converting;
       pause.disabled = pausing;
-      // Continue would fail at once while the voice cannot speak the book's language.
-      resume.hidden = item.state !== "paused" || !supportsLanguage(entry, item.language);
+      // Continue would fail at once while the voice is gone or cannot speak the book's language.
+      resume.hidden = item.state !== "paused" || gone || !supportsLanguage(model, item.language);
       resume.disabled = false;
       download.disabled = item.state !== "ready" || building.has(item.id);
       progress.textContent = progressText(item, live);

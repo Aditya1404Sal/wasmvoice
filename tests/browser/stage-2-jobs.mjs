@@ -245,7 +245,8 @@ export const jobChecks = [
     timeout: 180_000,
     async run({ page, tmp, assert, log }) {
       const title = "Other Language Book";
-      await page.setFiles("#book-file", [await tmpFile(tmp, "other-language.epub", shortBook(title, "zh"))]);
+      // No model of the catalogue speaks Faroese (since stage 3 a book takes a model that speaks its language).
+      await page.setFiles("#book-file", [await tmpFile(tmp, "other-language.epub", shortBook(title, "fo"))]);
       await waitForBookView(page, title);
       await page.waitFor(`document.getElementById("book-status").textContent === ${js(LANGUAGE_MESSAGE)}`,
         { timeout: 10_000, what: "the language message" });

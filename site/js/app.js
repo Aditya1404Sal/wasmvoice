@@ -24,8 +24,8 @@ import { deviceKey, browserVersion } from "./device/device-result.js";
 import { createSpeedStore, speedOf } from "./device/speeds.js";
 import { recommend } from "./device/recommend.js";
 
-/** The model of new books; texts take the Text tool's model. */
-const BOOK_MODEL_ID = "supertonic-3-f16";
+/** A book in a language that no model on this device speaks gets this model, paused, until its language changes. */
+const BOOK_FALLBACK = { modelId: "supertonic-3-f16", voice: "M1" };
 const MIRROR_KEY = "wasmvoice.mirror";
 // One engine at a time, also across tabs; a held lock also keeps a background tab working.
 const LOCK = "wasmvoice-convert";
@@ -69,7 +69,6 @@ async function start() {
   if (!response.ok) throw new Error(`the catalogue answered ${response.status}`);
   const catalogue = await response.json();
   const entryFor = (id) => findModel(catalogue, id);
-  const bookEntry = entryFor(BOOK_MODEL_ID);
   const storage = await createOpfsStorage();
   const shelf = createShelf(storage);
   const store = createModelStore({
@@ -137,7 +136,10 @@ async function start() {
     catalogue, storage: localStorage, recommendFor, openVoicePane: voicePane.openVoicePane,
     onMake: make, onCancel: () => work?.abort(),
   });
-  const books = createBooksTool({ entry: bookEntry, entryFor, catalogue, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater });
+  const books = createBooksTool({
+    entryFor, catalogue, storage: localStorage, recommendFor, openVoicePane: voicePane.openVoicePane, fallback: BOOK_FALLBACK,
+    shelf, store, queue, player, selection, checkSpace, showTool, refreshLater,
+  });
 
   const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));
 

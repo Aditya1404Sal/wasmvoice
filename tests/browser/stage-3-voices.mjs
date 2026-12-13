@@ -6,11 +6,11 @@ const KOKORO = "kokoro-82m-q8";
 /** One paragraph of the test text: about 250 characters, more than 10 seconds of audio (a speed is stored). */
 const PARAGRAPH = TEST_TEXT.split("\n\n")[0];
 
-const row = (model) => `.voice-row[data-model=${js(model)}]`;
-const visible = (id) => `document.getElementById(${js(id)}).hidden === false`;
+export const row = (model) => `.voice-row[data-model=${js(model)}]`;
+export const visible = (id) => `document.getElementById(${js(id)}).hidden === false`;
 
 /** @returns {Promise<{ model: string, name: string, badge: string, speed: string, size: string, languages: string, licence: string, text: string }[]>} */
-const paneRows = (page) => page.eval(`[...document.querySelectorAll("#voice-rows .voice-row")].map((li) => ({
+export const paneRows = (page) => page.eval(`[...document.querySelectorAll("#voice-rows .voice-row")].map((li) => ({
   model: li.dataset.model,
   name: li.querySelector(".voice-name").textContent,
   badge: li.querySelector(".voice-badge")?.textContent ?? "",
@@ -30,7 +30,7 @@ async function openPane(page) {
 }
 
 /** The stored choice of a purpose. */
-const storedChoice = (page, purpose) => page.eval(`JSON.parse(localStorage.getItem("wasmvoice.choice"))?.[${js(purpose)}] ?? null`);
+export const storedChoice = (page, purpose) => page.eval(`JSON.parse(localStorage.getItem("wasmvoice.choice"))?.[${js(purpose)}] ?? null`);
 
 export const voiceChecks = [
   {

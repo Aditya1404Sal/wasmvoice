@@ -6,9 +6,12 @@ import { createShelf } from "../site/js/store/shelf.js";
 import { findModel, totalBytes } from "../site/js/catalogue/catalogue.js";
 import { chunkCounts } from "../site/js/jobs/convert-book.js";
 import { addBookFromFile, bookSpaceNeeded } from "../site/js/jobs/add-book.js";
+import { messageFor } from "../site/js/ui/messages.js";
 
 const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
 const entry = findModel(catalogue, "supertonic-3-f16");
+const kokoro = findModel(catalogue, "kokoro-82m-q8");
+const FALLBACK = { modelId: entry.id, voice: "M1" };
 
 const LONG = Array.from({ length: 12 }, (_, i) => `Sentence number ${i + 1} of the long chapter goes on for a while here.`).join(" ");
 
@@ -21,8 +24,11 @@ const bookWith = (language) => ({
   chapters: [{ title: "One", text: "Short." }, { title: "Two", text: LONG }],
 });
 
-/** addBookFromFile with a fake importBook that returns `book` for the file it gets. */
-async function add(book, { defaultLanguage = "en" } = {}) {
+/**
+ * addBookFromFile with a fake importBook that returns `book` for the file it gets, and a fake recommendation
+ * that recommends `recommendedId` for every language.
+ */
+async function add(book, { defaultLanguage = "en", choice = null, recommendedId = entry.id } = {}) {
   const shelf = createShelf(createFakeStorage());
   const file = { name: "a-book.epub" };
   const seen = [];
@@ -30,15 +36,22 @@ async function add(book, { defaultLanguage = "en" } = {}) {
     seen.push(f);
     return book;
   };
-  const result = await addBookFromFile({ file, entry, voice: "M1", defaultLanguage, deps: { shelf, importBook } });
+  const asked = [];
+  const recommendFor = (input) => {
+    asked.push(input);
+    return { recommendedId };
+  };
+  const result = await addBookFromFile({
+    file, defaultLanguage, catalogue, deviceClass: "computer", choice, recommendFor, fallback: FALLBACK, deps: { shelf, importBook },
+  });
   assert.deepEqual(seen, [file]);
-  return { ...result, shelf };
+  return { ...result, shelf, asked };
 }
 
 test("an EPUB's language is kept", async () => {
-  const { item, supported, shelf } = await add(bookWith("fr"), { defaultLanguage: "de" });
+  const { item, error, shelf } = await add(bookWith("fr"), { defaultLanguage: "de" });
   assert.equal(item.language, "fr");
-  assert.equal(supported, true);
+  assert.equal(error, null);
   assert.equal(item.state, "waiting");
   assert.equal(item.voice, "M1");
   assert.equal(item.modelId, entry.id);
@@ -46,9 +59,9 @@ test("an EPUB's language is kept", async () => {
 });
 
 test("a TXT gets the default language", async () => {
-  const { item, supported } = await add(bookWith(null), { defaultLanguage: "de" });
+  const { item, error } = await add(bookWith(null), { defaultLanguage: "de" });
   assert.equal(item.language, "de");
-  assert.equal(supported, true);
+  assert.equal(error, null);
 });
 
 test("the chunk counts come from the model and the language", async () => {
@@ -59,12 +72,35 @@ test("the chunk counts come from the model and the language", async () => {
   assert.ok(expected[1] > 1, `the long chapter has ${expected[1]} chunks`);
 });
 
-test("a book in a language the voice cannot speak is added paused", async () => {
-  const { item, supported, shelf } = await add(bookWith("mr"));
-  assert.equal(supported, false);
-  assert.equal(item.language, "mr");
+test("a French book gets the recommended French model", async () => {
+  const book = bookWith("fr");
+  const { item, error, asked, shelf } = await add(book, { recommendedId: kokoro.id });
+  assert.deepEqual(asked, [{ purpose: "book", language: "fr" }]);
+  assert.equal(error, null);
+  assert.deepEqual([item.modelId, item.voice, item.state], [kokoro.id, "ff_siwis", "waiting"]);
+  assert.deepEqual(item.chapters.map((c) => c.chunks), chunkCounts({ chapters: book.chapters, entry: kokoro, language: "fr" }));
+  assert.deepEqual(await shelf.get(item.id), item);
+});
+
+test("a stored book choice is used", async () => {
+  const { item, error } = await add(bookWith("fr"), { choice: { modelId: kokoro.id, voice: "ff_siwis" } });
+  assert.equal(error, null);
+  assert.deepEqual([item.modelId, item.voice], [kokoro.id, "ff_siwis"]);
+
+  // A choice whose voice does not speak the book's language keeps the model with its default voice.
+  const english = await add(bookWith("en"), { choice: { modelId: kokoro.id, voice: "ff_siwis" } });
+  assert.deepEqual([english.item.modelId, english.item.voice], [kokoro.id, "af_heart"]);
+});
+
+test("no model speaks it: the book is paused with the language message", async () => {
+  // No model of the catalogue speaks Faroese.
+  const { item, error, shelf } = await add(bookWith("fo"));
+  assert.equal(item.language, "fo");
+  assert.deepEqual([item.modelId, item.voice], [FALLBACK.modelId, FALLBACK.voice]);
   assert.equal(item.state, "paused");
   assert.equal((await shelf.get(item.id)).state, "paused");
+  assert.equal(error?.name, "BookError");
+  assert.equal(messageFor(error, { book: true }), "This voice cannot speak the language of this book. Choose another language.");
 });
 
 test("the space for a book", () => {

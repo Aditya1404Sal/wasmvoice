@@ -1,29 +1,42 @@
 // A dropped file becomes a book on the shelf; the space a book needs.
-import { supportsLanguage } from "../catalogue/catalogue.js";
+import { findModel } from "../catalogue/catalogue.js";
 import { aacBitrate } from "../audio/bitrate.js";
+import { BookError } from "../books/book.js";
 import { spaceNeeded } from "../text/narration.js";
+import { pickModel } from "../ui/choice.js";
 import { chunkCounts } from "./convert-book.js";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
+ * @typedef {import("../ui/choice.js").Choice} Choice
  */
 
 /**
- * Reads the file as a book and puts it on the shelf. A book in a language the voice cannot speak is set to "paused".
- * @param {{ file: { name: string, arrayBuffer(): Promise<ArrayBuffer> }, entry: ModelEntry, voice: string,
- *   defaultLanguage: string, deps: { shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
+ * Reads the file as a book and puts it on the shelf with the model and voice for its language: the person's
+ * choice for books, else the recommendation (pickModel). When no model on this device speaks the language,
+ * the book gets `fallback`, is set to "paused", and the language error comes back.
+ * @param {{ file: { name: string, arrayBuffer(): Promise<ArrayBuffer> }, defaultLanguage: string,
+ *   catalogue: { models: ModelEntry[] }, deviceClass: "computer" | "phone", choice: Choice | null,
+ *   recommendFor: (input: { purpose: "book", language: string }) => { recommendedId: string | null },
+ *   fallback: Choice, deps: { shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   importBook: typeof import("../books/import.js").importBook } }} input
- * @returns {Promise<{ item: ShelfItem, supported: boolean }>}
+ * @returns {Promise<{ item: ShelfItem, error: BookError | null }>}
  */
-export async function addBookFromFile({ file, entry, voice, defaultLanguage, deps }) {
+export async function addBookFromFile({ file, defaultLanguage, catalogue, deviceClass, choice, recommendFor, fallback, deps }) {
   const book = await deps.importBook(file);
   const language = book.language ?? defaultLanguage;
-  const counts = chunkCounts({ chapters: book.chapters, entry, language });
-  let item = await deps.shelf.addBook({ book, language, modelId: entry.id, voice, chunkCounts: counts });
-  const supported = supportsLanguage(entry, language);
-  if (!supported) item = await deps.shelf.update(item.id, { state: "paused" });
-  return { item, supported };
+  const picked = pickModel(catalogue, {
+    purpose: "book", language, deviceClass, choice, recommendation: recommendFor({ purpose: "book", language }),
+  });
+  const { modelId, voice } = picked ?? fallback;
+  const counts = chunkCounts({ chapters: book.chapters, entry: findModel(catalogue, modelId), language });
+  const item = await deps.shelf.addBook({ book, language, modelId, voice, chunkCounts: counts });
+  if (picked) return { item, error: null };
+  return {
+    item: await deps.shelf.update(item.id, { state: "paused" }),
+    error: new BookError("language", `no model on this device speaks ${language}`),
+  };
 }
 
 /**
