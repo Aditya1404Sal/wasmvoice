@@ -33,3 +33,15 @@ The report (a summary, `report.json` and screenshots of failures) is written to 
 ## Licence
 
 The AAC encoder in `site/codec/aac/` is FFmpeg's (n9.1, built by `engine/aac/build.sh`) under the LGPL-2.1-or-later; see `site/codec/aac/README.txt`.
+
+## Deploy
+
+Only on the owner's word, and the test site first.
+
+    node deploy/stage-site.mjs                         # builds .deploy/site
+    node deploy/scan.mjs                               # must print "scan clean"
+    deploy/wr.sh --config deploy/wrangler.test.jsonc deploy
+    deploy/smoke.sh https://test.wasmvoice.com
+    node deploy/smoke-page.mjs https://test.wasmvoice.com
+
+`wr.sh` refuses any Worker name except `wasmvoice-test` and `wasmvoice`. The live site uses `deploy/wrangler.jsonc`.
