@@ -18,8 +18,8 @@ const memoryStorage = () => {
 };
 
 /** pickModel for a text, with the real recommendation of the device class. */
-const pick = ({ language = "en", deviceClass = "computer", choice = null, models = catalogue } = {}) => pickModel(models, {
-  purpose: "text", language, deviceClass, choice,
+const pick = ({ language = "en", deviceClass = "computer", choice = null, models = catalogue, ownVoices } = {}) => pickModel(models, {
+  purpose: "text", language, deviceClass, choice, ownVoices,
   recommendation: recommend(models, { purpose: "text", language, deviceClass, score: REFERENCE_SCORE, measured: {} }),
 });
 
@@ -44,6 +44,25 @@ test("a choice whose voice is gone keeps the model with its default voice", () =
   assert.deepEqual(pick({ choice: { modelId: "kokoro-82m-q8", voice: "af_gone" } }), { modelId: "kokoro-82m-q8", voice: "af_heart" });
   // An English Kokoro voice does not speak French: the model stays with its French default.
   assert.deepEqual(pick({ language: "fr", choice: { modelId: "kokoro-82m-q8", voice: "af_bella" } }), { modelId: "kokoro-82m-q8", voice: "ff_siwis" });
+});
+
+const CLIP_VOICE = { id: "v1", name: "Test voice", kind: "clip" };
+const DESCRIBED = { id: "v2", name: "Low", kind: "description" };
+
+test("an own voice is kept", () => {
+  const pocket = { modelId: "pocket-tts-en-q8", voice: "own:v1" };
+  assert.deepEqual(pick({ choice: pocket, ownVoices: [CLIP_VOICE, DESCRIBED] }), pocket);
+  const omni = { modelId: "omnivoice-q8-16", voice: "own:v2" };
+  assert.deepEqual(pick({ choice: omni, ownVoices: [CLIP_VOICE, DESCRIBED] }), omni);
+});
+
+test("a removed own voice gives the default voice", () => {
+  assert.deepEqual(pick({ choice: { modelId: "pocket-tts-en-q8", voice: "own:v1" }, ownVoices: [DESCRIBED] }),
+    { modelId: "pocket-tts-en-q8", voice: "alba" });
+  assert.deepEqual(pick({ choice: { modelId: "pocket-tts-en-q8", voice: "own:v1" } }), { modelId: "pocket-tts-en-q8", voice: "alba" });
+  // PocketTTS cannot use a description voice.
+  assert.deepEqual(pick({ choice: { modelId: "pocket-tts-en-q8", voice: "own:v2" }, ownVoices: [DESCRIBED] }),
+    { modelId: "pocket-tts-en-q8", voice: "alba" });
 });
 
 test("a choice whose model does not speak the language gives the recommendation", () => {

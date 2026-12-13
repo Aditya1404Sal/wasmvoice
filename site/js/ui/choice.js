@@ -1,9 +1,23 @@
 // The person's model and voice for each purpose, and the model a text or a book starts with.
 import { defaultVoice, modelsFor, voicesFor } from "../catalogue/catalogue.js";
+import { voiceOptions } from "../voices/voice-options.js";
 
 const ITEM = "wasmvoice.choice";
 
-/** @typedef {{ modelId: string, voice: string }} Choice */
+/**
+ * @typedef {{ modelId: string, voice: string }} Choice
+ * @typedef {{ id: string, name: string, kind: "clip" | "description" }} OwnVoice a voice of the voice store
+ */
+
+/**
+ * True when the entry offers the voice for the language: a built-in voice, or a person's own voice that it can use.
+ * @param {import("../catalogue/catalogue.js").ModelEntry} entry @param {string} language @param {string} voiceId
+ * @param {OwnVoice[]} [ownVoices]
+ */
+export function hasVoice(entry, language, voiceId, ownVoices = []) {
+  const { builtIn, own } = voiceOptions(entry, language, ownVoices);
+  return builtIn.some((v) => v.id === voiceId) || own.some((v) => v.id === voiceId);
+}
 
 /** @returns {Record<string, unknown>} the stored choices; damaged or unreadable: none */
 function readAll(storage) {
@@ -44,16 +58,17 @@ export function saveChoice(storage, purpose, { modelId, voice }) {
  * default voice for the language); otherwise the recommended model with its default voice.
  * @param {{ models: import("../catalogue/catalogue.js").ModelEntry[] }} catalogue
  * @param {{ purpose: "book" | "text", language: string, deviceClass: "computer" | "phone", choice: Choice | null,
- *   recommendation: { recommendedId: string | null } }} options `recommendation` is recommend() for the same purpose and language
+ *   recommendation: { recommendedId: string | null }, ownVoices?: OwnVoice[] }} options `recommendation` is recommend()
+ *   for the same purpose and language; an own voice of the choice is kept while `ownVoices` has it
  * @returns {Choice | null} null when no model speaks the language
  */
-export function pickModel(catalogue, { language, deviceClass, choice, recommendation }) {
+export function pickModel(catalogue, { language, deviceClass, choice, recommendation, ownVoices = [] }) {
   // A model with no voice for the language cannot speak it (defaultVoice needs one).
   const usable = modelsFor(catalogue, { language, deviceClass }).filter((m) => voicesFor(m, language).length > 0);
   const chosen = choice && usable.find((m) => m.id === choice.modelId);
   if (chosen) {
-    const hasVoice = voicesFor(chosen, language).some((v) => v.id === choice.voice);
-    return { modelId: chosen.id, voice: hasVoice ? choice.voice : defaultVoice(chosen, language) };
+    const kept = hasVoice(chosen, language, choice.voice, ownVoices);
+    return { modelId: chosen.id, voice: kept ? choice.voice : defaultVoice(chosen, language) };
   }
   const recommended = usable.find((m) => m.id === recommendation?.recommendedId);
   return recommended ? { modelId: recommended.id, voice: defaultVoice(recommended, language) } : null;

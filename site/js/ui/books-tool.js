@@ -36,11 +36,14 @@ const $ = (id) => document.getElementById(id);
  *   checkSpace: (need: { model: number, output: number }, short: Error) => Promise<void>,
  *   showTool: (name: "books" | "text") => void,
  *   refreshLater: () => void,
+ *   ownVoices?: () => import("./choice.js").OwnVoice[],
  * }} options `selection` is the page's selected item, shared with app.js; a newer `seq` ends an older selection.
- *   `storage` keeps the person's choice for books; `fallback` is the model of a book that no model speaks.
+ *   `storage` keeps the person's choice for books; `fallback` is the model of a book that no model speaks;
+ *   `ownVoices` gives the person's voices as they are now.
  */
 export function createBooksTool({
   entryFor, catalogue, storage, recommendFor, openVoicePane, fallback, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater,
+  ownVoices = () => [],
 }) {
   /** @type {Map<string, import("../jobs/convert-book.js").BookProgress>} the newest progress of a book in work */
   const live = new Map();
@@ -52,7 +55,7 @@ export function createBooksTool({
   let choice = loadChoice(storage, "book");
 
   const view = createBookView({
-    entryFor, catalogue,
+    entryFor, catalogue, ownVoices,
     onPause: (item) => queue.pause(item.id).catch(showError),
     onContinue: (item) => goOn(item).catch(showError),
     onDownload: (item) => download(item).catch(showError),
@@ -159,7 +162,7 @@ export function createBooksTool({
       const device = deviceClass();
       const { item, error } = await addBookFromFile({
         file, defaultLanguage: defaultLanguage(catalogue, device, navigator.language),
-        catalogue, deviceClass: device, choice, recommendFor, fallback, deps: { shelf, importBook },
+        catalogue, deviceClass: device, choice, ownVoices: ownVoices(), recommendFor, fallback, deps: { shelf, importBook },
       });
       await select(item);
       if (error) setError(item.id, error);
@@ -208,8 +211,9 @@ export function createBooksTool({
   async function changeLanguage(item, language) {
     const device = deviceClass();
     const own = { modelId: item.modelId, voice: item.voice };
-    const picked = pickModel(catalogue, { purpose: "book", language, deviceClass: device, choice: own, recommendation: { recommendedId: null } })
-      ?? pickModel(catalogue, { purpose: "book", language, deviceClass: device, choice, recommendation: recommendFor({ purpose: "book", language }) });
+    const mine = ownVoices();
+    const picked = pickModel(catalogue, { purpose: "book", language, deviceClass: device, choice: own, ownVoices: mine, recommendation: { recommendedId: null } })
+      ?? pickModel(catalogue, { purpose: "book", language, deviceClass: device, choice, ownVoices: mine, recommendation: recommendFor({ purpose: "book", language }) });
     // The list offers only languages that a model speaks; without one the lists go back.
     if (!picked) return refreshLater();
     await change(item, { ...picked, language });

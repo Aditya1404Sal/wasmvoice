@@ -4,8 +4,16 @@ import { ModelStoreError } from "../store/model-store.js";
 import { EngineRunError } from "../engine/run-controller.js";
 import { BookError } from "../books/book.js";
 import { VoiceError } from "../voices/voice-store.js";
+import { ClipError } from "../voices/clip.js";
 
 export const VOICE_GONE = "This voice is no longer available. Choose another voice.";
+
+const CLIP_MESSAGES = {
+  short: "The clip is too short. Record at least 3 seconds.",
+  audio: "This file is not audio the browser can read.",
+  silent: "The clip is silent.",
+  microphone: "The page cannot use the microphone. You can drop a clip instead.",
+};
 
 const DAMAGED = "The voice model file was damaged. Try again; it downloads again.";
 const MESSAGES = {
@@ -43,6 +51,7 @@ export function messageFor(error, { book = false } = {}) {
   if (error instanceof BookError && BOOK_MESSAGES[error.code]) return BOOK_MESSAGES[error.code];
   if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
   if (error instanceof VoiceError && error.code === "gone") return VOICE_GONE;
+  if (error instanceof ClipError && CLIP_MESSAGES[error.code]) return CLIP_MESSAGES[error.code];
   if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
   return `Something went wrong: ${error?.message ?? error}`;
 }

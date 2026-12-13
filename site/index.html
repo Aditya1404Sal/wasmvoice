@@ -93,6 +93,37 @@
     <p><button id="voice-close" type="button">Close</button></p>
   </main>
 
+  <main id="own-voice" class="tool" hidden>
+    <h2 id="own-title" class="pane-title">Add your voice</h2>
+    <section id="own-clip">
+      <p>Record yourself while you read this text aloud, or drop a clip of the voice.</p>
+      <p id="own-read" class="own-read"></p>
+      <div class="actions">
+        <button id="own-record" type="button">Record 15 seconds</button>
+      </div>
+      <div id="own-drop" class="drop">
+        <span>or drop a clip here</span>
+        <button id="own-choose" type="button">choose a file</button>
+        <input type="file" id="own-file" accept="audio/*" hidden>
+      </div>
+      <p id="own-clip-status" class="status" role="status"></p>
+      <label id="own-transcript-line" class="own-field" hidden>What the clip says (optional)
+        <textarea id="own-transcript" rows="3"></textarea></label>
+    </section>
+    <section id="own-describe" hidden>
+      <label class="own-field">Describe the voice
+        <input id="own-description" type="text" maxlength="300" placeholder="For example: female, young adult, moderate pitch"></label>
+    </section>
+    <label class="own-field">Name <input id="own-name" type="text"></label>
+    <label class="own-consent"><input id="own-consent" type="checkbox"> This is my own voice, or I have the permission of the speaker.</label>
+    <p class="muted small">The voice stays on this device. It is never sent anywhere.</p>
+    <div class="actions">
+      <button id="own-save" class="primary" type="button" disabled>Save the voice</button>
+      <button id="own-cancel" type="button">Cancel</button>
+    </div>
+    <p id="own-status" class="status" role="status"></p>
+  </main>
+
   <main id="text-pane" class="tool" hidden>
     <label for="text" class="visually-hidden">Text for the narration</label>
     <textarea id="text" rows="12" placeholder="Paste or type the text for the narration here."></textarea>

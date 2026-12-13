@@ -14,8 +14,13 @@ class El {
     else if (!c.length) this._value = "";
     this.textContent = c.map((x) => (typeof x === "string" ? x : x.textContent ?? "")).join("");
   }
+  append(...c) { this.children.push(...c); }
   get value() { return this._value; }
-  set value(v) { if (this.children.some((o) => o.value === v) || !(this.children[0] instanceof Opt)) this._value = v; }
+  set value(v) {
+    // The options of a select, those in an optgroup ("Your voices") included.
+    const options = this.children.flatMap((c) => (c instanceof Opt ? [c] : c.children ?? []));
+    if (options.some((o) => o.value === v) || !(this.children[0] instanceof Opt)) this._value = v;
+  }
   addEventListener() {}
 }
 const els = new Map();
@@ -30,13 +35,13 @@ const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", impo
 const $ = (id) => document.getElementById(id);
 
 /** @returns {{ byHand: (code: string) => string, storage: Storage }} byHand picks a language and returns "model voice" of the next narration */
-function start(stored) {
+function start(stored, ownVoices = []) {
   const store = new Map(stored ? [["wasmvoice.choice", JSON.stringify({ text: stored })]] : []);
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
   const recommendFor = ({ purpose, language }) =>
     recommend(catalogue, { purpose, language, deviceClass: "computer", score: REFERENCE_SCORE, measured: {} });
   let made = null;
-  createTextTool({ catalogue, storage, recommendFor, openVoicePane() {}, onMake: (x) => { made = x; }, onCancel() {} });
+  createTextTool({ catalogue, storage, recommendFor, ownVoices: () => ownVoices, openVoicePane() {}, onMake: (x) => { made = x; }, onCancel() {} });
   return {
     storage,
     byHand(code) {
@@ -64,6 +69,19 @@ test("a stored Kokoro choice stays across Chinese and English", () => {
   const tool = start({ modelId: "kokoro-82m-q8", voice: "af_heart" });
   assert.match(tool.byHand("zh"), /^kokoro-82m-q8 /);
   assert.equal(tool.byHand("en"), "kokoro-82m-q8 af_heart");
+});
+
+test("a stored own voice stays, under Your voices", () => {
+  const tool = start({ modelId: "pocket-tts-en-q8", voice: "own:v1" }, [{ id: "v1", name: "Test voice", kind: "clip" }]);
+  assert.equal(tool.byHand("en"), "pocket-tts-en-q8 own:v1");
+  const group = $("voice").children.at(-1);
+  assert.equal(group.label, "Your voices");
+  assert.deepEqual(group.children.map((o) => [o.value, o.textContent]), [["own:v1", "Test voice"]]);
+});
+
+test("a stored own voice that is gone gives the model's default voice", () => {
+  const tool = start({ modelId: "pocket-tts-en-q8", voice: "own:v1" });
+  assert.equal(tool.byHand("en"), "pocket-tts-en-q8 alba");
 });
 
 test("the language lists have no bare code and no name twice", () => {

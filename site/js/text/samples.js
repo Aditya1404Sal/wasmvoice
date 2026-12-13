@@ -1,4 +1,5 @@
-// One plain sentence for each language that Supertonic 3, Kokoro and PocketTTS speak, for the speak check.
+// One plain sentence for each language that Supertonic 3, Kokoro and PocketTTS speak, for the speak check and
+// Listen; and the texts to read aloud when a person records their voice.
 /** @type {Record<string, string>} */
 export const SAMPLES = {
   en: "The lighthouse keeper climbed the narrow stairs each evening and lit the great lamp.",
@@ -35,5 +36,38 @@ export const SAMPLES = {
   zh: "灯塔看守每天傍晚都会爬上狭窄的楼梯，点亮那盏巨大的灯，然后静静地等待出海的渔船在浓雾中平安地回到港口。夜深了，海面上一片寂静。",
 };
 
+const primaryTag = (language) => String(language).toLowerCase().split(/[-_]/)[0];
+
 /** @param {string} language @returns {string} the sample of the language; the English one when there is none */
-export const sampleFor = (language) => SAMPLES[String(language).toLowerCase().split(/[-_]/)[0]] ?? SAMPLES.en;
+export const sampleFor = (language) => SAMPLES[primaryTag(language)] ?? SAMPLES.en;
+
+/**
+ * A text of three sentences to read aloud for "Add your voice" (about 15 seconds), in PocketTTS's languages.
+ * @type {Record<string, string>}
+ */
+export const READ_ALOUD = {
+  en: "The lighthouse keeper climbed the narrow stairs each evening and lit the great lamp. " +
+    "Its warm light swept across the dark water and guided the fishing boats safely home. " +
+    "When the sun came up, he wrote a few quiet lines in his old notebook.",
+  fr: "Chaque soir, le gardien du phare montait l'étroit escalier et allumait la grande lampe. " +
+    "Sa lumière chaude balayait l'eau sombre et guidait les bateaux de pêche jusqu'au port. " +
+    "Au lever du soleil, il écrivait quelques lignes tranquilles dans son vieux carnet.",
+  de: "Jeden Abend stieg der Leuchtturmwärter die schmale Treppe hinauf und zündete die große Lampe an. " +
+    "Ihr warmes Licht glitt über das dunkle Wasser und führte die Fischerboote sicher nach Hause. " +
+    "Bei Sonnenaufgang schrieb er ein paar ruhige Zeilen in sein altes Notizbuch.",
+  el: "Κάθε βράδυ ο φαροφύλακας ανέβαινε τα στενά σκαλιά και άναβε τον μεγάλο λύχνο του φάρου. " +
+    "Το ζεστό φως του σάρωνε το σκοτεινό νερό και οδηγούσε τις ψαρόβαρκες πίσω στο λιμάνι. " +
+    "Με την ανατολή του ήλιου, έγραφε μερικές ήσυχες γραμμές στο παλιό του σημειωματάριο.",
+  it: "Ogni sera il guardiano del faro saliva la stretta scala e accendeva la grande lampada. " +
+    "La sua luce calda scorreva sull'acqua scura e guidava le barche dei pescatori verso casa. " +
+    "Al sorgere del sole, scriveva alcune righe tranquille nel suo vecchio quaderno.",
+  pt: "Todas as tardes, o faroleiro subia a escada estreita e acendia a grande lâmpada do farol. " +
+    "A sua luz quente percorria a água escura e guiava os barcos de pesca de volta a casa. " +
+    "Ao nascer do sol, escrevia algumas linhas tranquilas no seu velho caderno.",
+  es: "Cada tarde, el farero subía por la estrecha escalera y encendía la gran lámpara del faro. " +
+    "Su luz cálida recorría el agua oscura y guiaba a los barcos de pesca de vuelta a casa. " +
+    "Al salir el sol, escribía unas líneas tranquilas en su viejo cuaderno.",
+};
+
+/** @param {string} language @returns {string} the text to read aloud in the language; the English one when there is none */
+export const readAloudFor = (language) => READ_ALOUD[primaryTag(language)] ?? READ_ALOUD.en;

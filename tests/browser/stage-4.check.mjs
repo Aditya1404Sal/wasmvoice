@@ -2,5 +2,6 @@
 // this one file, so they share one Chrome.
 import { cloneChecks } from "./stage-4-clone.mjs";
 import { clipChecks } from "./stage-4-clip.mjs";
+import { formChecks } from "./stage-4-form.mjs";
 
-export const checks = [...cloneChecks, ...clipChecks];
+export const checks = [...cloneChecks, ...clipChecks, ...formChecks];

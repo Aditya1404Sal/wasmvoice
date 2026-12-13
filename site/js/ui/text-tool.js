@@ -1,9 +1,10 @@
 // The Text tool: the text, the language and voice lists, the voice model and "Change voice", the button,
 // the progress and the messages. The lists, the licence line and the model line are shared with the book view.
 import { NarrationError } from "../text/narration.js";
-import { defaultLanguage, defaultVoice, findModel, languagesFor, supportsLanguage, voicesFor } from "../catalogue/catalogue.js";
+import { defaultLanguage, defaultVoice, findModel, languagesFor } from "../catalogue/catalogue.js";
 import { deviceClass } from "../features.js";
-import { loadChoice, saveChoice, pickModel } from "./choice.js";
+import { voiceOptions } from "../voices/voice-options.js";
+import { loadChoice, saveChoice, pickModel, hasVoice } from "./choice.js";
 import { messageFor } from "./messages.js";
 import { languageName } from "./language-names.js";
 import { guessLanguage } from "../text/language-guess.js";
@@ -11,6 +12,8 @@ import { guessLanguage } from "../text/language-guess.js";
 const $ = (id) => document.getElementById(id);
 const GUESS_DELAY_MS = 500;
 const mb = (bytes) => Math.round(bytes / 1048576);
+/** The status while a PocketTTS voice file is made from the person's clip (its first use with that model). */
+export const PREPARING = "Preparing your voice.";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -25,13 +28,20 @@ export function fillLanguages(select, codes) {
 }
 
 /**
- * @param {HTMLSelectElement} select gets the voices of the language, the default selected; empty when the entry
- *   does not speak the language @param {ModelEntry} entry @param {string} language
+ * @param {HTMLSelectElement} select gets the voices of the language, the default selected, and after them the
+ *   person's voices that the model can use, under "Your voices"; empty when the entry does not speak the language
+ * @param {ModelEntry} entry @param {string} language @param {import("./choice.js").OwnVoice[]} [ownVoices]
  */
-export function fillVoices(select, entry, language) {
-  const voices = voicesFor(entry, language);
-  select.replaceChildren(...voices.map((v) => new Option(v.label, v.id)));
-  if (voices.length > 0) select.value = defaultVoice(entry, language);
+export function fillVoices(select, entry, language, ownVoices = []) {
+  const { builtIn, own } = voiceOptions(entry, language, ownVoices);
+  select.replaceChildren(...builtIn.map((v) => new Option(v.label, v.id)));
+  if (own.length > 0) {
+    const group = document.createElement("optgroup");
+    group.label = "Your voices";
+    group.append(...own.map((v) => new Option(v.label, v.id)));
+    select.append(group);
+  }
+  if (builtIn.length > 0) select.value = defaultVoice(entry, language);
 }
 
 /** @param {HTMLElement} el shows "Voice model: <name> (<licence link>)" @param {ModelEntry} entry */
@@ -50,13 +60,14 @@ export const modelLine = ({ loadedBytes, totalBytes }) => `Getting the voice mod
 /**
  * Connects the Text tool's elements in index.html. The model and voice come from the person's choice for texts,
  * else from the recommendation; a language that the model cannot speak takes them again (pickModel).
- * @param {{ catalogue: { models: ModelEntry[] }, storage: Storage,
+ * @param {{ catalogue: { models: ModelEntry[] }, storage: Storage, ownVoices?: () => import("./choice.js").OwnVoice[],
  *   recommendFor: (input: { purpose: "text", language: string }) => { recommendedId: string | null },
  *   openVoicePane: (options: { purpose: "text", language: string, current: { modelId: string, voice: string },
  *     onUse: (choice: { modelId: string, voice: string }) => void }) => void,
  *   onMake: (input: { text: string, entry: ModelEntry, language: string, voice: string }) => void, onCancel: () => void }} options
+ *   `ownVoices` gives the person's voices as they are now
  */
-export function createTextTool({ catalogue, storage, recommendFor, openVoicePane, onMake, onCancel }) {
+export function createTextTool({ catalogue, storage, ownVoices = () => [], recommendFor, openVoicePane, onMake, onCancel }) {
   const text = $("text");
   const language = $("language");
   const voice = $("voice");
@@ -72,14 +83,16 @@ export function createTextTool({ catalogue, storage, recommendFor, openVoicePane
   let choice = loadChoice(storage, "text");
 
   const pick = (code) => pickModel(catalogue, {
-    purpose: "text", language: code, deviceClass: device, choice, recommendation: recommendFor({ purpose: "text", language: code }),
+    purpose: "text", language: code, deviceClass: device, choice, ownVoices: ownVoices(),
+    recommendation: recommendFor({ purpose: "text", language: code }),
   });
 
   /** Shows the model and its voices for the language; `voiceId` is selected when the list has it. */
   function useModel({ modelId, voice: voiceId }) {
     entry = findModel(catalogue, modelId);
-    fillVoices(voice, entry, language.value);
-    if (voicesFor(entry, language.value).some((v) => v.id === voiceId)) voice.value = voiceId;
+    const mine = ownVoices();
+    fillVoices(voice, entry, language.value, mine);
+    if (hasVoice(entry, language.value, voiceId, mine)) voice.value = voiceId;
     showLicence($("licence"), entry);
   }
 
@@ -92,7 +105,7 @@ export function createTextTool({ catalogue, storage, recommendFor, openVoicePane
   function languageChanged() {
     const picked = pick(language.value);
     if (!picked) return;
-    const keep = picked.modelId === entry.id && voicesFor(entry, language.value).some((v) => v.id === voice.value);
+    const keep = picked.modelId === entry.id && hasVoice(entry, language.value, voice.value, ownVoices());
     useModel(keep ? { modelId: picked.modelId, voice: voice.value } : picked);
   }
 
@@ -152,6 +165,11 @@ export function createTextTool({ catalogue, storage, recommendFor, openVoicePane
       if (picked) useModel(picked);
     },
 
+    /** The person's voices changed: the voice list again, with the selected voice when it is still there. */
+    voicesChanged() {
+      useModel({ modelId: entry.id, voice: voice.value });
+    },
+
     /** @param {boolean} busy */
     setBusy(busy) {
       make.disabled = busy;
@@ -163,6 +181,7 @@ export function createTextTool({ catalogue, storage, recommendFor, openVoicePane
     showProgress(progress) {
       const { phase, doneChunks, totalChunks } = progress;
       if (phase === "model") showStatus(modelLine(progress));
+      else if (phase === "voice") showStatus(PREPARING);
       else if (phase === "speech") showStatus(`Making the audio: ${doneChunks} of ${totalChunks} parts`);
       else showStatus("Making the audio files.");
     },

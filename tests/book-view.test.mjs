@@ -20,3 +20,11 @@ test("a voice that left the catalogue has its own reason", () => {
 test("a model that speaks the book's language has no reason", () => {
   assert.equal(unusableReason(book("supertonic-3-f16", "M1", "en"), findModel(cat, "supertonic-3-f16")), null);
 });
+
+test("a book with an own voice that exists is usable", () => {
+  const pocket = findModel(cat, "pocket-tts-en-q8");
+  const mine = [{ id: "v1", name: "Test voice", kind: "clip" }];
+  assert.equal(unusableReason(book("pocket-tts-en-q8", "own:v1", "en"), pocket, mine), null);
+  assert.match(unusableReason(book("pocket-tts-en-q8", "own:v1", "en"), pocket), /no longer available/);
+  assert.match(unusableReason(book("pocket-tts-en-q8", "own:v2", "en"), pocket, mine), /no longer available/);
+});

@@ -6,6 +6,7 @@ import { formatClock } from "../player/playback.js";
 import { fillLanguages, fillVoices, showLicence, modelLine } from "./text-tool.js";
 import { formatLength, languageName } from "./shelf-view.js";
 import { messageFor, VOICE_GONE as GONE } from "./messages.js";
+import { voiceOptions } from "../voices/voice-options.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -14,12 +15,15 @@ const CHARS_PER_SECOND = 16;
 const CANNOT_SPEAK = "This voice cannot speak the language of this book. Choose another language.";
 
 /**
- * Why a book cannot go on with its voice, from the catalogue (not stored): the voice left the catalogue, or its
- * model does not speak the book's language (a stage 2 Chinese book stored with Supertonic 3).
- * @param {ShelfItem} item @param {ModelEntry | undefined} model @returns {string | null}
+ * Why a book cannot go on with its voice, from the catalogue (not stored): the voice left the catalogue or the
+ * person's voices, or its model does not speak the book's language (a stage 2 Chinese book stored with Supertonic 3).
+ * @param {ShelfItem} item @param {ModelEntry | undefined} model
+ * @param {import("./choice.js").OwnVoice[]} [ownVoices] the person's voices @returns {string | null}
  */
-export function unusableReason(item, model) {
-  if (!model || !model.voices.some((v) => v.id === item.voice)) return GONE;
+export function unusableReason(item, model, ownVoices = []) {
+  const known = model && (model.voices.some((v) => v.id === item.voice) ||
+    voiceOptions(model, item.language, ownVoices).own.some((v) => v.id === item.voice));
+  if (!known) return GONE;
   return supportsLanguage(model, item.language) ? null : CANNOT_SPEAK;
 }
 
@@ -84,9 +88,12 @@ function markText(chapter, live) {
  *   onDownload: (item: ShelfItem) => Promise<void>, onRemove: (item: ShelfItem) => void,
  *   onPlay: (item: ShelfItem, chapter: number) => void, onRetry: (item: ShelfItem, chapter: number) => void,
  *   onVoice: (item: ShelfItem, voice: string) => void, onLanguage: (item: ShelfItem, language: string) => void,
- *   onChangeVoice: (item: ShelfItem) => void }} handlers
+ *   onChangeVoice: (item: ShelfItem) => void, ownVoices?: () => import("./choice.js").OwnVoice[] }} handlers
+ *   `ownVoices` gives the person's voices as they are now
  */
-export function createBookView({ entryFor, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onVoice, onLanguage, onChangeVoice }) {
+export function createBookView({
+  entryFor, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onVoice, onLanguage, onChangeVoice, ownVoices = () => [],
+}) {
   const status = $("book-status");
   const empty = $("book-empty");
   const book = $("book");
@@ -200,10 +207,11 @@ export function createBookView({ entryFor, catalogue, onPause, onContinue, onDow
 
       // The book's own model; a model or voice that left the catalogue leaves an empty voice list.
       const model = entryFor(item.modelId);
-      const reason = unusableReason(item, model);
+      const mine = ownVoices();
+      const reason = unusableReason(item, model, mine);
       $("book-model").textContent = model?.name ?? "";
       if (model) {
-        fillVoices(voice, model, item.language);
+        fillVoices(voice, model, item.language, mine);
         showLicence($("book-licence"), model);
       } else {
         voice.replaceChildren();

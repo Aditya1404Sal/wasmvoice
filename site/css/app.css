@@ -155,6 +155,26 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .voice-pick button { padding: 3px 10px; font-size: 0.85rem; }
 .voice-sample { margin-top: 6px; }
 .voice-audio { width: 100%; max-width: 360px; }
+.voice-row .voice-own { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.voice-own button { padding: 3px 10px; font-size: 0.85rem; }
+
+/* Add your voice: the text to read aloud, the clip, the name and the consent tick. */
+.own-read { margin: 8px 0; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 4px; background: var(--panel); }
+.own-field { display: block; margin: 12px 0 4px; }
+.own-field input, .own-field textarea { margin-top: 4px; }
+.own-field input {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font: inherit;
+  color: inherit;
+}
+.own-consent { display: flex; align-items: flex-start; gap: 8px; margin: 14px 0 4px; }
+.own-consent input { margin-top: 0.35em; }
 
 .tool { grid-area: tool; width: 100%; max-width: 760px; padding: 20px; }
 .tool textarea {

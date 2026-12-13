@@ -20,17 +20,18 @@ import { guessLanguage } from "../text/language-guess.js";
  * its file (TXT) gets the guess of its first 2000 characters (`deps.guess` replaces the real guess in tests).
  * @param {{ file: { name: string, arrayBuffer(): Promise<ArrayBuffer> }, defaultLanguage: string,
  *   catalogue: { models: ModelEntry[] }, deviceClass: "computer" | "phone", choice: Choice | null,
+ *   ownVoices?: import("../ui/choice.js").OwnVoice[],
  *   recommendFor: (input: { purpose: "book", language: string }) => { recommendedId: string | null },
  *   fallback: Choice, deps: { shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   importBook: typeof import("../books/import.js").importBook,
  *   guess?: (text: string) => Promise<{ language: string | null }> } }} input
  * @returns {Promise<{ item: ShelfItem, error: BookError | null }>}
  */
-export async function addBookFromFile({ file, defaultLanguage, catalogue, deviceClass, choice, recommendFor, fallback, deps }) {
+export async function addBookFromFile({ file, defaultLanguage, catalogue, deviceClass, choice, ownVoices = [], recommendFor, fallback, deps }) {
   const book = await deps.importBook(file);
   const language = book.language ?? (await guessBookLanguage(book, defaultLanguage, deps.guess)) ?? defaultLanguage;
   const picked = pickModel(catalogue, {
-    purpose: "book", language, deviceClass, choice, recommendation: recommendFor({ purpose: "book", language }),
+    purpose: "book", language, deviceClass, choice, ownVoices, recommendation: recommendFor({ purpose: "book", language }),
   });
   const { modelId, voice } = picked ?? fallback;
   const counts = chunkCounts({ chapters: book.chapters, entry: findModel(catalogue, modelId), language });

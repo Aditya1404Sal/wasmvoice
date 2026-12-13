@@ -26,7 +26,7 @@ test("filesToFetch takes the files and the default voice of each language", () =
   assert.deepEqual(filesToFetch(entry, true).map((x) => x.url.split("/").pop()), ["m.gguf", "athina.safetensors", "eleni.safetensors"]);
 });
 
-import { SAMPLES, sampleFor } from "../site/js/text/samples.js";
+import { SAMPLES, sampleFor, READ_ALOUD, readAloudFor } from "../site/js/text/samples.js";
 import { readFileSync } from "node:fs";
 
 test("every language of Supertonic 3, Kokoro and PocketTTS has a sample of 60 to 120 characters", () => {
@@ -39,4 +39,19 @@ test("every language of Supertonic 3, Kokoro and PocketTTS has a sample of 60 to
   }
   assert.equal(sampleFor("xx"), SAMPLES.en);
   assert.equal(sampleFor("fr-CA"), SAMPLES.fr);
+});
+
+test("a text to read aloud for each PocketTTS language: three sentences, about 15 seconds; English for the others", () => {
+  const cat = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
+  const tags = cat.models.filter((m) => m.family === "pocket_tts").flatMap((m) => Object.keys(m.languages));
+  assert.deepEqual(Object.keys(READ_ALOUD).sort(), [...tags].sort());
+  for (const [tag, text] of Object.entries(READ_ALOUD)) {
+    assert.equal(text.split(/(?<=\.)\s+/).length, 3, `${tag}: three sentences`);
+    // About 15 seconds read aloud: at 14 to 18 characters a second.
+    const n = [...text].length;
+    assert.ok(n >= 200 && n <= 280, `${tag}: ${n} characters`);
+  }
+  assert.equal(readAloudFor("fr-CA"), READ_ALOUD.fr);
+  assert.equal(readAloudFor("sw"), READ_ALOUD.en);
+  assert.equal(readAloudFor("ko"), READ_ALOUD.en);
 });

@@ -1,13 +1,17 @@
 // "Choose a voice" (spec 6.11, "Change voice"): a pane in the right column with the models that speak a language on
 // this device, the recommended one first; each row has its speed, size, languages, licence, a voice list and a button.
+// Models that can use the person's own voices list them and open "Add your voice" (own-voice-form.js) from the row.
 import { defaultVoice, filesFor } from "../catalogue/catalogue.js";
 import { conversionSeconds } from "../device/speeds.js";
 import { deviceClass } from "../features.js";
+import { voiceOptions } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
 import { messageFor } from "./messages.js";
-import { fillVoices, modelLine } from "./text-tool.js";
+import { fillVoices, modelLine, PREPARING } from "./text-tool.js";
+import { createOwnVoiceForm } from "./own-voice-form.js";
 
 const $ = (id) => document.getElementById(id);
+const NO_OWN_VOICE = "This model cannot use your own voice.";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -47,16 +51,22 @@ function bookTime(seconds) {
  *   recommendFor: (input: { purpose: "book" | "text", language: string }) => { rows: Row[], recommendedId: string | null },
  *   listen: (input: { entry: ModelEntry, language: string, voice: string, signal: AbortSignal,
  *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }>,
+ *   ownVoices?: () => import("./choice.js").OwnVoice[],
+ *   saveVoice: Parameters<typeof createOwnVoiceForm>[0]["save"],
  *   onOpen: () => void,
  *   onClose: () => void,
- * }} options `listen` makes the sample of a voice; `onOpen` hides the other panes; `onClose` shows the pane that was open before
+ * }} options `listen` makes the sample of a voice; `ownVoices` gives the person's voices as they are now; `saveVoice`
+ *   adds one; `onOpen` hides the other panes; `onClose` shows the pane that was open before
  */
-export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen, onClose }) {
+export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoices = () => [], saveVoice, onOpen, onClose }) {
   const pane = $("voice-pane");
   const list = $("voice-rows");
   const word = deviceClass() === "phone" ? "phone" : "computer";
+  const form = createOwnVoiceForm({ save: saveVoice });
   // A newer opening (or a close) makes an older drawing that still reads come to nothing.
   let seq = 0;
+  /** @type {any} the options of the pane that is open, for the way back from "Add your voice" */
+  let shown = null;
 
   /** @type {{ controller: AbortController, url: string | null } | null} the sample that works or plays */
   let sample = null;
@@ -73,6 +83,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
   function hide() {
     seq++;
     stopSample();
+    form.hide();
     pane.hidden = true;
   }
   function close() {
@@ -82,11 +93,47 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
   $("voice-close").onclick = close;
 
   /**
+   * "Add your voice" or "Describe a voice" in place of the pane; the pane comes back after Save or Cancel, and a
+   * saved voice is selected in the row it came from.
+   */
+  function addVoice(entry, language, kind) {
+    seq++;
+    stopSample();
+    pane.hidden = true;
+    form.open({
+      language, kind,
+      onDone: (voice) => {
+        const added = voice && { modelId: entry.id, voice: voiceOptions(entry, language, [voice]).own[0]?.id };
+        const mine = ++seq;
+        pane.hidden = false;
+        draw({ ...shown, added }, mine).catch((e) => console.error(e));
+      },
+    });
+  }
+
+  function button(className, text, onclick) {
+    const b = el("button", className, text);
+    b.type = "button";
+    b.onclick = onclick;
+    return b;
+  }
+
+  /** The row's way to the person's own voices, or the sentence that the model cannot use them. */
+  function ownLine(entry, language) {
+    const { clone, design } = entry.features ?? {};
+    if (!clone && !design) return el("p", "voice-no-own muted small", NO_OWN_VOICE);
+    const p = el("p", "voice-own");
+    if (clone) p.append(button("voice-add", "Add your voice", () => addVoice(entry, language, "clip")));
+    if (design) p.append(button("voice-describe", "Describe a voice", () => addVoice(entry, language, "description")));
+    return p;
+  }
+
+  /**
    * @param {Row} row
    * @param {{ language: string, recommended: boolean, stored: boolean, time: string | null, current: Choice | undefined,
-   *   onUse: (choice: Choice) => void }} options
+   *   added: Choice | null | undefined, onUse: (choice: Choice) => void }} options `added` is a voice just saved
    */
-  function rowFor(row, { language, recommended, stored, time, current, onUse }) {
+  function rowFor(row, { language, recommended, stored, time, current, added, onUse }) {
     const { entry } = row;
     const li = el("li", "voice-row");
     li.dataset.model = entry.id;
@@ -117,25 +164,23 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
     }
 
     const select = el("select", "voice-voice");
-    fillVoices(select, entry, language);
-    if (entry.id === current?.modelId && [...select.options].some((o) => o.value === current.voice)) select.value = current.voice;
+    fillVoices(select, entry, language, ownVoices());
+    const selected = [added, current].find((c) => c?.modelId === entry.id && [...select.options].some((o) => o.value === c.voice));
+    if (selected) select.value = selected.voice;
     const label = el("label", "", "Voice ");
     label.append(select);
-    const use = el("button", "voice-use", "Use this voice");
-    use.type = "button";
-    use.onclick = () => {
+    const use = button("voice-use", "Use this voice", () => {
       const choice = { modelId: entry.id, voice: select.value };
       close();
       onUse(choice);
-    };
-    const listenButton = el("button", "voice-listen", "Listen");
-    listenButton.type = "button";
+    });
     const sampleLine = el("p", "voice-sample muted small");
     sampleLine.hidden = true;
-    listenButton.onclick = () => listenTo({ li, button: listenButton, line: sampleLine, entry, language, voice: select.value });
+    const listenButton = button("voice-listen", "Listen", () =>
+      listenTo({ li, button: listenButton, line: sampleLine, entry, language, voice: select.value }));
     const pick = el("div", "voice-pick");
     pick.append(label, listenButton, use);
-    li.append(pick, sampleLine);
+    li.append(pick, sampleLine, ownLine(entry, language));
     return li;
   }
 
@@ -163,6 +208,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
         onProgress: (progress) => {
           if (sample !== mine) return;
           if (progress.phase === "model") line.textContent = modelLine(progress);
+          else if (progress.phase === "voice") line.textContent = PREPARING;
           else if (progress.phase === "speech") line.textContent = "Making the sample.";
         },
       });
@@ -186,7 +232,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
     }
   }
 
-  async function draw({ purpose, language, textLength, current, onUse }, mine) {
+  async function draw({ purpose, language, textLength, current, added, onUse }, mine) {
     const { rows, recommendedId } = recommendFor({ purpose, language });
     const stored = await Promise.all(rows.map(({ entry }) => store.isStored(entry, defaultVoice(entry, language)).catch(() => false)));
     if (mine !== seq) return;
@@ -199,7 +245,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
     list.replaceChildren(...rows.map((row, i) => {
       const recommended = row.entry.id === recommendedId;
       const time = recommended && slow ? bookTime(conversionSeconds({ textLength, speed: row.speed })) : null;
-      return rowFor(row, { language, recommended, stored: stored[i], time, current, onUse });
+      return rowFor(row, { language, recommended, stored: stored[i], time, current, added, onUse });
     }));
   }
 
@@ -211,6 +257,8 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
     openVoicePane(options) {
       onOpen();
       stopSample();
+      form.hide();
+      shown = options;
       const mine = ++seq;
       $("voice-for").textContent = `For a ${options.purpose} in ${languageName(options.language)}`;
       list.replaceChildren();

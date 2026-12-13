@@ -21,7 +21,7 @@ const fromWav = (seconds, amplitude) => `(async () => {
 })()`;
 
 /** Sets the microphone permission of the site's origin through CDP. */
-const setMicrophone = (ctx, setting) =>
+export const setMicrophone = (ctx, setting) =>
   ctx.browser.send("Browser.setPermission", { origin: new URL(ctx.site).origin, permission: { name: "microphone" }, setting });
 
 /** Records with seconds 15 and aborts after `abortMs`; `verify(result, assert)` judges the answer. */
