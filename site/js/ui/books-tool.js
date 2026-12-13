@@ -1,10 +1,11 @@
 // The Audiobooks tool: a dropped or chosen file becomes a book; the book view, its buttons, a new voice or
 // language, the queue's progress and errors, and the pause of a phone in the background (spec 6.6).
+import { defaultLanguage } from "../catalogue/catalogue.js";
 import { makeM4b } from "../audio/encoder-client.js";
 import { BookError } from "../books/book.js";
 import { importBook } from "../books/import.js";
 import { deviceClass } from "../features.js";
-import { addBookFromFile, bookSpaceNeeded, defaultLanguageFor } from "../jobs/add-book.js";
+import { addBookFromFile, bookSpaceNeeded } from "../jobs/add-book.js";
 import { chunkCounts, chapterFile } from "../jobs/convert-book.js";
 import { resumePoint } from "../player/playback.js";
 import { createBookView, hasWork } from "./book-view.js";
@@ -20,6 +21,7 @@ const $ = (id) => document.getElementById(id);
  * @param {{
  *   entry: import("../catalogue/catalogue.js").ModelEntry,
  *   entryFor: (modelId: string) => import("../catalogue/catalogue.js").ModelEntry,
+ *   catalogue: { models: import("../catalogue/catalogue.js").ModelEntry[] },
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   store: ReturnType<typeof import("../store/model-store.js").createModelStore>,
  *   queue: ReturnType<typeof import("../jobs/queue.js").createJobQueue>,
@@ -30,7 +32,7 @@ const $ = (id) => document.getElementById(id);
  *   refreshLater: () => void,
  * }} options `selection` is the page's selected item, shared with app.js; a newer `seq` ends an older selection
  */
-export function createBooksTool({ entry, entryFor, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater }) {
+export function createBooksTool({ entry, entryFor, catalogue, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater }) {
   /** @type {Map<string, import("../jobs/convert-book.js").BookProgress>} the newest progress of a book in work */
   const live = new Map();
   /** @type {Map<string, Promise<{ blob: Blob, url: string } | null>>} book covers, read once */
@@ -39,7 +41,7 @@ export function createBooksTool({ entry, entryFor, shelf, store, queue, player, 
   const errors = new Map();
 
   const view = createBookView({
-    entry,
+    entry, catalogue,
     onPause: (item) => queue.pause(item.id).catch(showError),
     onContinue: (item) => goOn(item).catch(showError),
     onDownload: (item) => download(item).catch(showError),
@@ -138,7 +140,7 @@ export function createBooksTool({ entry, entryFor, shelf, store, queue, player, 
     view.clearStatus();
     try {
       const { item, supported } = await addBookFromFile({
-        file, entry, voice: BOOK_VOICE, defaultLanguage: defaultLanguageFor(entry, navigator.language), deps: { shelf, importBook },
+        file, entry, voice: BOOK_VOICE, defaultLanguage: defaultLanguage(catalogue, deviceClass(), navigator.language), deps: { shelf, importBook },
       });
       await select(item);
       if (supported) await startBook(item);

@@ -5,7 +5,7 @@ import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { findModel, totalBytes } from "../site/js/catalogue/catalogue.js";
 import { chunkCounts } from "../site/js/jobs/convert-book.js";
-import { addBookFromFile, bookSpaceNeeded, defaultLanguageFor } from "../site/js/jobs/add-book.js";
+import { addBookFromFile, bookSpaceNeeded } from "../site/js/jobs/add-book.js";
 
 const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
 const entry = findModel(catalogue, "supertonic-3-f16");
@@ -65,13 +65,6 @@ test("a book in a language the voice cannot speak is added paused", async () => 
   assert.equal(item.language, "mr");
   assert.equal(item.state, "paused");
   assert.equal((await shelf.get(item.id)).state, "paused");
-});
-
-test("the default language is the browser's when the model speaks it", () => {
-  assert.equal(defaultLanguageFor(entry, "fr-CA"), "fr");
-  assert.equal(defaultLanguageFor(entry, "mr-IN"), "en");
-  // A model that speaks every language ("*") takes the browser's.
-  assert.equal(defaultLanguageFor({ ...entry, languages: "*" }, "mr-IN"), "mr");
 });
 
 test("the space for a book", () => {

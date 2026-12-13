@@ -1,7 +1,8 @@
 // The Text tool: the text, the language and voice lists, the button, the progress and the messages.
 // The lists, the licence line and the model line are shared with the book view.
 import { NarrationError } from "../text/narration.js";
-import { defaultLanguageFor } from "../jobs/add-book.js";
+import { defaultLanguage, defaultVoice, languagesFor, voicesFor } from "../catalogue/catalogue.js";
+import { deviceClass } from "../features.js";
 import { messageFor } from "./messages.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,20 +11,20 @@ const mb = (bytes) => Math.round(bytes / 1048576);
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
- * @param {HTMLSelectElement} select gets the entry's languages, sorted by their English names
- * @param {ModelEntry} entry
+ * @param {HTMLSelectElement} select gets the languages, sorted by their English names
+ * @param {string[]} codes primary language tags
  */
-export function fillLanguages(select, entry) {
-  const languages = Object.keys(entry.languages)
+export function fillLanguages(select, codes) {
+  const languages = codes
     .map((code) => ({ code, label: languageNames.of(code) ?? code }))
     .sort((a, b) => a.label.localeCompare(b.label, "en"));
-  for (const { code, label } of languages) select.add(new Option(label, code));
+  select.replaceChildren(...languages.map(({ code, label }) => new Option(label, code)));
 }
 
-/** @param {HTMLSelectElement} select gets the entry's voices, the default selected @param {ModelEntry} entry */
-export function fillVoices(select, entry) {
-  for (const v of entry.voices) select.add(new Option(v.label, v.id));
-  select.value = (entry.voices.find((v) => v.default) ?? entry.voices[0]).id;
+/** @param {HTMLSelectElement} select gets the voices of the language, the default selected @param {ModelEntry} entry @param {string} language */
+export function fillVoices(select, entry, language) {
+  select.replaceChildren(...voicesFor(entry, language).map((v) => new Option(v.label, v.id)));
+  select.value = defaultVoice(entry, language);
 }
 
 /** @param {HTMLElement} el shows "Voice model: <name> (<licence link>)" @param {ModelEntry} entry */
@@ -41,10 +42,10 @@ export const modelLine = ({ loadedBytes, totalBytes }) => `Getting the voice mod
 
 /**
  * Connects the Text tool's elements in index.html.
- * @param {{ entry: ModelEntry,
+ * @param {{ entry: ModelEntry, catalogue: { models: ModelEntry[] },
  *   onMake: (choice: { text: string, language: string, voice: string }) => void, onCancel: () => void }} options
  */
-export function createTextTool({ entry, onMake, onCancel }) {
+export function createTextTool({ entry, catalogue, onMake, onCancel }) {
   const text = $("text");
   const language = $("language");
   const voice = $("voice");
@@ -53,9 +54,10 @@ export function createTextTool({ entry, onMake, onCancel }) {
   const status = $("status");
   const details = $("details");
 
-  fillLanguages(language, entry);
-  language.value = defaultLanguageFor(entry, navigator.language);
-  fillVoices(voice, entry);
+  fillLanguages(language, languagesFor(catalogue, deviceClass()));
+  language.value = defaultLanguage(catalogue, deviceClass(), navigator.language);
+  fillVoices(voice, entry, language.value);
+  language.onchange = () => fillVoices(voice, entry, language.value);
   showLicence($("licence"), entry);
 
   make.onclick = () => onMake({ text: text.value, language: language.value, voice: voice.value });

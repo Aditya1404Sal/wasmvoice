@@ -1,5 +1,6 @@
 // The book view of the Audiobooks tool: the book's facts, voice and language, progress, buttons and chapters.
-import { supportsLanguage } from "../catalogue/catalogue.js";
+import { languagesFor, supportsLanguage } from "../catalogue/catalogue.js";
+import { deviceClass } from "../features.js";
 import { bookPercent } from "../jobs/convert-book.js";
 import { formatClock } from "../player/playback.js";
 import { fillLanguages, fillVoices, showLicence, modelLine } from "./text-tool.js";
@@ -66,13 +67,13 @@ function markText(chapter, live) {
 
 /**
  * Connects the book view's elements in index.html.
- * @param {{ entry: import("../catalogue/catalogue.js").ModelEntry,
+ * @param {{ entry: import("../catalogue/catalogue.js").ModelEntry, catalogue: { models: import("../catalogue/catalogue.js").ModelEntry[] },
  *   onPause: (item: ShelfItem) => void, onContinue: (item: ShelfItem) => void,
  *   onDownload: (item: ShelfItem) => Promise<void>, onRemove: (item: ShelfItem) => void,
  *   onPlay: (item: ShelfItem, chapter: number) => void, onRetry: (item: ShelfItem, chapter: number) => void,
  *   onChoice: (item: ShelfItem, choice: { voice: string, language: string }) => void }} handlers
  */
-export function createBookView({ entry, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onChoice }) {
+export function createBookView({ entry, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onChoice }) {
   const status = $("book-status");
   const empty = $("book-empty");
   const book = $("book");
@@ -93,8 +94,8 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
   const building = new Set();
 
   $("book-model").textContent = entry.name;
-  fillVoices(voice, entry);
-  fillLanguages(language, entry);
+  fillLanguages(language, languagesFor(catalogue, deviceClass()));
+  fillVoices(voice, entry, language.value);
   showLicence($("book-licence"), entry);
   // The book's own language when the voice cannot speak it, so the list shows what to change.
   const otherLanguage = new Option("", "");
@@ -102,7 +103,10 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
 
   const choose = () => onChoice(current, { voice: voice.value, language: language.value });
   voice.onchange = choose;
-  language.onchange = choose;
+  language.onchange = () => {
+    if (supportsLanguage(entry, language.value)) fillVoices(voice, entry, language.value);
+    choose();
+  };
   pause.onclick = () => {
     pause.disabled = true;
     onPause(current);
@@ -185,8 +189,9 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
         language.add(otherLanguage, 0);
       }
       // A change on a book with work done asks first (onChoice).
-      voice.value = item.voice;
       language.value = item.language;
+      if (supportsLanguage(entry, item.language)) fillVoices(voice, entry, item.language);
+      voice.value = item.voice;
 
       const converting = item.state === "converting" || item.state === "waiting";
       pause.hidden = !converting;

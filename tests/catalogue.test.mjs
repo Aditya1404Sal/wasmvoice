@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateCatalogue, findModel, supportsLanguage, modelsFor, engineArgs, chunkCharsFor,
+  voicesFor, defaultVoice, filesFor, languagesFor, defaultLanguage,
 } from "../site/js/catalogue/catalogue.js";
 
 const cat = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
 
 test("the shipped catalogue is valid", () => assert.deepEqual(validateCatalogue(cat), []));
-test("it has the four first models", () => assert.deepEqual(cat.models.map((m) => m.id),
-  ["supertonic-3-f16", "kokoro-82m-q8", "pocket-tts-en-q8", "omnivoice-q8-16"]));
+test("it has Supertonic, Kokoro, seven PocketTTS and OmniVoice", () => assert.deepEqual(cat.models.map((m) => m.id),
+  ["supertonic-3-f16", "kokoro-82m-q8", ...["en", "fr", "de", "el", "it", "pt", "es"].map((l) => `pocket-tts-${l}-q8`), "omnivoice-q8-16"]));
 test("each Hugging Face URL names the pinned commit", () => {
   for (const m of cat.models) for (const f of m.files)
     if (f.url.startsWith("https://")) assert.ok(f.url.includes("/resolve/d10b30545a7488e023baf7e34833c26a431734d7/"));
@@ -22,11 +23,11 @@ test("a language matches on its primary tag", () => {
 test("a phone gets no model above 500 MB and none with phones false", () =>
   assert.deepEqual(modelsFor(cat, { language: "en", deviceClass: "phone" }).map((m) => m.id),
     ["supertonic-3-f16", "kokoro-82m-q8", "pocket-tts-en-q8"]));
-test("a computer gets all four for English", () =>
+test("a computer gets all four kinds for English", () =>
   assert.equal(modelsFor(cat, { language: "en", deviceClass: "computer" }).length, 4));
-test("French gets only the models that speak French", () =>
+test("French gets the models that speak French", () =>
   assert.deepEqual(modelsFor(cat, { language: "fr", deviceClass: "computer" }).map((m) => m.id),
-    ["supertonic-3-f16", "omnivoice-q8-16"]));
+    ["supertonic-3-f16", "kokoro-82m-q8", "pocket-tts-fr-q8", "omnivoice-q8-16"]));
 test("engineArgs for Supertonic 3", () =>
   assert.deepEqual(engineArgs(findModel(cat, "supertonic-3-f16"), { language: "en-US", voice: "M1" }),
     ["--task", "tts", "--family", "supertonic", "--model", "/model.gguf", "--backend", "webgpu",
@@ -35,8 +36,8 @@ test("Japanese and Korean get the smaller chunk size", () => {
   assert.equal(chunkCharsFor(findModel(cat, "supertonic-3-f16"), "ja-JP"), 120);
   assert.equal(chunkCharsFor(findModel(cat, "supertonic-3-f16"), "en"), 300);
 });
-test("engineArgs for Kokoro uses the engine's language code", () =>
-  assert.ok(engineArgs(findModel(cat, "kokoro-82m-q8"), { language: "en", voice: "af_heart" }).join(" ").includes("--language en-us")));
+test("engineArgs for Kokoro uses the voice's language letter", () =>
+  assert.ok(has(engineArgs(findModel(cat, "kokoro-82m-q8"), { language: "en", voice: "af_heart" }), "--language", "a")));
 test("engineArgs refuses a voice that the entry does not list", () =>
   assert.throws(() => engineArgs(findModel(cat, "supertonic-3-f16"), { language: "en", voice: "nobody" }), RangeError));
 test("engineArgs refuses a language that the entry does not support", () =>
@@ -55,4 +56,79 @@ test("validateCatalogue reports bad entries", () => {
   ] };
   // duplicate id (1), http:// URL (1), Hugging Face sha256 null (1), bytes 0 (1), engine without "/" (1)
   assert.equal(validateCatalogue(bad).length, 5);
+});
+
+const kokoro = findModel(cat, "kokoro-82m-q8");
+const pocketFr = findModel(cat, "pocket-tts-fr-q8");
+const omni = findModel(cat, "omnivoice-q8-16");
+const supertonic = findModel(cat, "supertonic-3-f16");
+const has = (args, ...pair) => args.some((_, i) => args[i] === pair[0] && args[i + 1] === pair[1]);
+
+test("the real catalogue is valid and no entry speaks \"*\"", () => {
+  assert.deepEqual(validateCatalogue(cat), []);
+  assert.ok(cat.models.every((m) => m.languages !== "*"));
+});
+test("Kokoro speaks 7 languages, not Japanese", () => {
+  assert.deepEqual(Object.keys(kokoro.languages).sort(), ["en", "es", "fr", "hi", "it", "pt", "zh"]);
+  assert.equal(supportsLanguage(kokoro, "ja"), false);
+});
+test("Kokoro voices follow their language", () => {
+  assert.deepEqual(voicesFor(kokoro, "fr").map((v) => v.id), ["ff_siwis"]);
+  assert.equal(defaultVoice(kokoro, "en"), "af_heart");
+  assert.equal(voicesFor(kokoro, "en").length, 28);
+  assert.equal(kokoro.voices.length, 49);
+});
+test("the voice gives the Kokoro language code", () => {
+  assert.ok(has(engineArgs(kokoro, { language: "fr", voice: "ff_siwis" }), "--language", "f"));
+  assert.ok(has(engineArgs(kokoro, { language: "en-GB", voice: "bf_emma" }), "--language", "b"));
+  assert.throws(() => engineArgs(kokoro, { language: "fr", voice: "af_heart" }), RangeError);
+});
+test("one PocketTTS entry for each language", () => {
+  const pockets = cat.models.filter((m) => m.family === "pocket_tts");
+  assert.deepEqual(pockets.map((m) => m.id), ["en", "fr", "de", "el", "it", "pt", "es"].map((l) => `pocket-tts-${l}-q8`));
+  for (const m of pockets) assert.equal(Object.keys(m.languages).length, 1);
+  const args = engineArgs(pocketFr, { language: "fr", voice: "alba" });
+  assert.ok(has(args, "--load-option", "pocket_tts.language=french"));
+  assert.ok(has(args, "--request-option", "voice_embedding_file=/alba.safetensors"));
+});
+test("a PocketTTS voice brings its file", () => {
+  const files = filesFor(pocketFr, "alba");
+  assert.equal(files.length, 2);
+  assert.deepEqual(files[1], {
+    url: "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/embeddings/alba.safetensors",
+    bytes: 6244152, sha256: "4c80b1438668290542068bbc9515abd2c267f4cc86764c6633fcde395d1b2681", mount: "/alba.safetensors",
+  });
+  assert.deepEqual(filesFor(supertonic, "M1"), supertonic.files);
+});
+test("PocketTTS voices for each language", () => {
+  const count = (l) => cat.models.find((m) => m.id === `pocket-tts-${l}-q8`).voices.length;
+  assert.deepEqual(["en", "fr", "de", "el", "it", "pt", "es"].map(count), [26, 27, 26, 8, 26, 26, 26]);
+  assert.equal(defaultVoice(findModel(cat, "pocket-tts-el-q8"), "el"), "athina");
+});
+test("OmniVoice names its language", () => {
+  const voice = omni.voices[0].id;
+  assert.ok(has(engineArgs(omni, { language: "fr", voice }), "--language", "fr"));
+  assert.ok(has(engineArgs(omni, { language: "ar", voice }), "--language", "arb"));
+  assert.equal(supportsLanguage(omni, "sw"), true);
+});
+test("every language that another model speaks is also an OmniVoice language", () => {
+  for (const m of cat.models) for (const tag of Object.keys(m.languages)) assert.ok(supportsLanguage(omni, tag), `${m.id} ${tag}`);
+});
+test("phones get fewer languages", () => {
+  const phone = languagesFor(cat, "phone");
+  assert.ok(phone.includes("fr") && phone.includes("zh"));
+  assert.ok(!phone.includes("sw"));
+  assert.ok(languagesFor(cat, "computer").includes("sw"));
+  assert.equal(new Set(phone).size, phone.length);
+});
+test("the default language", () => {
+  assert.equal(defaultLanguage(cat, "computer", "fr-CA"), "fr");
+  assert.equal(defaultLanguage(cat, "phone", "sw"), "en");
+});
+test("validateCatalogue refuses a voice, a file and a default that do not fit", () => {
+  const edit = (f) => { const c = structuredClone(cat); f(c.models.find((m) => m.id === "pocket-tts-fr-q8"), c.models.find((m) => m.id === "kokoro-82m-q8")); return validateCatalogue(c); };
+  assert.equal(edit((p, k) => { k.voices[0].language = "ja"; }).length, 1);
+  assert.equal(edit((p) => { delete p.voices[0].file.sha256; }).length, 1);
+  assert.equal(edit((p) => { p.voices[1].default = true; }).length, 1);
+  assert.equal(edit((p, k) => { k.languages.ja = "j"; }).length, 1);
 });

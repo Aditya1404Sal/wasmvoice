@@ -1,5 +1,5 @@
-// A dropped file becomes a book on the shelf; the default language and the space a book needs.
-import { primary, supportsLanguage } from "../catalogue/catalogue.js";
+// A dropped file becomes a book on the shelf; the space a book needs.
+import { supportsLanguage } from "../catalogue/catalogue.js";
 import { aacBitrate } from "../audio/bitrate.js";
 import { spaceNeeded } from "../text/narration.js";
 import { chunkCounts } from "./convert-book.js";
@@ -8,16 +8,6 @@ import { chunkCounts } from "./convert-book.js";
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
  */
-
-/**
- * @param {ModelEntry} entry
- * @param {string} navigatorLanguage for example "fr-CA"
- * @returns {string} the primary tag of `navigatorLanguage` when the entry speaks it, else "en"
- */
-export function defaultLanguageFor(entry, navigatorLanguage) {
-  const own = primary(navigatorLanguage);
-  return own && supportsLanguage(entry, own) ? own : "en";
-}
 
 /**
  * Reads the file as a book and puts it on the shelf. A book in a language the voice cannot speak is set to "paused".

@@ -80,8 +80,8 @@ async function start() {
     onSelect: (item) => select(item).catch((e) => showError(item, e)),
     onRemove: (item) => (item.kind === "book" ? books.remove(item) : remove(item)).catch((e) => showError(item, e)),
   });
-  const tool = createTextTool({ entry, onMake: make, onCancel: () => work?.abort() });
-  const books = createBooksTool({ entry, entryFor, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater });
+  const tool = createTextTool({ entry, catalogue, onMake: make, onCancel: () => work?.abort() });
+  const books = createBooksTool({ entry, entryFor, catalogue, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater });
 
   const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));
 
