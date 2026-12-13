@@ -30,18 +30,24 @@ export async function runBatch(module, logSource, job, onLine) {
   const tracker = createLineTracker();
   /** @type {string[]} */
   const logTail = [];
+  let consumerError = null;
   let delivered = 0; // lines 1..delivered are delivered
 
   const filePath = (n) => `${outDir}/line_${n}.wav`;
+  // Delivers line n; false when its file does not exist. Other errors (unlink, onLine) propagate.
   const deliver = (n) => {
     const path = filePath(n);
-    const wav = FS.readFile(path);
+    let wav;
+    try { wav = FS.readFile(path); } catch { return false; }
     FS.unlink(path);
     delivered = n;
-    onLine({ index: n - 1, wav, wallMs: tracker.wallMs.get(n) ?? 0 });
+    onLine({ index: n - 1, wav, wallMs: tracker.wallMs.get(n) ?? NaN });
+    return true;
   };
+  // Delivers every undelivered line up to the highest completed one, so a gap in the log skips nothing.
   const deliverComplete = (numbers) => {
-    for (const n of numbers) if (n > delivered) deliver(n);
+    const upTo = Math.min(Math.max(0, ...numbers), lines.length);
+    for (let n = delivered + 1; n <= upTo; n++) if (!deliver(n)) return;
   };
 
   FS.mkdirTree(outDir);
@@ -50,7 +56,8 @@ export async function runBatch(module, logSource, job, onLine) {
   logSource.listener = (line) => {
     logTail.push(line);
     if (logTail.length > LOG_TAIL) logTail.shift();
-    deliverComplete(tracker.onLog(line));
+    if (consumerError !== null) return;
+    try { deliverComplete(tracker.onLog(line)); } catch (e) { consumerError = e; }
   };
 
   let status = null;
@@ -63,15 +70,18 @@ export async function runBatch(module, logSource, job, onLine) {
     logSource.listener = null;
   }
 
+  if (consumerError !== null) throw consumerError;
+
   if (thrown === null && status === 0) {
     deliverComplete(tracker.finish());
+    if (delivered !== lines.length) {
+      throw new EngineRunError(`engine finished with ${delivered} of ${lines.length} lines`, 0, logTail);
+    }
   } else {
     // Keep every line whose file exists, in order, before reporting the failure.
-    for (let n = delivered + 1; n <= lines.length; n++) {
-      try { deliver(n); } catch { break; }
-    }
+    for (let n = delivered + 1; n <= lines.length; n++) if (!deliver(n)) break;
     const reason = thrown ? String(thrown?.message ?? thrown) : `engine exited with status ${status}`;
     throw new EngineRunError(reason, thrown ? null : status, logTail);
   }
-  return { wallMs: lines.map((_, i) => tracker.wallMs.get(i + 1) ?? 0) };
+  return { wallMs: lines.map((_, i) => tracker.wallMs.get(i + 1) ?? NaN) };
 }

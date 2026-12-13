@@ -47,3 +47,25 @@ test("the listener is removed after the run", async () => {
   const { engine } = await run();
   assert.equal(engine.logSource.listener, null);
 });
+test("a run that ends early is an error", async () => {
+  const e = createFakeEngine({ stopAfter: 2 });
+  const seen = [];
+  await assert.rejects(
+    runBatch(e.module, e.logSource, { args: [], lines: ["a", "b", "c"] }, (l) => seen.push(l)),
+    (err) => err instanceof EngineRunError && err.status === 0 && Array.isArray(err.logTail));
+  assert.deepEqual(seen.map((l) => l.index), [0, 1]);
+});
+test("a gap in the log still delivers every line in order", async () => {
+  const e = createFakeEngine({ skipTimingAt: 2 });
+  const seen = [];
+  await runBatch(e.module, e.logSource, { args: [], lines: ["a", "b", "c"] }, (l) => seen.push(l));
+  assert.deepEqual(seen.map((l) => l.index), [0, 1, 2]);
+});
+test("an error from onLine reaches the caller", async () => {
+  const boom = new Error("consumer bug");
+  const e = createFakeEngine();
+  await assert.rejects(
+    runBatch(e.module, e.logSource, { args: [], lines: ["a", "b", "c"] }, (l) => { if (l.index === 1) throw boom; }),
+    (err) => err === boom);
+  assert.equal(e.logSource.listener, null);
+});

@@ -1,7 +1,7 @@
 import { encodeWav } from "../../site/js/audio/wav.js";
 
 /** A stand-in for the Emscripten module of the engine. */
-export function createFakeEngine({ failAtLine } = {}) {
+export function createFakeEngine({ failAtLine, stopAfter, skipTimingAt } = {}) {
   const files = new Map();
   const logSource = { listener: null };
   const record = { args: null, linesFile: null };
@@ -29,7 +29,8 @@ export function createFakeEngine({ failAtLine } = {}) {
           logSource.listener?.("error: device lost");
           return 1;
         }
-        logSource.listener?.(`[TIMING] request.line_${n}.wall_ms ${100 + n}.5`);
+        if (n === stopAfter + 1) return 0;
+        if (n !== skipTimingAt) logSource.listener?.(`[TIMING] request.line_${n}.wall_ms ${100 + n}.5`);
         await Promise.resolve();
         FS.writeFile(`${outDir}/line_${n}.wav`, encodeWav({ sampleRate: 24000, channels: 1, pcm: Int16Array.of(n, 0, 0) }));
       }
