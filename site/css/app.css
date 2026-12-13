@@ -153,6 +153,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .voice-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 6px; }
 .voice-pick select { margin-left: 6px; max-width: 16rem; }
 .voice-pick button { padding: 3px 10px; font-size: 0.85rem; }
+.voice-sample { margin-top: 6px; }
+.voice-audio { width: 100%; max-width: 360px; }
 
 .tool { grid-area: tool; width: 100%; max-width: 760px; padding: 20px; }
 .tool textarea {

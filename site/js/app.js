@@ -8,7 +8,8 @@ import { runEngine } from "./engine/engine-client.js";
 import { encodeM4a, openSegmentEncoder, joinSegments } from "./audio/encoder-client.js";
 import { rewriteModelUrl } from "./config.js";
 import { probeFeatures, checkFeatures } from "./features.js";
-import { narrate, checkText, spaceNeeded, NarrationError } from "./text/narration.js";
+import { narrate, makeSample, checkText, spaceNeeded, NarrationError } from "./text/narration.js";
+import { sampleFor } from "./text/samples.js";
 import { convertBook } from "./jobs/convert-book.js";
 import { createJobQueue } from "./jobs/queue.js";
 import { renderUnsupported } from "./ui/unsupported.js";
@@ -127,7 +128,7 @@ async function start() {
   let current = "books";
   const hideTools = () => { for (const key of Object.keys(panes)) panes[key].hidden = true; };
   const voicePane = createVoicePane({
-    catalogue, store, recommendFor,
+    catalogue, store, recommendFor, listen,
     onOpen: () => { manage.hide(); hideTools(); },
     onClose: () => showTool(current),
   });
@@ -188,6 +189,33 @@ async function start() {
     const free = quota - usage;
     if (free < need.model) throw new ModelStoreError("quota", "the free space is less than twice the model size");
     if (free < need.model + need.output) throw short;
+  }
+
+  /**
+   * The sample of a voice (Choose a voice): a short job like a narration, with no shelf item and no file.
+   * `work` holds its controller, so the Test again button and the next job see a short job at work.
+   */
+  async function listen({ entry, language, voice, signal, onProgress }) {
+    if (work !== null) throw new Error("A narration is working. Try again when it is done.");
+    busy = true;
+    work = new AbortController();
+    intro.refresh();
+    const stop = () => work?.abort();
+    signal.addEventListener("abort", stop);
+    try {
+      const need = spaceNeeded({ textLength: 0, entry, voice, modelStored: await store.isStored(entry, voice) });
+      await checkSpace(need, new Error("There is not enough free space for this sample."));
+      return await queue.runShort((jobSignal) => makeSample({
+        text: sampleFor(language), entry, language, voice, speed: speeds.speedOf(entry).speed,
+        deps, signal: jobSignal, onProgress,
+      }), { signal: work.signal });
+    } finally {
+      signal.removeEventListener("abort", stop);
+      busy = false;
+      work = null;
+      intro.refresh();
+      refreshLater();
+    }
   }
 
   /** A text narration with the Text tool's model and voice. */

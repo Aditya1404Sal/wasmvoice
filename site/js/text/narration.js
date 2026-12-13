@@ -95,6 +95,62 @@ export function checkText({ text, entry, language }) {
 }
 
 /**
+ * The speech of a text: its runs through the engine, the parts joined with the gaps. `onProgress` gets the speech phase.
+ * @param {{ text: string, entry: ModelEntry, language: string, voice: string, speed: number, files: { mount: string, blob: Blob }[],
+ *   runEngine: NarrationDeps["runEngine"], onProgress?: (progress: NarrationProgress) => void, signal?: AbortSignal }} options
+ * @returns {Promise<{ sampleRate: number, channels: number, pcm: Int16Array, seconds: number, workMs: number[] }>}
+ */
+async function speak({ text, entry, language, voice, speed, files, runEngine, onProgress, signal }) {
+  const args = engineArgs(entry, { language, voice });
+  const chunks = splitIntoChunks(text, { maxChars: chunkCharsFor(entry, language), locale: language });
+  const runs = planRuns(chunks, { speed });
+  /** @type {Int16Array[]} in the order of the chunks */
+  const parts = new Array(chunks.length);
+  let format = null;
+  let doneChunks = 0;
+  const workMs = [];
+  onProgress?.({ phase: "speech", doneChunks, totalChunks: chunks.length });
+
+  let offset = 0;
+  for (const lines of runs) {
+    const first = offset; // the engine counts the lines of each run from 0
+    const result = await runEngine({
+      engineUrl: engineUrlFor(entry), files, env: entry.env ?? {}, args, lines, signal,
+      onLine: ({ index, wav }) => {
+        const { sampleRate, channels, pcm } = parseWav(wav);
+        format = { sampleRate, channels };
+        parts[first + index] = pcm;
+        doneChunks++;
+        onProgress?.({ phase: "speech", doneChunks, totalChunks: chunks.length });
+      },
+    });
+    workMs.push(...result.wallMs);
+    offset += lines.length;
+    throwIfAborted(signal);
+  }
+
+  const { sampleRate, channels } = format;
+  if (channels !== 1) throw new NarrationError("format", `the engine made ${channels} channels, not 1`);
+  const pcm = concatPcm(parts, Math.round(GAP_SECONDS * sampleRate) * channels);
+  parts.length = 0;
+  return { sampleRate, channels, pcm, seconds: pcm.length / channels / sampleRate, workMs };
+}
+
+/**
+ * Makes a sample of a voice: the same checks, model and engine path as a narration, with no shelf item and no file.
+ * Its speed is not measured (a sample is far under 10 seconds of audio).
+ * @param {{ text: string, entry: ModelEntry, language: string, voice: string, speed: number,
+ *   deps: Pick<NarrationDeps, "ensureModel" | "runEngine">, onProgress?: (progress: NarrationProgress) => void, signal?: AbortSignal }} options
+ * @returns {Promise<{ wav: Uint8Array, seconds: number }>}
+ */
+export async function makeSample({ text, entry, language, voice, speed, deps, onProgress, signal }) {
+  checkText({ text, entry, language });
+  const files = await loadModel({ deps, entry, voice, signal, onProgress });
+  const { sampleRate, channels, pcm, seconds } = await speak({ text, entry, language, voice, speed, files, runEngine: deps.runEngine, onProgress, signal });
+  return { wav: encodeWav({ sampleRate, channels, pcm }), seconds };
+}
+
+/**
  * Makes one narration. The checks and the model come before the shelf item, so their errors leave no item.
  * After that, an abort removes the item and rejects with an AbortError; any other error marks it failed.
  * `onMeasured` gets the audio seconds and the engine's own synthesis seconds (the sum of the runs' `wallMs`).
@@ -105,46 +161,15 @@ export function checkText({ text, entry, language }) {
  */
 export async function narrate({ text, entry, language, voice, speed, onMeasured, deps, onProgress, signal }) {
   checkText({ text, entry, language });
-  const args = engineArgs(entry, { language, voice });
   const files = await loadModel({ deps, entry, voice, signal, onProgress });
 
   const { shelf } = deps;
   const added = await shelf.add({ kind: "narration", language, modelId: entry.id, voice, text });
   const item = await shelf.update(added.id, { state: "converting" });
   try {
-    const chunks = splitIntoChunks(text, { maxChars: chunkCharsFor(entry, language), locale: language });
-    const runs = planRuns(chunks, { speed });
-    /** @type {Int16Array[]} in the order of the chunks */
-    const parts = new Array(chunks.length);
-    let format = null;
-    let doneChunks = 0;
-    const workMs = [];
-    onProgress?.({ phase: "speech", doneChunks, totalChunks: chunks.length });
-
-    let offset = 0;
-    for (const lines of runs) {
-      const first = offset; // the engine counts the lines of each run from 0
-      const result = await deps.runEngine({
-        engineUrl: engineUrlFor(entry), files, env: entry.env ?? {}, args, lines, signal,
-        onLine: ({ index, wav }) => {
-          const { sampleRate, channels, pcm } = parseWav(wav);
-          format = { sampleRate, channels };
-          parts[first + index] = pcm;
-          doneChunks++;
-          onProgress?.({ phase: "speech", doneChunks, totalChunks: chunks.length });
-        },
-      });
-      workMs.push(...result.wallMs);
-      offset += lines.length;
-      throwIfAborted(signal);
-    }
-
+    const spoken = await speak({ text, entry, language, voice, speed, files, runEngine: deps.runEngine, onProgress, signal });
     onProgress?.({ phase: "file" });
-    const { sampleRate, channels } = format;
-    if (channels !== 1) throw new NarrationError("format", `the engine made ${channels} channels, not 1`);
-    const pcm = concatPcm(parts, Math.round(GAP_SECONDS * sampleRate) * channels);
-    parts.length = 0;
-    const seconds = pcm.length / channels / sampleRate;
+    const { sampleRate, channels, pcm, seconds } = spoken;
     // The WAV first: encodeM4a moves the PCM buffer to its worker.
     const wav = encodeWav({ sampleRate, channels, pcm });
     const { m4a } = await deps.encodeM4a({ sampleRate, pcm, title: item.title, signal });
@@ -152,7 +177,7 @@ export async function narrate({ text, entry, language, voice, speed, onMeasured,
     await shelf.saveFile(item.id, "audio.m4a", m4a);
     await shelf.saveFile(item.id, "audio.wav", wav);
 
-    const knownMs = knownWorkMs(workMs);
+    const knownMs = knownWorkMs(spoken.workMs);
     onMeasured?.({ audioSeconds: seconds, workSeconds: knownMs / 1000 });
     const measured = knownMs > 0 ? { measuredSpeed: seconds / (knownMs / 1000) } : {};
     return await shelf.update(item.id, { state: "ready", seconds, ...measured });

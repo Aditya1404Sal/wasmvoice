@@ -10,7 +10,7 @@ import { splitIntoChunks } from "../site/js/text/chunker.js";
 import { parseWav, encodeWav } from "../site/js/audio/wav.js";
 import { EngineRunError } from "../site/js/engine/run-controller.js";
 import { engineUrlFor } from "../site/js/config.js";
-import { narrate, spaceNeeded, TEXT_MAX_CHARS, GAP_SECONDS } from "../site/js/text/narration.js";
+import { narrate, makeSample, spaceNeeded, TEXT_MAX_CHARS, GAP_SECONDS } from "../site/js/text/narration.js";
 
 const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
 const entry = findModel(catalogue, "supertonic-3-f16");
@@ -267,4 +267,18 @@ test("the given speed plans the runs", async () => {
   await narrate({ ...slow.base, speed: 0.001 });
   assert.equal(fast.engineCalls.length, 1);
   assert.equal(slow.engineCalls.length, 2);
+});
+
+test("a sample makes a WAV and leaves nothing on the shelf", async () => {
+  const { deps, base } = setup();
+  const { wav, seconds } = await makeSample({ text: "One. Two.", entry, language: "en", voice: "M2", speed: 32, deps });
+  const parsed = parseWav(wav);
+  assert.equal(parsed.sampleRate, entry.sampleRate);
+  assert.ok(Math.abs(parsed.pcm.length / parsed.sampleRate - seconds) < 0.001);
+  assert.deepEqual(await deps.shelf.list(), []);
+  await assert.rejects(makeSample({ ...base, text: "  " }), { code: "empty" });
+  const stopped = new AbortController();
+  stopped.abort();
+  await assert.rejects(makeSample({ ...base, signal: stopped.signal }), { name: "AbortError" });
+  assert.deepEqual(await deps.shelf.list(), []);
 });

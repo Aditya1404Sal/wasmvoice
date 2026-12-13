@@ -3,6 +3,7 @@ import { READY, js, openTextTool, poll, shelfRows, waitForEnd, watchStatus } fro
 import { TEST_TEXT } from "./texts.mjs";
 
 const KOKORO = "kokoro-82m-q8";
+const SUPERTONIC = "supertonic-3-f16";
 /** One paragraph of the test text: about 250 characters, more than 10 seconds of audio (a speed is stored). */
 const PARAGRAPH = TEST_TEXT.split("\n\n")[0];
 
@@ -109,6 +110,39 @@ export const voiceChecks = [
       await openTextTool(page, site);
       assert.equal(await page.text("#licence"), "Voice model: Kokoro (Apache-2.0)");
       assert.equal(await page.eval(`document.getElementById("voice").value`), "af_bella");
+    },
+  },
+  {
+    name: "Listen plays a sample",
+    timeout: 240_000,
+    async run({ page, assert, log }) {
+      const files = () => page.eval(`(async () => {
+        const out = [];
+        const walk = async (dir, path) => {
+          for await (const [name, handle] of dir.entries()) {
+            if (handle.kind === "directory") await walk(handle, path + name + "/");
+            else out.push(path + name);
+          }
+        };
+        await walk(await navigator.storage.getDirectory(), "");
+        return out.filter((p) => p.startsWith("shelf/") || p.includes("/shelf/")).sort();
+      })()`);
+      const filesBefore = await files();
+      const itemsBefore = await shelfRows(page);
+      await openPane(page);
+      await page.choose(`${row(SUPERTONIC)} .voice-voice`, "M2");
+      await page.click(`${row(SUPERTONIC)} .voice-listen`);
+      assert.equal(await page.text(`${row(SUPERTONIC)} .voice-listen`), "Stop");
+      const seen = await page.waitFor(`(() => {
+        const audio = document.querySelector(${js(`${row(SUPERTONIC)} audio`)});
+        return audio && audio.currentTime > 0.2 && !audio.paused ? audio.currentTime : false;
+      })()`, { timeout: 180_000, what: "the sample to play" });
+      log(`the sample plays: currentTime ${Number(seen).toFixed(2)}`);
+      assert.equal(await page.text(`${row(SUPERTONIC)} .voice-listen`), "Listen");
+      assert.deepEqual(await files(), filesBefore, "the sample left a file on the shelf");
+      await page.click("#voice-close");
+      assert.deepEqual((await shelfRows(page)).map((r) => r.title), itemsBefore.map((r) => r.title), "the shelf changed");
+      assert.equal(await page.eval(`document.querySelectorAll("#voice-rows audio").length`), 0);
     },
   },
   {

@@ -4,7 +4,7 @@ import { defaultVoice, filesFor } from "../catalogue/catalogue.js";
 import { conversionSeconds } from "../device/speeds.js";
 import { deviceClass } from "../features.js";
 import { languageName } from "./shelf-view.js";
-import { fillVoices } from "./text-tool.js";
+import { fillVoices, modelLine } from "./text-tool.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,19 +44,34 @@ function bookTime(seconds) {
  *   catalogue: { models: ModelEntry[] },
  *   store: { isStored: (entry: ModelEntry, voice?: string) => Promise<boolean> },
  *   recommendFor: (input: { purpose: "book" | "text", language: string }) => { rows: Row[], recommendedId: string | null },
+ *   listen: (input: { entry: ModelEntry, language: string, voice: string, signal: AbortSignal,
+ *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }>,
  *   onOpen: () => void,
  *   onClose: () => void,
- * }} options `onOpen` hides the other panes; `onClose` shows the pane that was open before
+ * }} options `listen` makes the sample of a voice; `onOpen` hides the other panes; `onClose` shows the pane that was open before
  */
-export function createVoicePane({ catalogue, store, recommendFor, onOpen, onClose }) {
+export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen, onClose }) {
   const pane = $("voice-pane");
   const list = $("voice-rows");
   const word = deviceClass() === "phone" ? "phone" : "computer";
   // A newer opening (or a close) makes an older drawing that still reads come to nothing.
   let seq = 0;
 
+  /** @type {{ controller: AbortController, url: string | null } | null} the sample that works or plays */
+  let sample = null;
+  function stopSample() {
+    sample?.controller.abort();
+    for (const audio of list.querySelectorAll("audio")) {
+      audio.pause();
+      audio.remove();
+    }
+    if (sample?.url) URL.revokeObjectURL(sample.url);
+    sample = null;
+  }
+
   function hide() {
     seq++;
+    stopSample();
     pane.hidden = true;
   }
   function close() {
@@ -112,10 +127,61 @@ export function createVoicePane({ catalogue, store, recommendFor, onOpen, onClos
       close();
       onUse(choice);
     };
+    const listenButton = el("button", "voice-listen", "Listen");
+    listenButton.type = "button";
+    const sampleLine = el("p", "voice-sample muted small");
+    sampleLine.hidden = true;
+    listenButton.onclick = () => listenTo({ li, button: listenButton, line: sampleLine, entry, language, voice: select.value });
     const pick = el("div", "voice-pick");
-    pick.append(label, use);
-    li.append(pick);
+    pick.append(label, listenButton, use);
+    li.append(pick, sampleLine);
     return li;
+  }
+
+  /** Makes the sample of the row's voice and plays it in the row; a second click while it works stops it. */
+  async function listenTo({ li, button, line, entry, language, voice }) {
+    if (sample && !sample.url && button.textContent === "Stop") {
+      stopSample();
+      return;
+    }
+    stopSample();
+    for (const other of list.querySelectorAll(".voice-listen")) {
+      other.disabled = other !== button;
+      if (other !== button) other.textContent = "Listen";
+    }
+    list.querySelectorAll(".voice-sample").forEach((p) => { p.hidden = true; p.replaceChildren(); });
+    const mine = { controller: new AbortController(), url: null };
+    sample = mine;
+    button.textContent = "Stop";
+    line.hidden = false;
+    line.textContent = "Starting.";
+    try {
+      const { wav } = await listen({
+        entry, language, voice, signal: mine.controller.signal,
+        onProgress: (progress) => {
+          if (sample !== mine) return;
+          if (progress.phase === "model") line.textContent = modelLine(progress);
+          else if (progress.phase === "speech") line.textContent = "Making the sample.";
+        },
+      });
+      if (sample !== mine) return;
+      mine.url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+      const audio = document.createElement("audio");
+      audio.className = "voice-audio";
+      audio.controls = true;
+      audio.src = mine.url;
+      line.replaceChildren(audio);
+      audio.play().catch(() => {});
+    } catch (e) {
+      if (sample !== mine) return;
+      line.textContent = e?.name === "AbortError" ? "Stopped." : (console.error(e), e?.message ?? "The sample could not be made.");
+      if (e?.name === "AbortError") sample = null;
+    } finally {
+      if ((sample === mine || sample === null) && list.contains(li)) {
+        button.textContent = "Listen";
+        for (const other of list.querySelectorAll(".voice-listen")) other.disabled = false;
+      }
+    }
   }
 
   async function draw({ purpose, language, textLength, current, onUse }, mine) {
@@ -142,6 +208,7 @@ export function createVoicePane({ catalogue, store, recommendFor, onOpen, onClos
      */
     openVoicePane(options) {
       onOpen();
+      stopSample();
       const mine = ++seq;
       $("voice-for").textContent = `For a ${options.purpose} in ${languageName(options.language)}`;
       list.replaceChildren();
