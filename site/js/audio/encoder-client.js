@@ -1,24 +1,129 @@
-// Page side of the encoder worker: one new worker for each call, ended after the answer.
+// Page side of the encoder worker: one new worker for each task, ended after the answer.
 const WORKER_URL = "/js/audio/encoder-worker.js";
 
+/** A view that does not own its whole buffer is copied, so a transfer does not take other bytes with it. */
+function owned(view) {
+  return view.byteOffset === 0 && view.byteLength === view.buffer.byteLength ? view : view.slice();
+}
+
+const abortError = () => new DOMException("The encoding was stopped.", "AbortError");
+
 /**
- * Encodes mono 16-bit PCM to an M4A in a worker. The PCM buffer is transferred, so `pcm` is empty afterwards.
- * @param {{ sampleRate: number, pcm: Int16Array, title?: string }} input
+ * Starts a worker. `onData` gets each answer and the `end` function; `onError` gets the one failure
+ * (a worker error, a failed post, an abort). Nothing is called after the worker ended.
+ * @param {AbortSignal | undefined} signal
+ * @param {(data: any, end: () => void) => void} onData
+ * @param {(error: Error) => void} onError
+ */
+function startWorker(signal, onData, onError) {
+  const worker = new Worker(WORKER_URL, { type: "module" });
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    worker.terminate();
+    signal?.removeEventListener("abort", onAbort);
+  };
+  const fail = (error) => {
+    if (ended) return;
+    end();
+    onError(error);
+  };
+  const onAbort = () => fail(abortError());
+  worker.onmessage = ({ data }) => {
+    if (ended) return;
+    if (data.error !== undefined) fail(new Error(data.error));
+    else onData(data, end);
+  };
+  worker.onerror = (event) => fail(new Error(event.message || "the encoder worker failed"));
+  worker.onmessageerror = () => fail(new Error("the encoder worker sent a message that could not be read"));
+  if (signal?.aborted) queueMicrotask(onAbort);
+  else signal?.addEventListener("abort", onAbort, { once: true });
+  /** Posts a message; a post that throws ends the worker and rejects. */
+  const post = (message, transfer = []) => {
+    if (ended) return;
+    try {
+      worker.postMessage(message, transfer);
+    } catch (e) {
+      fail(e instanceof Error ? e : new Error(String(e)));
+    }
+  };
+  return { post, fail, end };
+}
+
+/**
+ * Encodes mono 16-bit PCM to an M4A in a worker. The PCM buffer is transferred, so `pcm` is empty afterwards
+ * (a view that does not own its whole buffer is copied first).
+ * @param {{ sampleRate: number, pcm: Int16Array, title?: string, signal?: AbortSignal }} input
  * @returns {Promise<{ m4a: Uint8Array, seconds: number }>}
  */
-export function encodeM4a({ sampleRate, pcm, title }) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(WORKER_URL, { type: "module" });
-    const settle = (fn, value) => {
-      worker.terminate();
-      fn(value);
-    };
-    worker.onmessage = ({ data }) => {
-      if (data.error !== undefined) settle(reject, new Error(data.error));
-      else settle(resolve, { m4a: data.m4a, seconds: data.seconds });
-    };
-    worker.onerror = (event) => settle(reject, new Error(event.message || "the encoder worker failed"));
-    worker.onmessageerror = () => settle(reject, new Error("the encoder worker sent a message that could not be read"));
-    worker.postMessage({ sampleRate, pcm, title }, [pcm.buffer]);
+export function encodeM4a({ sampleRate, pcm, title, signal }) {
+  return oneAnswer(signal, (post) => {
+    const own = owned(pcm);
+    post({ type: "m4a", sampleRate, pcm: own, title }, [own.buffer]);
   });
+}
+
+/**
+ * Joins the segments of a chapter into an M4A in a worker.
+ * @param {{ segments: Blob[], sampleRate: number, title?: string, signal?: AbortSignal }} input
+ * @returns {Promise<{ m4a: Uint8Array, seconds: number }>}
+ */
+export function joinSegments({ segments, sampleRate, title, signal }) {
+  return oneAnswer(signal, (post) => post({ type: "join", segments, sampleRate, title }));
+}
+
+function oneAnswer(signal, send) {
+  return new Promise((resolve, reject) => {
+    const worker = startWorker(
+      signal,
+      (data, end) => {
+        end();
+        resolve({ m4a: data.m4a, seconds: data.seconds });
+      },
+      reject,
+    );
+    send(worker.post);
+  });
+}
+
+/**
+ * One run of a chapter: push speech and silence, then finish for the packed segment.
+ * @param {{ sampleRate: number, signal?: AbortSignal }} input
+ * @returns {{ pushWav: (wav: Uint8Array) => void, pushSilence: (samples: number) => void, finish: () => Promise<Uint8Array>, close: () => void }}
+ */
+export function openSegmentEncoder({ sampleRate, signal }) {
+  let settle = null;
+  let failure = null;
+  const worker = startWorker(
+    signal,
+    (data, end) => {
+      end();
+      settle?.resolve(data.segment);
+    },
+    (error) => {
+      failure = error;
+      settle?.reject(error);
+    },
+  );
+  worker.post({ type: "segment", sampleRate });
+  return {
+    pushWav(wav) {
+      const own = owned(wav);
+      worker.post({ type: "wav", wav: own }, [own.buffer]);
+    },
+    pushSilence(samples) {
+      worker.post({ type: "silence", samples });
+    },
+    finish() {
+      return new Promise((resolve, reject) => {
+        if (failure) return reject(failure);
+        settle = { resolve, reject };
+        worker.post({ type: "finish" });
+      });
+    },
+    close() {
+      worker.end();
+    },
+  };
 }

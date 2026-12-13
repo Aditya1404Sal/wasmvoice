@@ -83,6 +83,15 @@ function stamp(date = new Date()) {
     `${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
 }
 
+/**
+ * The time a check may take: its own `timeout` (milliseconds) when it sets one, else the runner's safety limit.
+ * @param {{ timeout?: number }} check
+ * @returns {number}
+ */
+export function checkTimeout(check) {
+  return Number.isFinite(check.timeout) && check.timeout > 0 ? check.timeout : CHECK_TIMEOUT_MS;
+}
+
 function withTimeout(promise, ms, message) {
   let timer;
   return Promise.race([
@@ -256,7 +265,8 @@ async function main(argv) {
               page, browser: opened.browser, site, options, tmp, assert, audioFacts,
               log: (message) => { log.push(String(message)); console.log(`      · ${message}`); },
             };
-            await withTimeout(check.run(ctx), CHECK_TIMEOUT_MS, `the check did not end within ${CHECK_TIMEOUT_MS / 60_000} min`);
+            const limit = checkTimeout(check);
+            await withTimeout(check.run(ctx), limit, `the check "${check.name}" did not end within ${limit / 60_000} min`);
             const ms = Math.round(performance.now() - started);
             result({ name: check.name, status: "PASS", ms, ...(log.length ? { log } : {}) }, `PASS  ${label}  (${seconds(ms)})`);
           } catch (e) {

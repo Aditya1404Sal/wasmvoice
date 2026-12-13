@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseDevToolsActivePort, chromeArgs, Connection, attachPage } from "../tools/browser/cdp.mjs";
-import { parseRunArgs, matchesOnly } from "../tools/browser/run.mjs";
+import { parseRunArgs, matchesOnly, checkTimeout } from "../tools/browser/run.mjs";
 
 const SESSION = "session-1";
 
@@ -87,4 +87,11 @@ test("a closed connection ends a wait at once", async () => {
   const { ws, page } = await fakePage(notReady);
   setTimeout(() => ws.close(), 100);
   await rejectsWithin(page.waitFor("ready()", { timeout: 10_000, what: "the close test" }), /the close test: the connection to Chrome closed/, 2000);
+});
+
+test("a check's own timeout replaces the 20-minute limit", () => {
+  assert.equal(checkTimeout({ name: "a" }), 20 * 60_000);
+  assert.equal(checkTimeout({ name: "b", timeout: 90_000 }), 90_000);
+  assert.equal(checkTimeout({ name: "c", timeout: 0 }), 20 * 60_000);
+  assert.equal(checkTimeout({ name: "d", timeout: "soon" }), 20 * 60_000);
 });

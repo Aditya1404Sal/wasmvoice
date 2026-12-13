@@ -3,6 +3,9 @@
 import { readFile } from "node:fs/promises";
 import { parseWav } from "../../site/js/audio/wav.js";
 import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
+import {
+  READY, STOPPED, js, sleep, openTextTool, watchStatus, waitForEnd, shelfRows, poll, waitForShelf, mark, storageMb,
+} from "./helpers.mjs";
 
 const PARAGRAPH = "The lighthouse keeper climbed the narrow stairs each evening, counting every step out of habit. " +
   "At the top he lit the great lamp, and its slow beam swept across the dark water, guiding the fishing boats safely home through the cold autumn fog.";
@@ -11,51 +14,9 @@ const FRENCH = "Le gardien du phare montait chaque soir l’escalier étroit, en
 // The shelf's title rule: the first 40 characters, then "…".
 const ENGLISH_TITLE = TEST_TEXT.replace(/\s+/g, " ").slice(0, 40) + "…";
 
-const READY = "The narration is ready.";
-const STOPPED = "Stopped.";
 const MODEL_LINE = /^Getting the voice model: (\d+) of 298 MB \(one time\)$/;
 const ENGLISH_STATE = /^ready · (\d+ s|\d+ min \d+ s) · English$/;
 const LAB_SPEAK = "Speak with Supertonic 3";
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const js = (value) => JSON.stringify(value);
-
-/** Opens the Text tool and waits until it has started. */
-async function openTextTool(page, site) {
-  await page.goto(site);
-  const state = await page.waitFor(`(() => {
-    if (document.getElementById("app")?.hidden === false) return "started";
-    return document.getElementById("app") && !/could not start/.test(document.getElementById("loading")?.textContent ?? "") ? "" : "failed";
-  })()`, { what: "the Text tool to start" });
-  if (state !== "started") throw new Error(`the page did not start: ${await page.visibleText()}`);
-}
-
-/** From now on, records each text that #status shows in window.__statusSeen. */
-async function watchStatus(page) {
-  await page.eval(`(() => {
-    const status = document.getElementById("status");
-    window.__statusObserver?.disconnect();
-    const seen = window.__statusSeen = [status.textContent];
-    window.__statusObserver = new MutationObserver(() => {
-      if (seen.at(-1) !== status.textContent) seen.push(status.textContent);
-    });
-    window.__statusObserver.observe(status, { childList: true, characterData: true, subtree: true });
-  })()`);
-}
-
-/** Waits until a Make has ended (ready, stopped or an error) and #make works again. */
-async function waitForEnd(page, timeout) {
-  await page.waitFor(`(() => {
-    const status = document.getElementById("status");
-    const ended = status.classList.contains("error") || [${js(READY)}, ${js(STOPPED)}].includes(status.textContent);
-    return ended && !document.getElementById("make").disabled;
-  })()`, { timeout, what: "the end of Make the audio" });
-  return {
-    text: await page.text("#status"),
-    details: await page.text("#details-text"),
-    seen: await page.eval("window.__statusSeen ?? []"),
-  };
-}
 
 /** Clicks Make the audio and waits for the end. */
 async function make(page, timeout = 180_000) {
@@ -63,25 +24,6 @@ async function make(page, timeout = 180_000) {
   await page.click("#make");
   return waitForEnd(page, timeout);
 }
-
-/** @returns {Promise<{ title: string, state: string }[]>} the shelf rows, newest first */
-const shelfRows = (page) => page.eval(`[...document.querySelectorAll("#shelf-list .item")].map((li) => ({
-  title: li.querySelector(".item-title").textContent,
-  state: li.querySelector(".item-state").textContent,
-}))`);
-
-/** Calls `read` until `test` accepts its value, and returns that value. */
-async function poll(read, test, what, timeout = 10_000) {
-  const deadline = Date.now() + timeout;
-  for (;;) {
-    const value = await read();
-    if (test(value)) return value;
-    if (Date.now() > deadline) throw new Error(`waited ${timeout / 1000} s for ${what}; last: ${js(value)}`);
-    await sleep(200);
-  }
-}
-
-const waitForShelf = (page, test, what) => poll(() => shelfRows(page), test, what);
 
 const isEnglish = (row) => row.title === ENGLISH_TITLE && ENGLISH_STATE.test(row.state);
 /** The newest row of the English test narration, or -1. */
@@ -91,13 +33,6 @@ const rowSelector = (index) => `#shelf-list > li:nth-child(${index + 1})`;
 async function waitUntilPlaying(page) {
   await page.waitFor(`(() => { const a = document.getElementById("audio"); return !a.paused && a.currentTime > 0; })()`,
     { timeout: 5000, what: "#audio to play" });
-}
-
-/** Gives the element that `find` (a page expression) returns a data-check attribute, for click(). */
-async function mark(page, find, name) {
-  const found = await page.eval(`(() => { const el = ${find}; if (el) el.dataset.check = ${js(name)}; return !!el; })()`);
-  if (!found) throw new Error(`no element for ${name}`);
-  return `[data-check=${js(name)}]`;
 }
 
 /** Waits until the lab's #status says "<task>: done." (or failed) and returns it. */
@@ -120,14 +55,6 @@ const modelStored = (page) => page.eval(`(async () => {
   const entry = findModel(await (await fetch("/catalogue.json")).json(), "supertonic-3-f16");
   return createModelStore({ storage: await createOpfsStorage() }).isStored(entry);
 })()`);
-
-/** The MB number of the storage line ("312 MB used in this browser" or "1.2 GB ..."). */
-async function storageMb(page) {
-  const line = await page.text("#storage");
-  const m = /^(\d+(?:\.\d+)?) (MB|GB) used in this browser$/.exec(line);
-  if (!m) throw new Error(`the storage line is ${js(line)}`);
-  return Number(m[1]) * (m[2] === "GB" ? 1024 : 1);
-}
 
 export const checks = [
   {
