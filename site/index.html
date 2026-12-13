@@ -1,3 +1,54 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>wasmvoice</title></head>
-<body><p>wasmvoice</p></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>wasmvoice</title>
+<link rel="stylesheet" href="/css/app.css">
+<script type="module" src="/js/app.js"></script>
+</head>
+<body>
+<p id="loading" class="loading" role="status">Checking this browser.</p>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <span class="name">wasmvoice</span>
+    <nav class="tabs" aria-label="Tools">
+      <span class="tab off" aria-disabled="true">Audiobooks <small>next stage</small></span>
+      <span class="tab on" aria-current="page">Text</span>
+      <span class="tab off" aria-disabled="true">Subtitles <small>version 2</small></span>
+    </nav>
+  </header>
+
+  <aside class="shelf" aria-labelledby="shelf-heading">
+    <h2 id="shelf-heading">Narrations</h2>
+    <ul id="shelf-list" class="items"></ul>
+    <p id="storage" class="muted small"></p>
+  </aside>
+
+  <main class="tool">
+    <label for="text" class="visually-hidden">Text for the narration</label>
+    <textarea id="text" rows="12" placeholder="Paste or type the text for the narration here."></textarea>
+    <p class="muted small">The text stays on this device. The voice runs in this tab.</p>
+    <div class="choices">
+      <label>Language <select id="language"></select></label>
+      <label>Voice <select id="voice"></select></label>
+    </div>
+    <p id="licence" class="muted small"></p>
+    <div class="actions">
+      <button id="make" class="primary" type="button">Make the audio</button>
+      <button id="cancel" type="button" hidden>Cancel</button>
+    </div>
+    <p id="status" class="status" role="status"></p>
+    <details id="details" hidden><summary>Details</summary><pre id="details-text"></pre></details>
+  </main>
+
+  <footer id="player" class="player">
+    <span id="player-title" class="player-title muted">Select a narration on the shelf to play it.</span>
+    <audio id="audio" controls hidden></audio>
+    <a id="download-m4a" hidden>Download M4A</a>
+    <a id="download-wav" hidden>Download WAV</a>
+  </footer>
+</div>
+</body>
+</html>
