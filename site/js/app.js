@@ -173,6 +173,7 @@ async function start() {
   const manage = createManageView({
     shelf, storage, store, catalogue,
     jobRuns: () => queue.converting() !== null || work !== null,
+    voices: voiceStore, removeVoice,
     removeItem: (item) => (item.kind === "book" ? books.remove(item) : remove(item)),
     onOpen: () => { voicePane.hide(); hideTools(); },
     onClose: () => showTool(current),
@@ -198,10 +199,22 @@ async function start() {
   /** "Add your voice": the voice store refuses a voice without the consent tick; the lists show the new voice. */
   async function saveVoice(input) {
     const voice = await voiceStore.add(input);
+    await refreshVoices();
+    return voice;
+  }
+
+  /** Reads the voice list again; the Text tool, the shelf and the book view follow it. */
+  async function refreshVoices() {
     ownVoices = await voiceStore.list();
     tool.voicesChanged();
     refreshLater();
-    return voice;
+  }
+
+  /** Manage's Remove for a voice: asks first; books that use it then say it is gone. */
+  async function removeVoice(voice) {
+    if (!confirm(`Remove the voice "${voice.name}"? Books that use it can choose another voice.`)) return;
+    await voiceStore.remove(voice.id);
+    await refreshVoices();
   }
 
   /** Throws when the free space cannot hold the model download, or the model and the output (then `short`). */

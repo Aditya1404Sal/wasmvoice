@@ -9,7 +9,7 @@ import { READY, js, openTextTool, sleep, waitForEnd, watchStatus } from "./helpe
 import { row, storedChoice, visible } from "./stage-3-voices.mjs";
 import { setMicrophone } from "./stage-4-clip.mjs";
 
-const POCKET = "pocket-tts-en-q8";
+export const POCKET = "pocket-tts-en-q8";
 const OMNI = "omnivoice-q8-16";
 const SUPERTONIC = "supertonic-3-f16";
 const KOKORO = "kokoro-82m-q8";
@@ -22,7 +22,7 @@ const NEEDS_WORDS = "OmniVoice needs the words of the clip. Read the whole text 
 const SHORTER = "This clip is shorter than the text, so only PocketTTS can use it.";
 
 /** Opens Choose a voice for an English text and waits for its rows. */
-async function openPane(page) {
+export async function openPane(page) {
   await page.choose("#language", "en");
   await page.click("#change-voice");
   await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-row").length > 0`,
@@ -30,7 +30,7 @@ async function openPane(page) {
 }
 
 /** Clicks a row's button (`.voice-add` or `.voice-describe`) and waits for the form. */
-async function openForm(page, model, button) {
+export async function openForm(page, model, button) {
   await page.click(`${row(model)} ${button}`);
   await page.waitFor(`${visible("own-voice")} && document.getElementById("voice-pane").hidden`, { timeout: 5_000, what: "the form" });
 }
@@ -38,7 +38,7 @@ async function openForm(page, model, button) {
 const saveDisabled = (page) => page.eval(`document.getElementById("own-save").disabled`);
 
 /** Records for about `seconds` with #own-record (a second click stops) and answers the clip line once it is done. */
-async function record(page, seconds) {
+export async function record(page, seconds) {
   await page.click("#own-record");
   if ((await page.text("#own-record")) !== "Stop") throw new Error("the button does not say Stop while it records");
   await sleep(seconds * 1000);
@@ -50,7 +50,7 @@ async function record(page, seconds) {
 }
 
 /** Saves the open form and waits for the pane; answers the select of the row with its value and selected label. */
-async function saveAndBack(page, model) {
+export async function saveAndBack(page, model) {
   await page.click("#own-save");
   await page.waitFor(`${visible("voice-pane")} && document.getElementById("own-voice").hidden &&
     document.querySelector(${js(`${row(model)} .voice-voice`)})?.value.startsWith("own:")`, { timeout: 10_000, what: "the pane with the new voice" });

@@ -3,5 +3,6 @@
 import { cloneChecks } from "./stage-4-clone.mjs";
 import { clipChecks } from "./stage-4-clip.mjs";
 import { formChecks } from "./stage-4-form.mjs";
+import { manageVoiceChecks } from "./stage-4-manage.mjs";
 
-export const checks = [...cloneChecks, ...clipChecks, ...formChecks];
+export const checks = [...cloneChecks, ...clipChecks, ...formChecks, ...manageVoiceChecks];

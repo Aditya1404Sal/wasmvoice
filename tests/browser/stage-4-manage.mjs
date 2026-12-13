@@ -1,0 +1,108 @@
+// Stage 4 browser checks of Voices in Manage (site/js/ui/manage-view.js): the list with its Remove, and a book
+// whose own voice was removed. The microphone is Chrome's fake one.
+import { setMicrophone } from "./stage-4-clip.mjs";
+import { POCKET, openForm, openPane, record, saveAndBack } from "./stage-4-form.mjs";
+import { clickBook, removeBook, storedBook, tmpFile, waitForBookView, waitForReady } from "./book-helpers.mjs";
+import { js, openTextTool, poll, storageMb } from "./helpers.mjs";
+import { row, visible } from "./stage-3-voices.mjs";
+
+const GONE = "This voice is no longer available. Choose another voice.";
+const BOOK = "gone-voice";
+const BOOK_TEXT = "The baker opened the shop before the sun was up. The first bread came out of the oven at six.\n\n" +
+  "In the evening the shelves were empty again. He swept the floor and went home to sleep.\n";
+
+/** Page code: the rows of the Voices list as { name, kind, mb, label }. */
+const voiceRows = `[...document.querySelectorAll("#manage-voices .manage-row")].map((li) => ({
+  name: li.querySelector(".manage-name").textContent,
+  kind: li.querySelector(".manage-kind").textContent,
+  mb: Number(/^(\\d+) MB$/.exec(li.querySelector(".manage-size").textContent)?.[1]),
+  label: li.querySelector(".manage-remove").textContent,
+}))`;
+
+/** Records a PocketTTS voice with the name in the Text tool's pane and chooses it there; answers its option id. */
+async function makeVoice(ctx, name) {
+  const { page, site } = ctx;
+  await setMicrophone(ctx, "granted");
+  await openTextTool(page, site);
+  await openPane(page);
+  await openForm(page, POCKET, ".voice-add");
+  await record(page, 4);
+  await page.fill("#own-name", name);
+  await page.click("#own-consent");
+  const chosen = await saveAndBack(page, POCKET);
+  await page.click("#voice-close");
+  return chosen.value;
+}
+
+export const manageVoiceChecks = [
+  {
+    name: "Manage lists and removes a voice",
+    timeout: 120_000,
+    async run(ctx) {
+      const { page, assert, log } = ctx;
+      await makeVoice(ctx, "Manage voice");
+      const mbBefore = await storageMb(page);
+      await page.click("#manage");
+      const rows = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Manage voice"), "the voice in the Voices list");
+      log(`storage ${mbBefore} MB; voices ${js(rows)}`);
+      const mine = rows.find((r) => r.name === "Manage voice");
+      assert.deepEqual({ kind: mine.kind, label: mine.label }, { kind: "your recording", label: "Remove" });
+      assert.ok(Number.isFinite(mine.mb), "the voice shows no size in MB");
+      const dialogs = page.dialogs.length;
+      await page.click(`#manage-voices .manage-row:nth-child(${rows.indexOf(mine) + 1}) .manage-remove`);
+      await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === "Manage voice"), "the voice row to go away");
+      assert.deepEqual(page.dialogs.slice(dialogs), ['Remove the voice "Manage voice"? Books that use it can choose another voice.']);
+      const mbAfter = await storageMb(page);
+      log(`storage: ${mbBefore} MB -> ${mbAfter} MB`);
+      assert.ok(mbAfter <= mbBefore, `the storage line grew from ${mbBefore} to ${mbAfter} MB`);
+      const left = await page.eval(`(async () => {
+        const { createOpfsStorage } = await import("/js/store/opfs.js");
+        return (await (await createOpfsStorage()).list("voices/")).length;
+      })()`);
+      const others = (await page.eval(voiceRows)).length;
+      log(`${others} voices left, ${left} files under voices/`);
+      await page.click("#manage-close");
+      // The app's list follows: the Text tool's voice list no longer offers it.
+      await page.click("#tab-text");
+      assert.equal(await page.eval(`[...document.querySelectorAll("#voice option")].some((o) => o.textContent === "Manage voice")`), false);
+    },
+  },
+  {
+    name: "a book whose voice was removed",
+    timeout: 12 * 60_000,
+    async run(ctx) {
+      const { page, tmp, assert, log } = ctx;
+      const voiceId = await makeVoice(ctx, "Gone voice");
+      await page.click("#tab-books");
+      await page.setFiles("#book-file", [await tmpFile(tmp, `${BOOK}.txt`, BOOK_TEXT)]);
+      await waitForBookView(page, BOOK);
+      // The book's own voice: the PocketTTS row of Choose a voice, with the recorded voice.
+      await page.click("#book-change-voice");
+      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(row(POCKET))})`, { timeout: 10_000, what: "the PocketTTS row" });
+      await page.choose(`${row(POCKET)} .voice-voice`, voiceId);
+      await page.click(`${row(POCKET)} .voice-use`);
+      await poll(() => storedBook(page, BOOK), (b) => b?.modelId === POCKET && b.voice === voiceId, "the book with the own voice", 30_000);
+      await waitForReady(page, BOOK, 10 * 60_000);
+      const stored = await storedBook(page, BOOK);
+      log(`ready with ${stored.modelId} ${stored.voice}`);
+      assert.equal(await page.text("#book-status"), "");
+
+      await page.click("#manage");
+      const rows = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Gone voice"), "the voice in the Voices list");
+      await page.click(`#manage-voices .manage-row:nth-child(${rows.findIndex((x) => x.name === "Gone voice") + 1}) .manage-remove`);
+      await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === "Gone voice"), "the voice row to go away");
+      await page.click("#manage-close");
+      await page.click("#tab-books");
+      await clickBook(page, BOOK);
+      await waitForBookView(page, BOOK);
+      await page.waitFor(`document.getElementById("book-status").textContent === ${js(GONE)}`, { timeout: 10_000, what: "the gone message" });
+      const view = await page.eval(`({
+        change: !document.getElementById("book-change-voice").hidden && !document.getElementById("book-change-voice").disabled,
+        voices: document.querySelectorAll("#book-voice option").length,
+      })`);
+      log(js(view));
+      assert.equal(view.change, true, "Change voice is not offered");
+      await removeBook(page, BOOK);
+    },
+  },
+];
