@@ -33,9 +33,8 @@ export function chromeArgs({ headless, profileDir }) {
     "--disable-background-timer-throttling",
     "--disable-renderer-backgrounding",
     "--disable-backgrounding-occluded-windows",
-    // A fake microphone, allowed without a prompt: no check uses the real one.
+    // A fake microphone; each check sets the microphone permission with CDP (Browser.setPermission).
     "--use-fake-device-for-media-stream",
-    "--use-fake-ui-for-media-stream",
     "about:blank",
   ];
 }

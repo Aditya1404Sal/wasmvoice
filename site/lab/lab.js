@@ -8,6 +8,7 @@ import { runEngine, runEngineSingle } from "../js/engine/engine-client.js";
 import { parseWav, encodeWav, concatPcm } from "../js/audio/wav.js";
 import { encodeM4a } from "../js/audio/encoder-client.js";
 import { FEATURES, probeFeatures, probeAac, deviceClass } from "../js/features.js";
+import { clipFromBytes } from "../js/voices/clip.js";
 import { rewriteModelUrl, engineUrlFor } from "../js/config.js";
 
 const PARAGRAPH = "The lighthouse keeper climbed the narrow stairs each evening, counting every step out of habit. " +
@@ -20,8 +21,6 @@ const TEXTS = {
   },
 };
 const GAP_SECONDS = 0.15;
-const CLIP_RATE = 24000;
-const CLIP_SECONDS = 15;
 const BACKGROUND_MS = 120_000;
 const MIRROR_KEY = "wasmvoice.mirror";
 const PHASES = { starting: "starting the engine", mounting: "copying the model into the engine", working: "making speech" };
@@ -202,17 +201,10 @@ async function clipWav(check) {
   if (file) bytes = await file.arrayBuffer();
   else if (lastSpeech) bytes = encodeWav(lastSpeech).buffer;
   else throw new Error("Choose a voice clip, or click a Speak button first.");
-  const decoded = await new OfflineAudioContext(1, 1, CLIP_RATE).decodeAudioData(bytes);
-  const context = new OfflineAudioContext(1, Math.min(decoded.length, CLIP_SECONDS * CLIP_RATE), CLIP_RATE);
-  const source = context.createBufferSource();
-  source.buffer = decoded;
-  source.connect(context.destination);
-  source.start();
-  const samples = (await context.startRendering()).getChannelData(0);
-  const pcm = Int16Array.from(samples, (x) => Math.round(Math.max(-1, Math.min(1, x)) * 32767));
+  const { wav, seconds } = await clipFromBytes(bytes);
   row(check, "clip", file ? file.name : "the last Speak run");
-  row(check, "clip seconds", pcm.length / CLIP_RATE);
-  return encodeWav({ sampleRate: CLIP_RATE, channels: 1, pcm });
+  row(check, "clip seconds", seconds);
+  return wav;
 }
 
 // Button 3: run A prepares the voice file, run B speaks with it.
