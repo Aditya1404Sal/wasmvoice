@@ -107,12 +107,13 @@
         <input type="file" id="own-file" accept="audio/*" hidden>
       </div>
       <p id="own-clip-status" class="status" role="status"></p>
-      <label id="own-transcript-line" class="own-field" hidden>What the clip says (optional)
+      <label id="own-transcript-line" class="own-field" hidden>What the clip says <span id="own-transcript-optional">(optional)</span>
         <textarea id="own-transcript" rows="3"></textarea></label>
+      <p id="own-words" class="own-words" role="status"></p>
     </section>
     <section id="own-describe" hidden>
-      <label class="own-field">Describe the voice
-        <input id="own-description" type="text" maxlength="300" placeholder="For example: female, young adult, moderate pitch"></label>
+      <div id="own-describe-choices" class="choices"></div>
+      <p class="small">The description: <span id="own-description"></span></p>
     </section>
     <label class="own-field">Name <input id="own-name" type="text"></label>
     <label class="own-consent"><input id="own-consent" type="checkbox"> This is my own voice, or I have the permission of the speaker.</label>

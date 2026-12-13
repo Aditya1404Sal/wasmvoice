@@ -1,12 +1,16 @@
 // "Add your voice" (spec 6.10): a clip recorded with the microphone or dropped, or a description (OmniVoice), a name
 // and the consent tick. Without the tick the voice cannot be saved. The page asks for the microphone only on Record.
-import { recordClip, clipFromBytes, CLIP_SECONDS } from "../voices/clip.js";
+// OmniVoice needs the words of the clip; PocketTTS takes a clip without them.
+import { recordClip, clipFromBytes, clipCoversText, CLIP_SECONDS } from "../voices/clip.js";
+import { DESCRIBE_CHOICES, describeVoice } from "../voices/description.js";
 import { readAloudFor } from "../text/samples.js";
 import { messageFor } from "./messages.js";
 
 const $ = (id) => document.getElementById(id);
 const RECORD = `Record ${CLIP_SECONDS} seconds`;
 const DEFAULT_NAME = "My voice";
+const NEEDS_WORDS = "OmniVoice needs the words of the clip. Read the whole text before you stop, or type what the clip says.";
+const SHORTER = "This clip is shorter than the text, so only PocketTTS can use it.";
 
 /**
  * @typedef {import("../voices/voice-store.js").Voice} Voice
@@ -21,6 +25,7 @@ export function createOwnVoiceForm({ save }) {
   const clipStatus = $("own-clip-status");
   const transcriptLine = $("own-transcript-line");
   const transcript = $("own-transcript");
+  const wordsNote = $("own-words");
   const description = $("own-description");
   const name = $("own-name");
   const consent = $("own-consent");
@@ -29,29 +34,56 @@ export function createOwnVoiceForm({ save }) {
 
   /**
    * The open form, null while it is hidden; a recording or a file read of an older form comes to nothing.
-   * @type {{ kind: "clip" | "description", readText: string, clip: { wav: Uint8Array, recorded: boolean } | null,
+   * `needsWords`: the row's model needs the clip's words (OmniVoice). A clip's `words` are the text read aloud when
+   * the recording holds all of it; otherwise its words are what the person types in #own-transcript.
+   * @type {{ kind: "clip" | "description", needsWords: boolean, readText: string,
+   *   clip: { wav: Uint8Array, recorded: boolean, words: string | null } | null,
    *   recording: AbortController | null, saving: boolean, onDone: (voice: Voice | null) => void } | null}
    */
   let form = null;
+
+  // "Describe a voice": one select for each category of OmniVoice's words (voices/description.js).
+  const selects = DESCRIBE_CHOICES.map((choice) => {
+    const select = document.createElement("select");
+    select.id = `own-${choice.id}`;
+    select.append(...choice.options.map((o) => new Option(o.label, o.value)));
+    const label = document.createElement("label");
+    label.append(`${choice.label} `, select);
+    $("own-describe-choices").append(label);
+    return { choice, select };
+  });
+  const chosenDescription = () => describeVoice(Object.fromEntries(selects.map(({ choice, select }) => [choice.id, select.value])));
+  for (const { select } of selects) select.onchange = () => { description.textContent = chosenDescription(); };
 
   const say = (line, message, error = false) => {
     line.textContent = message;
     line.classList.toggle("error", error);
   };
 
-  /** Save works only with a clip (or a description) and the tick, and not while a recording or a save runs. */
+  /** The clip's words: the text read aloud, else what the person typed ("" for none). */
+  const wordsOf = (clip) => clip.words ?? transcript.value.trim();
+
+  /**
+   * Save works only with the tick and a description, or a clip (with its words when the model needs them); never
+   * while a recording or a save runs. The note says why a clip without words is not enough, or is for PocketTTS only.
+   */
   function update() {
     if (!form) return;
-    const has = form.kind === "clip" ? form.clip !== null : description.value.trim() !== "";
+    const { clip } = form;
+    const words = clip !== null && wordsOf(clip) !== "";
+    const has = form.kind === "description" || (clip !== null && (words || !form.needsWords));
     saveButton.disabled = !has || !consent.checked || form.recording !== null || form.saving;
+    const note = form.needsWords ? NEEDS_WORDS : clip?.recorded ? SHORTER : "";
+    wordsNote.textContent = form.kind === "clip" && clip !== null && !words ? note : "";
   }
   consent.onchange = update;
-  description.oninput = update;
+  transcript.oninput = update;
 
-  /** A recorded clip says the text to read aloud; a dropped clip may get its words in #own-transcript. */
+  /** A recording that holds the whole text read aloud has those words; any other clip may get them in #own-transcript. */
   function useClip(mine, { wav, seconds }, recorded) {
-    mine.clip = { wav, recorded };
-    transcriptLine.hidden = recorded;
+    const words = recorded && clipCoversText(seconds, mine.readText) ? mine.readText : null;
+    mine.clip = { wav, recorded, words };
+    transcriptLine.hidden = words !== null;
     say(clipStatus, `Your clip is ready: ${Math.round(seconds)} seconds.`);
   }
 
@@ -130,8 +162,8 @@ export function createOwnVoiceForm({ save }) {
       const voice = await save({
         name: name.value, kind: mine.kind, consent: consent.checked,
         ...(mine.kind === "clip"
-          ? { clipWav: mine.clip.wav, transcript: mine.clip.recorded ? mine.readText : transcript.value }
-          : { description: description.value }),
+          ? { clipWav: mine.clip.wav, transcript: wordsOf(mine.clip) }
+          : { description: chosenDescription() }),
       });
       if (form === mine) close(voice);
     } catch (e) {
@@ -161,12 +193,14 @@ export function createOwnVoiceForm({ save }) {
   return {
     /**
      * Shows the form for a clip voice (`Add your voice`) or a description voice (`Describe a voice`); the text to
-     * read aloud is in `language`. Save or Cancel hides it and calls `onDone` with the saved voice or null.
-     * @param {{ language: string, kind: "clip" | "description", onDone: (voice: Voice | null) => void }} options
+     * read aloud is in `language`; with `needsWords` (OmniVoice) a clip is saved only with its words. Save or Cancel
+     * hides it and calls `onDone` with the saved voice or null.
+     * @param {{ language: string, kind: "clip" | "description", needsWords: boolean,
+     *   onDone: (voice: Voice | null) => void }} options
      */
-    open({ language, kind, onDone }) {
+    open({ language, kind, needsWords, onDone }) {
       hide();
-      form = { kind, readText: readAloudFor(language), clip: null, recording: null, saving: false, onDone };
+      form = { kind, needsWords, readText: readAloudFor(language), clip: null, recording: null, saving: false, onDone };
       $("own-title").textContent = kind === "clip" ? "Add your voice" : "Describe a voice";
       $("own-clip").hidden = kind !== "clip";
       $("own-describe").hidden = kind !== "description";
@@ -175,7 +209,9 @@ export function createOwnVoiceForm({ save }) {
       record.disabled = false;
       transcriptLine.hidden = true;
       transcript.value = "";
-      description.value = "";
+      $("own-transcript-optional").hidden = needsWords;
+      for (const { choice, select } of selects) select.value = choice.value;
+      description.textContent = chosenDescription();
       name.value = DEFAULT_NAME;
       consent.checked = false;
       say(clipStatus, "");

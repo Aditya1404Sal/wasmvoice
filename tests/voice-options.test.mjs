@@ -5,7 +5,7 @@ import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { fakeRunEngine, fakeAudio } from "./helpers/fake-jobs.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { createVoiceStore, VoiceError } from "../site/js/voices/voice-store.js";
-import { voiceOptions, voiceRun, createPrepareVoice, isOwnVoice, ownVoiceId } from "../site/js/voices/voice-options.js";
+import { voiceOptions, voiceRun, createPrepareVoice, isOwnVoice, ownVoiceId, clipNeedsWords } from "../site/js/voices/voice-options.js";
 import { findModel, engineArgs } from "../site/js/catalogue/catalogue.js";
 import { encodeWav } from "../site/js/audio/wav.js";
 import { narrate, makeSample } from "../site/js/text/narration.js";
@@ -46,6 +46,14 @@ test("PocketTTS lists clip voices, not description voices", async () => {
 test("OmniVoice lists both", async () => {
   const { clip, text } = await stored();
   assert.deepEqual(voiceOptions(omni, "en", [clip, text]).own.map((v) => v.kind), ["clip", "description"]);
+});
+
+test("OmniVoice lists a clip voice only with its words; PocketTTS lists every clip voice", async () => {
+  const { clip, bare, text } = await stored();
+  assert.deepEqual(voiceOptions(omni, "en", [clip, bare, text]).own.map((v) => v.label), ["Mine", "Deep"]);
+  assert.deepEqual(voiceOptions(pocket, "en", [clip, bare, text]).own.map((v) => v.label), ["Mine", "Bare"]);
+  assert.equal(clipNeedsWords(omni), true);
+  assert.equal(clipNeedsWords(pocket), false);
 });
 
 test("own voice ids", () => {

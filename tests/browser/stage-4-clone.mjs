@@ -220,6 +220,21 @@ export const cloneChecks = [
     },
   },
   {
+    // The engine refuses a clone without the clip's words (prompt_builder.cpp:805-808 at 5c3becb).
+    name: "OmniVoice needs the words of the clip",
+    timeout: 15 * 60_000,
+    async run(ctx) {
+      await makeClip(ctx);
+      const answer = await ctx.page.eval(`window.__stage4.speak(${js({
+        modelId: "omnivoice-q8-16", language: "en", lines: [ENGLISH[0]], ref: true, extra: ["--voice-ref", "/ref.wav"],
+      })})`);
+      const said = answer?.error ? [answer.error.message, ...answer.error.logTail].join("\n") : "";
+      ctx.log(answer?.error ? `the engine: ${answer.error.logTail.filter((l) => /reference_text|failed/.test(l)).join(" | ")}` : `made audio: ${js(answer)}`);
+      ctx.assert.ok(answer?.error, "OmniVoice made audio from a clip without its words");
+      ctx.assert.match(said, /requires reference_text when reference audio is provided/);
+    },
+  },
+  {
     name: "OmniVoice speaks from a description",
     timeout: 15 * 60_000,
     run: (ctx) => speak(ctx, "OmniVoice, a description", {

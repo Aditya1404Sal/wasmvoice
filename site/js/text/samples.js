@@ -42,31 +42,25 @@ const primaryTag = (language) => String(language).toLowerCase().split(/[-_]/)[0]
 export const sampleFor = (language) => SAMPLES[primaryTag(language)] ?? SAMPLES.en;
 
 /**
- * A text of three sentences to read aloud for "Add your voice" (about 15 seconds), in PocketTTS's languages.
+ * A text of three sentences to read aloud for "Add your voice", in PocketTTS's languages: about 25 words, about
+ * 10 seconds at a normal pace, so a 15 second recording holds all of it.
  * @type {Record<string, string>}
  */
 export const READ_ALOUD = {
-  en: "The lighthouse keeper climbed the narrow stairs each evening and lit the great lamp. " +
-    "Its warm light swept across the dark water and guided the fishing boats safely home. " +
-    "When the sun came up, he wrote a few quiet lines in his old notebook.",
-  fr: "Chaque soir, le gardien du phare montait l'étroit escalier et allumait la grande lampe. " +
-    "Sa lumière chaude balayait l'eau sombre et guidait les bateaux de pêche jusqu'au port. " +
-    "Au lever du soleil, il écrivait quelques lignes tranquilles dans son vieux carnet.",
-  de: "Jeden Abend stieg der Leuchtturmwärter die schmale Treppe hinauf und zündete die große Lampe an. " +
-    "Ihr warmes Licht glitt über das dunkle Wasser und führte die Fischerboote sicher nach Hause. " +
-    "Bei Sonnenaufgang schrieb er ein paar ruhige Zeilen in sein altes Notizbuch.",
-  el: "Κάθε βράδυ ο φαροφύλακας ανέβαινε τα στενά σκαλιά και άναβε τον μεγάλο λύχνο του φάρου. " +
-    "Το ζεστό φως του σάρωνε το σκοτεινό νερό και οδηγούσε τις ψαρόβαρκες πίσω στο λιμάνι. " +
-    "Με την ανατολή του ήλιου, έγραφε μερικές ήσυχες γραμμές στο παλιό του σημειωματάριο.",
-  it: "Ogni sera il guardiano del faro saliva la stretta scala e accendeva la grande lampada. " +
-    "La sua luce calda scorreva sull'acqua scura e guidava le barche dei pescatori verso casa. " +
-    "Al sorgere del sole, scriveva alcune righe tranquille nel suo vecchio quaderno.",
-  pt: "Todas as tardes, o faroleiro subia a escada estreita e acendia a grande lâmpada do farol. " +
-    "A sua luz quente percorria a água escura e guiava os barcos de pesca de volta a casa. " +
-    "Ao nascer do sol, escrevia algumas linhas tranquilas no seu velho caderno.",
-  es: "Cada tarde, el farero subía por la estrecha escalera y encendía la gran lámpara del faro. " +
-    "Su luz cálida recorría el agua oscura y guiaba a los barcos de pesca de vuelta a casa. " +
-    "Al salir el sol, escribía unas líneas tranquilas en su viejo cuaderno.",
+  en: "The lighthouse keeper climbed the narrow stairs at dusk. He lit the great lamp above the sea. " +
+    "Its warm light guided the fishing boats safely home.",
+  fr: "Le gardien du phare montait l'étroit escalier au crépuscule. Il allumait la grande lampe au-dessus de la mer. " +
+    "Sa lumière guidait les bateaux jusqu'au port.",
+  de: "Der Leuchtturmwärter stieg in der Dämmerung die schmale Treppe hinauf. Er zündete die große Lampe über dem Meer an. " +
+    "Ihr Licht führte die Fischerboote nach Hause.",
+  el: "Ο φαροφύλακας ανέβαινε τα στενά σκαλιά το σούρουπο. Άναβε τον μεγάλο λύχνο πάνω από τη θάλασσα. " +
+    "Το ζεστό φως του οδηγούσε τις βάρκες στο λιμάνι.",
+  it: "Il guardiano del faro saliva la stretta scala al tramonto. Accendeva la grande lampada sopra il mare. " +
+    "La sua luce guidava le barche verso il porto.",
+  pt: "O faroleiro subia a escada estreita ao entardecer. Acendia a grande lâmpada sobre o mar. " +
+    "A sua luz guiava os barcos de pesca até ao porto.",
+  es: "El farero subía por la estrecha escalera al atardecer. Encendía la gran lámpara sobre el mar. " +
+    "Su luz guiaba a los barcos de pesca hasta el puerto.",
 };
 
 /** @param {string} language @returns {string} the text to read aloud in the language; the English one when there is none */

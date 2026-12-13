@@ -4,7 +4,7 @@
 import { defaultVoice, filesFor } from "../catalogue/catalogue.js";
 import { conversionSeconds } from "../device/speeds.js";
 import { deviceClass } from "../features.js";
-import { voiceOptions } from "../voices/voice-options.js";
+import { voiceOptions, clipNeedsWords } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
 import { messageFor } from "./messages.js";
 import { fillVoices, modelLine, PREPARING } from "./text-tool.js";
@@ -101,7 +101,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
     stopSample();
     pane.hidden = true;
     form.open({
-      language, kind,
+      language, kind, needsWords: kind === "clip" && clipNeedsWords(entry),
       onDone: (voice) => {
         const added = voice && { modelId: entry.id, voice: voiceOptions(entry, language, [voice]).own[0]?.id };
         const mine = ++seq;

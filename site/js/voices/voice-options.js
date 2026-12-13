@@ -9,14 +9,24 @@ export const isOwnVoice = (voiceId) => typeof voiceId === "string" && voiceId.st
 export const ownVoiceId = (voiceId) => voiceId.slice(OWN.length);
 
 /**
- * @param {any} entry @param {string} language @param {{ id: string, name: string, kind: "clip" | "description" }[]} ownVoices
+ * True when a clip voice needs the clip's words for this entry: OmniVoice clones from the clip and its words, and
+ * refuses a clip without them (prompt_builder.cpp:805-808 at 5c3becb); PocketTTS makes a voice file from the clip alone.
+ */
+export const clipNeedsWords = (entry) => entry.family !== "pocket_tts";
+
+/**
+ * @param {any} entry @param {string} language
+ * @param {{ id: string, name: string, kind: "clip" | "description", transcript?: string }[]} ownVoices
  * @returns {{ builtIn: any[], own: { id: string, label: string, kind: string }[] }}
  */
 export function voiceOptions(entry, language, ownVoices) {
-  const can = { clip: !!entry.features?.clone, description: !!entry.features?.design };
+  const can = {
+    clip: (v) => !!entry.features?.clone && (!clipNeedsWords(entry) || !!v.transcript),
+    description: () => !!entry.features?.design,
+  };
   return {
     builtIn: voicesFor(entry, language),
-    own: ownVoices.filter((v) => can[v.kind]).map((v) => ({ id: OWN + v.id, label: v.name, kind: v.kind })),
+    own: ownVoices.filter((v) => can[v.kind]?.(v)).map((v) => ({ id: OWN + v.id, label: v.name, kind: v.kind })),
   };
 }
 

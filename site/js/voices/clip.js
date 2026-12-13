@@ -7,6 +7,12 @@ export const MIN_SECONDS = 3;
 export const SILENT_RMS = 0.005;
 /** Wall-clock seconds recorded at least: recorded audio runs about 40 ms short, and a clip under 3 s is "short". */
 export const MIN_RECORD_SECONDS = 3.2;
+/** A quick reader's pace: a recording of at least (words / 3) seconds is taken to hold the whole text read aloud. */
+export const WORDS_PER_SECOND = 3;
+
+/** @param {number} seconds the recording's length @param {string} text the text read aloud @returns {boolean} */
+export const clipCoversText = (seconds, text) =>
+  seconds >= text.split(/\s+/).filter(Boolean).length / WORDS_PER_SECOND;
 
 /** A clip that cannot be used. `code`: "audio" (cannot decode), "short", "silent", "microphone". */
 export class ClipError extends Error {

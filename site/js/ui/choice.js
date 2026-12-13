@@ -6,7 +6,7 @@ const ITEM = "wasmvoice.choice";
 
 /**
  * @typedef {{ modelId: string, voice: string }} Choice
- * @typedef {{ id: string, name: string, kind: "clip" | "description" }} OwnVoice a voice of the voice store
+ * @typedef {{ id: string, name: string, kind: "clip" | "description", transcript?: string }} OwnVoice a voice of the voice store
  */
 
 /**

@@ -173,6 +173,9 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   font: inherit;
   color: inherit;
 }
+.own-words { margin: 8px 0; }
+.own-words:empty { display: none; }
+#own-describe-choices { margin: 8px 0; }
 .own-consent { display: flex; align-items: flex-start; gap: 8px; margin: 14px 0 4px; }
 .own-consent input { margin-top: 0.35em; }
 
