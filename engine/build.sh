@@ -11,6 +11,9 @@ export EMSDK_PYTHON=/opt/homebrew/bin/python3.14
 source .toolchain/emsdk/emsdk_env.sh >/dev/null 2>&1
 
 SRC="$ROOT/engine/.src/audio.cpp"
+# Source paths (__FILE__) in the engine files start with /wasmvoice, not with this machine's path.
+# The C flags also reach the eSpeak-ng build: audio.cpp's espeak_static.cmake forwards them.
+MAP="-ffile-prefix-map=$ROOT=/wasmvoice"
 FAMILIES="$(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync("engine/families.json","utf8")).families).join(" "))')"
 
 build_family() {
@@ -45,8 +48,8 @@ build_family() {
     -DAUDIOCPP_BUILD_SERVER_FRONTENDS=OFF -DAUDIOCPP_BUILD_C_API=OFF \
     -DENGINE_BUILD_TESTS=OFF \
     '-DCMAKE_EXE_LINKER_FLAGS=-pthread -sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency' \
-    '-DCMAKE_CXX_FLAGS=-fwasm-exceptions -msimd128 -pthread' \
-    '-DCMAKE_C_FLAGS=-msimd128 -pthread' \
+    "-DCMAKE_CXX_FLAGS=-fwasm-exceptions -msimd128 -pthread $MAP" \
+    "-DCMAKE_C_FLAGS=-msimd128 -pthread $MAP" \
     ${extra[@]+"${extra[@]}"}
   cmake --build "engine/.build/$family" --target audiocpp_cli -j 12
 
@@ -54,6 +57,19 @@ build_family() {
   mkdir -p "$out"
   cp "engine/.build/$family/bin/audiocpp_cli.js" "engine/.build/$family/bin/audiocpp_cli.wasm" "$out/"
   [ -n "$data" ] && cp "$data" "$out/"
+  # eSpeak-ng compiles its install directory in as a string, which the prefix map does not
+  # reach. Swap "$ROOT/" for "/wasmvoice" padded with slashes: same length, same path.
+  node -e '
+    const fs = require("fs");
+    const [file, root] = process.argv.slice(1);
+    const from = Buffer.from(root + "/");
+    const to = Buffer.from("/wasmvoice".padEnd(from.length, "/"));
+    if (to.length !== from.length) throw new Error("root path shorter than /wasmvoice/");
+    const buf = fs.readFileSync(file);
+    for (let i = buf.indexOf(from); i !== -1; i = buf.indexOf(from, i + to.length)) to.copy(buf, i);
+    fs.writeFileSync(file, buf);
+  ' "$out/audiocpp_cli.wasm" "$ROOT"
+  if LC_ALL=C grep -l -a -F "$ROOT" "$out"/*; then echo "the files above hold $ROOT" >&2; exit 1; fi
   for f in "$out"/*; do
     printf '%s  %s bytes\n' "$f" "$(stat -f %z "$f")"
   done
