@@ -50,7 +50,11 @@ async function start() {
   let rendered = 0;
   let selecting = 0;
 
-  const player = createPlayer();
+  // A function patch in the shelf's per-book chain: the converter's checkpoints in the same book stay.
+  // A save after the book was removed rejects; the position is gone with the book.
+  const player = createPlayer({
+    onPosition: (id, position) => { shelf.update(id, () => ({ position })).catch(() => {}); },
+  });
   const view = createShelfView({
     onSelect: (item) => select(item).catch((e) => tool.showError(e)),
     onRemove: (item) => remove(item).catch((e) => tool.showError(e)),
@@ -117,7 +121,7 @@ async function start() {
     const [m4a, wav] = await Promise.all([shelf.readFile(item.id, "audio.m4a"), shelf.readFile(item.id, "audio.wav")]);
     if (seq !== selecting) return;
     selectedId = item.id;
-    player.show({ title: item.title, m4a, wav, play: true });
+    player.playNarration({ title: item.title, m4a, wav, play: true });
     refreshLater();
   }
 

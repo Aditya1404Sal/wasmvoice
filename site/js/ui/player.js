@@ -1,55 +1,277 @@
-// The player bar at the bottom: the selected narration, its audio and its two downloads.
+// The player bar at the bottom: a narration, or the chapters of a book in sequence, with 15 second
+// jumps, a speed, a seek bar, the stored book position and the lock screen controls (Media Session).
+import {
+  SPEEDS, SKIP_SECONDS, SAVE_EVERY_SECONDS, nextChapter, previousChapter, skipTo, formatClock,
+} from "../player/playback.js";
+
 const $ = (id) => document.getElementById(id);
 const HINT = "Select a narration on the shelf to play it.";
+const SPEED_KEY = "wasmvoice.speed";
 
 /** A download name from the title: letters, digits, spaces, "_" and "-" only. */
 const fileBase = (title) => title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slice(0, 60) || "narration";
 
-export function createPlayer() {
+/**
+ * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
+ * @param {{ onPosition: (bookId: string, position: { chapter: number, seconds: number }) => void }} options
+ */
+export function createPlayer({ onPosition }) {
   const title = $("player-title");
   const audio = $("audio");
+  const playButton = $("play");
+  const back = $("back15");
+  const forward = $("forward15");
+  const seek = $("seek");
+  const clock = $("clock");
+  const speed = $("speed");
   const m4aLink = $("download-m4a");
   const wavLink = $("download-wav");
-  /** @type {string[]} the object URLs in use */
-  let urls = [];
+  const session = "mediaSession" in navigator ? navigator.mediaSession : null;
 
-  const revoke = (list) => { for (const url of list) URL.revokeObjectURL(url); };
+  /** @type {{ audio: string | null, wav: string | null, cover: string | null }} the object URLs in use */
+  const urls = { audio: null, wav: null, cover: null };
+  /** @type {{ id: string, item: ShelfItem, chapter: number, readChapter: (index: number) => Promise<Blob> } | null} */
+  let book = null;
+  let narration = false;
+  // A newer play call or clear() makes an older chapter read that is still running come to nothing.
+  let loading = 0;
+  /** @type {{ seconds: number, play: boolean } | null} what to do when the loaded file's metadata is known */
+  let pending = null;
+  // True from the loaded file's metadata on: before that, audio.currentTime is not a place in the book.
+  let ready = false;
+  let savedAt = 0;
+
+  /** Replaces one object URL; the old one is revoked. */
+  function setUrl(name, blob, type) {
+    const old = urls[name];
+    urls[name] = blob ? URL.createObjectURL(type ? new Blob([blob], { type }) : blob) : null;
+    if (old) URL.revokeObjectURL(old);
+    return urls[name];
+  }
+
+  const chapterTitle = () => `${book.chapter + 1} · ${book.item.chapters[book.chapter].title}`;
+
+  function save() {
+    if (!book || !ready) return;
+    savedAt = audio.currentTime;
+    onPosition(book.id, { chapter: book.chapter, seconds: audio.currentTime });
+  }
+
+  /** Before the player loads other audio: a book that plays keeps its place. */
+  function leave() {
+    if (!audio.paused) save();
+  }
+
+  function setMetadata(metadata) {
+    if (session) session.metadata = metadata ? new MediaMetadata(metadata) : null;
+  }
+
+  function positionState() {
+    if (!session?.setPositionState || !Number.isFinite(audio.duration)) return;
+    try {
+      session.setPositionState({
+        duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration),
+      });
+    } catch { /* a browser that refuses the state still plays */ }
+  }
+
+  function setHandler(action, handler) {
+    try {
+      session?.setActionHandler(action, handler);
+    } catch { /* an action this browser does not know */ }
+  }
+
+  function setControls(on) {
+    for (const el of [playButton, back, forward, seek]) el.disabled = !on;
+  }
+
+  const syncPlay = () => { playButton.textContent = audio.paused ? "Play" : "Pause"; };
+
+  function syncTime() {
+    const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+    seek.max = String(duration);
+    seek.value = String(Math.min(audio.currentTime, duration));
+    clock.textContent = `${formatClock(audio.currentTime)} / ${formatClock(duration)}`;
+  }
+
+  function jump(delta) {
+    if (Number.isFinite(audio.duration)) audio.currentTime = skipTo(audio.currentTime, delta, audio.duration);
+  }
+
+  function load(src, start) {
+    ready = false;
+    pending = start;
+    audio.src = src;
+    setControls(true);
+    syncPlay();
+  }
+
+  function showLinks(show) {
+    for (const link of [m4aLink, wavLink]) {
+      link.hidden = !show;
+      if (!show) link.removeAttribute("href");
+    }
+  }
+
+  /** Loads one chapter of a book; `item`, `readChapter` and `cover` default to the book in play. */
+  async function openChapter({ item = book.item, chapter, seconds = 0, readChapter = book.readChapter, cover = null, play = true }) {
+    const seq = ++loading;
+    const file = await readChapter(chapter);
+    if (seq !== loading) return;
+    leave();
+    if (book?.id !== item.id) setUrl("cover", cover);
+    book = { id: item.id, item, chapter, readChapter };
+    narration = false;
+    setUrl("wav", null);
+    showLinks(false);
+    title.textContent = chapterTitle();
+    title.classList.remove("muted");
+    setMetadata({
+      title: item.chapters[chapter].title,
+      artist: item.author ?? "",
+      album: item.title,
+      artwork: urls.cover ? [{ src: urls.cover }] : [],
+    });
+    setHandler("previoustrack", () => goTo(previousChapter(book.item.chapters, book.chapter)));
+    setHandler("nexttrack", () => goTo(nextChapter(book.item.chapters, book.chapter)));
+    load(setUrl("audio", file, "audio/mp4"), { seconds, play });
+  }
+
+  function goTo(chapter) {
+    if (book && chapter !== null) openChapter({ chapter }).catch((e) => console.error(e));
+  }
+
+  /** At the end of a chapter: the next ready chapter plays, or the bar says why it stopped. */
+  function goOn() {
+    const next = nextChapter(book.item.chapters, book.chapter);
+    if (next !== null) return goTo(next);
+    title.textContent = book.chapter + 1 < book.item.chapters.length
+      ? `Chapter ${book.chapter + 2} is not ready yet.`
+      : "The end of the book.";
+  }
+
+  function play() {
+    if (!audio.src) return;
+    if (book && audio.ended) goOn();
+    else audio.play().catch(() => {});
+  }
+
+  for (const value of SPEEDS) speed.add(new Option(`${value}x`, String(value)));
+  const stored = Number(localStorage.getItem(SPEED_KEY));
+  speed.value = String(SPEEDS.includes(stored) ? stored : 1);
+  audio.defaultPlaybackRate = audio.playbackRate = Number(speed.value);
+  speed.onchange = () => {
+    // The default rate holds when the next file loads.
+    audio.defaultPlaybackRate = audio.playbackRate = Number(speed.value);
+    localStorage.setItem(SPEED_KEY, speed.value);
+  };
+
+  playButton.onclick = () => (audio.paused ? play() : audio.pause());
+  back.onclick = () => jump(-SKIP_SECONDS);
+  forward.onclick = () => jump(SKIP_SECONDS);
+  seek.oninput = () => {
+    if (Number.isFinite(audio.duration)) audio.currentTime = Number(seek.value);
+  };
+
+  audio.addEventListener("loadedmetadata", () => {
+    const start = pending;
+    pending = null;
+    if (start?.seconds) audio.currentTime = Math.min(start.seconds, audio.duration);
+    ready = true;
+    savedAt = audio.currentTime;
+    positionState();
+    syncTime();
+    if (start?.play) {
+      audio.play().catch(() => {});
+      save();
+    }
+  });
+  audio.addEventListener("play", () => {
+    if (book) title.textContent = chapterTitle();
+    syncPlay();
+  });
+  audio.addEventListener("pause", () => {
+    syncPlay();
+    save();
+  });
+  audio.addEventListener("ended", () => {
+    if (book) goOn();
+  });
+  audio.addEventListener("timeupdate", () => {
+    syncTime();
+    if (!audio.paused && Math.abs(audio.currentTime - savedAt) >= SAVE_EVERY_SECONDS) save();
+  });
+  for (const event of ["durationchange", "emptied"]) audio.addEventListener(event, () => { syncTime(); syncPlay(); });
+  for (const event of ["ratechange", "seeked"]) audio.addEventListener(event, positionState);
+
+  setHandler("play", play);
+  setHandler("pause", () => audio.pause());
+  setHandler("seekbackward", () => jump(-SKIP_SECONDS));
+  setHandler("seekforward", () => jump(SKIP_SECONDS));
+  setHandler("seekto", ({ seekTime }) => {
+    if (Number.isFinite(audio.duration)) audio.currentTime = skipTo(seekTime, 0, audio.duration);
+  });
+  setControls(false);
+  syncTime();
 
   return {
     /** @param {{ title: string, m4a: Blob, wav: Blob, play?: boolean }} narration */
-    show({ title: name, m4a, wav, play = false }) {
-      const old = urls;
-      const m4aUrl = URL.createObjectURL(new Blob([m4a], { type: "audio/mp4" }));
-      const wavUrl = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
-      urls = [m4aUrl, wavUrl];
+    playNarration({ title: name, m4a, wav, play = true }) {
+      ++loading;
+      leave();
+      book = null;
+      narration = true;
+      setUrl("cover", null);
+      const src = setUrl("audio", m4a, "audio/mp4");
       const base = fileBase(name);
-
+      m4aLink.href = src;
+      m4aLink.download = `${base}.m4a`;
+      wavLink.href = setUrl("wav", wav, "audio/wav");
+      wavLink.download = `${base}.wav`;
+      showLinks(true);
       title.textContent = name;
       title.classList.remove("muted");
-      audio.src = m4aUrl;
-      audio.hidden = false;
-      m4aLink.href = m4aUrl;
-      m4aLink.download = `${base}.m4a`;
-      wavLink.href = wavUrl;
-      wavLink.download = `${base}.wav`;
-      m4aLink.hidden = wavLink.hidden = false;
-      revoke(old);
-      if (play) audio.play().catch(() => {});
+      setMetadata({ title: name });
+      setHandler("previoustrack", null);
+      setHandler("nexttrack", null);
+      load(src, { seconds: 0, play });
+    },
+
+    /**
+     * @param {{ item: ShelfItem, chapter: number, seconds?: number, readChapter: (index: number) => Promise<Blob>,
+     *   cover: Blob | null, play?: boolean }} options
+     */
+    playBook: (options) => openChapter(options),
+
+    /** @param {ShelfItem} item new chapter states of the book in play */
+    update(item) {
+      if (book?.id === item.id) book.item = item;
     },
 
     clear() {
+      ++loading;
+      book = null;
+      narration = false;
+      pending = null;
+      ready = false;
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
-      audio.hidden = true;
-      for (const link of [m4aLink, wavLink]) {
-        link.removeAttribute("href");
-        link.hidden = true;
-      }
-      revoke(urls);
-      urls = [];
+      for (const name of Object.keys(urls)) setUrl(name, null);
+      showLinks(false);
       title.textContent = HINT;
       title.classList.add("muted");
+      setMetadata(null);
+      setHandler("previoustrack", null);
+      setHandler("nexttrack", null);
+      setControls(false);
+      syncTime();
+    },
+
+    /** @returns {{ kind: "narration" } | { kind: "book", id: string, chapter: number } | null} */
+    current() {
+      if (book) return { kind: "book", id: book.id, chapter: book.chapter };
+      return narration ? { kind: "narration" } : null;
     },
   };
 }

@@ -45,9 +45,17 @@
 
   <footer id="player" class="player">
     <span id="player-title" class="player-title muted">Select a narration on the shelf to play it.</span>
-    <audio id="audio" controls hidden></audio>
+    <div class="player-buttons">
+      <button id="back15" type="button" disabled>Back 15 s</button>
+      <button id="play" class="primary" type="button" disabled>Play</button>
+      <button id="forward15" type="button" disabled>Forward 15 s</button>
+    </div>
+    <input id="seek" class="seek" type="range" min="0" max="0" step="any" value="0" aria-label="Place in the audio" disabled>
+    <span id="clock" class="clock">00:00 / 00:00</span>
+    <label class="small">Speed <select id="speed"></select></label>
     <a id="download-m4a" hidden>Download M4A</a>
     <a id="download-wav" hidden>Download WAV</a>
+    <audio id="audio" hidden></audio>
   </footer>
 </div>
 </body>

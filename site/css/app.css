@@ -131,7 +131,11 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem;
   background: var(--panel);
 }
 .player-title { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.player audio { flex: 2 1 260px; min-width: 0; }
+.player-buttons { display: flex; gap: 6px; }
+.player-buttons button { min-width: 4.5em; }
+.seek { flex: 2 1 200px; min-width: 0; accent-color: var(--accent); }
+.clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.player select { margin-left: 6px; }
 
 .loading, .unsupported { max-width: 640px; margin: 40px auto; padding: 0 20px; }
 

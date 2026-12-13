@@ -6,13 +6,9 @@ import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
 import {
   READY, STOPPED, js, sleep, openTextTool, watchStatus, waitForEnd, shelfRows, poll, waitForShelf, mark, storageMb,
 } from "./helpers.mjs";
+import { TEST_TEXT, TEST_TITLE as ENGLISH_TITLE } from "./texts.mjs";
 
-const PARAGRAPH = "The lighthouse keeper climbed the narrow stairs each evening, counting every step out of habit. " +
-  "At the top he lit the great lamp, and its slow beam swept across the dark water, guiding the fishing boats safely home through the cold autumn fog.";
-const TEST_TEXT = [PARAGRAPH, PARAGRAPH, PARAGRAPH].join("\n\n");
 const FRENCH = "Le gardien du phare montait chaque soir l’escalier étroit, en comptant chaque marche par habitude.";
-// The shelf's title rule: the first 40 characters, then "…".
-const ENGLISH_TITLE = TEST_TEXT.replace(/\s+/g, " ").slice(0, 40) + "…";
 
 const MODEL_LINE = /^Getting the voice model: (\d+) of 298 MB \(one time\)$/;
 const ENGLISH_STATE = /^ready · (\d+ s|\d+ min \d+ s) · English$/;

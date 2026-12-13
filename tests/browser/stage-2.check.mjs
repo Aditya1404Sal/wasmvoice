@@ -4,6 +4,24 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
+import { READY, js, mark, openTextTool, poll, waitForEnd, watchStatus } from "./helpers.mjs";
+import { TEST_TEXT, TEST_TITLE } from "./texts.mjs";
+
+const AUDIO = `document.getElementById("audio")`;
+const audioTime = (page) => page.eval(`${AUDIO}.currentTime`);
+
+/** Waits until the player plays and #play says Pause. */
+const waitUntilPlaying = (page) => page.waitFor(
+  `!${AUDIO}.paused && ${AUDIO}.currentTime > 0 && document.getElementById("play").textContent === "Pause"`,
+  { timeout: 10_000, what: "the player to play, with #play saying Pause" });
+
+/** Clicks a jump button on the paused player and returns the time before and after. */
+async function jumpWith(page, button) {
+  const before = await audioTime(page);
+  await page.click(button);
+  const after = await poll(() => audioTime(page), (t) => Math.abs(t - before) > 1, `${button} to move the time`, 5000);
+  return { before, after };
+}
 
 const SWIFT = "/usr/bin/swift";
 const READ_CHAPTERS = new URL("../helpers/read-chapters.swift", import.meta.url).pathname;
@@ -99,6 +117,54 @@ export const checks = [
       } else {
         log("no swift: the chapter titles are not read back");
       }
+    },
+  },
+  {
+    name: "the player: play, pause, 15 seconds, speed and seek",
+    timeout: 300_000,
+    async run({ page, site, assert, log }) {
+      await openTextTool(page, site);
+      await page.fill("#text", TEST_TEXT);
+      await watchStatus(page);
+      await page.click("#make");
+      const end = await waitForEnd(page, 180_000);
+      assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
+
+      await waitUntilPlaying(page);
+      await page.click("#play");
+      await page.waitFor(`${AUDIO}.paused && document.getElementById("play").textContent === "Play"`,
+        { timeout: 5000, what: "#play to pause the audio and say Play" });
+
+      const duration = await page.eval(`${AUDIO}.duration`);
+      assert.ok(duration > (await audioTime(page)) + 16, `the narration has ${duration} s, too short for a 15 s jump`);
+      const ahead = await jumpWith(page, "#forward15");
+      assert.ok(Math.abs(ahead.after - ahead.before - 15) <= 0.5, `forward: ${ahead.before} s -> ${ahead.after} s`);
+      const behind = await jumpWith(page, "#back15");
+      assert.ok(Math.abs(behind.before - behind.after - 15) <= 0.5, `back: ${behind.before} s -> ${behind.after} s`);
+      log(`${duration.toFixed(1)} s; forward ${ahead.before.toFixed(2)} -> ${ahead.after.toFixed(2)} s, back -> ${behind.after.toFixed(2)} s`);
+
+      await page.choose("#speed", "1.5");
+      assert.equal(await page.eval(`${AUDIO}.playbackRate`), 1.5);
+      await page.reload();
+      await page.waitFor(`document.getElementById("app")?.hidden === false`, { what: "the page to start again" });
+      assert.equal(await page.eval(`document.getElementById("speed").selectedOptions[0].textContent`), "1.5x");
+      // The reloaded player is empty: select the narration again; it plays at the stored speed.
+      await page.click(await mark(page,
+        `[...document.querySelectorAll("#shelf-list .item-title")].find((b) => b.textContent === ${js(TEST_TITLE)})`, "narration"));
+      await waitUntilPlaying(page);
+      assert.equal(await page.eval(`${AUDIO}.playbackRate`), 1.5);
+      await page.choose("#speed", "1");
+      assert.equal(await page.eval(`${AUDIO}.playbackRate`), 1);
+
+      const max = Number(await page.eval(`document.getElementById("seek").max`));
+      await page.fill("#seek", String(max / 2));
+      const middle = await page.eval(`({ time: ${AUDIO}.currentTime, duration: ${AUDIO}.duration })`);
+      assert.ok(Math.abs(middle.time - middle.duration / 2) <= 1, `after the seek: ${middle.time} s of ${middle.duration} s`);
+
+      assert.equal(await page.eval(`navigator.mediaSession.metadata?.title`), TEST_TITLE);
+      const clock = await page.text("#clock");
+      assert.match(clock, /^\d\d:\d\d \/ \d\d:\d\d$/);
+      log(`seek to ${middle.time.toFixed(2)} of ${middle.duration.toFixed(2)} s; clock ${clock}`);
     },
   },
 ];
