@@ -15,7 +15,7 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SITE_DIR = join(REPO, "site");
 const CHECK_DIR = join(REPO, "tests", "browser");
 const REPORT_DIR = join(REPO, ".browser-report");
-const MIRROR_DIR = join(homedir(), "Desktop", "audiobook-spike", "models");
+export const MIRROR_DIR = join(homedir(), "Desktop", "audiobook-spike", "models");
 const MIRROR_KEY = "wasmvoice.mirror";
 // The owner's own site server; the runner never uses it.
 const OWNER_PORT = 8590;
