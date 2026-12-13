@@ -1,0 +1,159 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { createModelStore, ModelStoreError } from "../site/js/store/model-store.js";
+import { createFakeStorage } from "./helpers/fake-storage.mjs";
+
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+const URL1 = "https://huggingface.co/x/y/resolve/abc/file.gguf";
+const data = new Uint8Array(randomBytes(5000));
+const entryFor = (over = {}) => ({
+  id: "m",
+  files: [{ url: URL1, bytes: data.length, sha256: sha(data), mount: "/model/file.gguf", ...over }],
+});
+
+/** Serves bodies by URL; honours "Range: bytes=N-" unless ignoreRange; cutAfter errors the body stream. */
+function fakeFetch(files, { cutAfter, ignoreRange } = {}) {
+  const requests = [];
+  const fn = async (url, init = {}) => {
+    const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+    requests.push({ url, headers });
+    const body = files[url];
+    if (!body) return new Response(null, { status: 404 });
+    let start = 0, status = 200;
+    const m = /^bytes=(\d+)-$/.exec(headers.range ?? "");
+    if (m && !ignoreRange) { start = Number(m[1]); status = 206; }
+    const slice = body.subarray(start);
+    let pos = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (init.signal?.aborted) return controller.error(new DOMException("aborted", "AbortError"));
+        if (cutAfter !== undefined && pos >= cutAfter) return controller.error(new TypeError("network lost"));
+        if (pos >= slice.length) return controller.close();
+        const end = Math.min(pos + 500, slice.length, cutAfter ?? Infinity);
+        controller.enqueue(slice.subarray(pos, end));
+        pos = end;
+      },
+    });
+    return new Response(stream, { status });
+  };
+  fn.requests = requests;
+  return fn;
+}
+
+const bytesOf = async (blob) => new Uint8Array(await blob.arrayBuffer());
+
+test("it downloads, stores and returns the file", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  const out = await store.ensure(entryFor());
+  assert.equal(out[0].mount, "/model/file.gguf");
+  assert.deepEqual(await bytesOf(out[0].blob), data);
+  assert.deepEqual(await storage.readJson("models/m/file.gguf.ok.json"), { bytes: 5000, sha256: sha(data) });
+  assert.equal(await store.isStored(entryFor()), true);
+});
+
+test("a second ensure makes no request", async () => {
+  const f = fakeFetch({ [URL1]: data });
+  const store = createModelStore({ storage: createFakeStorage(), fetchFn: f });
+  await store.ensure(entryFor());
+  await store.ensure(entryFor());
+  assert.equal(f.requests.length, 1);
+});
+
+test("a cut download continues with a range request", async () => {
+  const storage = createFakeStorage();
+  const cut = fakeFetch({ [URL1]: data }, { cutAfter: 1000 });
+  await assert.rejects(createModelStore({ storage, fetchFn: cut }).ensure(entryFor()), { code: "http" });
+  assert.equal(await storage.size("models/m/file.gguf"), 1000);
+  const f = fakeFetch({ [URL1]: data });
+  const out = await createModelStore({ storage, fetchFn: f }).ensure(entryFor());
+  assert.equal(f.requests[0].headers.range, "bytes=1000-");
+  assert.deepEqual(await bytesOf(out[0].blob), data);
+});
+
+test("a server that ignores the range starts again from zero", async () => {
+  const storage = createFakeStorage();
+  await assert.rejects(createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }, { cutAfter: 1000 }) }).ensure(entryFor()), { code: "http" });
+  const f = fakeFetch({ [URL1]: data }, { ignoreRange: true });
+  const out = await createModelStore({ storage, fetchFn: f }).ensure(entryFor());
+  assert.equal(f.requests[0].headers.range, "bytes=1000-");
+  assert.equal(await storage.size("models/m/file.gguf"), 5000);
+  assert.deepEqual(await bytesOf(out[0].blob), data);
+});
+
+test("a wrong hash is refused and the file is removed", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  await assert.rejects(store.ensure(entryFor({ sha256: "0".repeat(64) })), { code: "hash" });
+  assert.equal(await storage.size("models/m/file.gguf"), null);
+  assert.equal(await storage.size("models/m/file.gguf.ok.json"), null);
+});
+
+test("a wrong size is refused", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  await assert.rejects(store.ensure(entryFor({ bytes: 4000 })), { code: "size" });
+  assert.equal(await storage.size("models/m/file.gguf.ok.json"), null);
+});
+
+test("a full device gives the quota error and keeps the part", async () => {
+  const storage = createFakeStorage({ quotaBytes: 2000 });
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  await assert.rejects(store.ensure(entryFor()), (e) => e instanceof ModelStoreError && e.code === "quota");
+  assert.equal(await storage.size("models/m/file.gguf"), 2000);
+});
+
+test("an abort gives the aborted error and keeps the part", async () => {
+  const storage = createFakeStorage();
+  const ac = new AbortController();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  await assert.rejects(
+    store.ensure(entryFor(), { signal: ac.signal, onProgress: (p) => { if (p.loadedBytes >= 1000) ac.abort(); } }),
+    { code: "aborted" });
+  const kept = await storage.size("models/m/file.gguf");
+  assert.ok(kept >= 1000 && kept < 5000);
+});
+
+test("a stopped download flushes its part", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }, { cutAfter: 1000 }) });
+  await assert.rejects(store.ensure(entryFor()), { code: "http" });
+  const log = storage.flushLog.filter((f) => f.path === "models/m/file.gguf");
+  assert.ok(log.length > 0);
+  const last = storage.flushLog.at(-1);
+  assert.equal(last.path, "models/m/file.gguf");
+  assert.equal(last.appends, storage.lastAppendIndex.get("models/m/file.gguf"));
+  assert.equal(last.size, 1000);
+});
+
+test("rewriteUrl changes the request URL", async () => {
+  const f = fakeFetch({ "https://mirror.test/file.gguf": data });
+  const store = createModelStore({ storage: createFakeStorage(), fetchFn: f, rewriteUrl: () => "https://mirror.test/file.gguf" });
+  await store.ensure(entryFor());
+  assert.equal(f.requests[0].url, "https://mirror.test/file.gguf");
+});
+
+test("a site file with sha256 null is checked by size only", async () => {
+  const site = new Uint8Array(300).fill(7);
+  const entry = { id: "m", files: [{ url: "engine/k/data.bin", bytes: 300, sha256: null, mount: "/d.bin" }] };
+  const store = createModelStore({ storage: createFakeStorage(), fetchFn: fakeFetch({ "engine/k/data.bin": site }) });
+  const out = await store.ensure(entry);
+  assert.deepEqual(await bytesOf(out[0].blob), site);
+});
+
+test("remove deletes the files and the markers", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  await store.ensure(entryFor());
+  await store.remove(entryFor());
+  assert.deepEqual(await storage.list("models/m/"), []);
+  assert.equal(await store.isStored(entryFor()), false);
+});
+
+test("progress reports the loaded bytes up to the total", async () => {
+  const events = [];
+  const store = createModelStore({ storage: createFakeStorage(), fetchFn: fakeFetch({ [URL1]: data }) });
+  await store.ensure(entryFor(), { onProgress: (p) => events.push(p) });
+  assert.deepEqual(events.at(-1), { file: "file.gguf", loadedBytes: 5000, totalBytes: 5000 });
+});
