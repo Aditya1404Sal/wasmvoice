@@ -12,10 +12,15 @@ import { stageSite } from "./stage-site.mjs";
 
 const DEPLOY_DIR = fileURLToPath(new URL(".", import.meta.url));
 const REPO = join(DEPLOY_DIR, "..");
-const TARGETS = {
-  test: { name: "wasmvoice-test", config: join(DEPLOY_DIR, "wrangler.test.jsonc") },
-  live: { name: "wasmvoice", config: join(DEPLOY_DIR, "wrangler.live.jsonc") },
+export const TARGETS = {
+  test: { name: "wasmvoice-test", domain: "test.wasmvoice.com", config: join(DEPLOY_DIR, "wrangler.test.jsonc") },
+  live: { name: "wasmvoice", domain: "wasmvoice.com", config: join(DEPLOY_DIR, "wrangler.live.jsonc") },
 };
+// The only keys a Worker config may have. Anything else (account_id, zone_id, env, main, vars, ...) changes where or
+// what wrangler deploys, so the guard refuses it.
+const CONFIG_KEYS = ["name", "compatibility_date", "assets", "workers_dev", "preview_urls", "routes"];
+// Names of variables that point wrangler's requests at a proxy or change how it checks TLS certificates (any case).
+const NETWORK_VARS = /^(https?_proxy|all_proxy|no_proxy|node_tls_reject_unauthorized|node_extra_ca_certs|ssl_cert_file|ssl_cert_dir)$/i;
 
 /** Parses JSONC (comments and trailing commas allowed) and throws on a duplicate key in any object. */
 export function parseJsonc(text) {
@@ -80,16 +85,27 @@ export function parseJsonc(text) {
   return result;
 }
 
-/** @returns {string[]} the reasons the config is not the one for `workerName` (empty when fine) */
-export function configProblems(text, workerName) {
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const hasOnlyKeys = (o, keys) => isObject(o) && Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k));
+
+/**
+ * @param {string} text the config file
+ * @param {{ name: string, domain: string }} target an entry of TARGETS
+ * @returns {string[]} the reasons the config is not exactly the one for `target` (empty when fine)
+ */
+export function configProblems(text, target) {
   let c;
   try { c = parseJsonc(text); } catch (e) { return [e.message]; }
-  const problems = [];
-  if (c === null || typeof c !== "object" || Array.isArray(c)) return ["the config is not an object"];
-  if (c.name !== workerName) problems.push(`name is not ${workerName}`);
-  if ("env" in c) problems.push("an env block");
-  if ("main" in c) problems.push("a main key");
-  if (c.assets?.directory !== "../.deploy/site") problems.push('assets.directory is not "../.deploy/site"');
+  if (!isObject(c)) return ["the config is not an object"];
+  const problems = Object.keys(c).filter((k) => !CONFIG_KEYS.includes(k)).map((k) => `a key that is not allowed: ${k}`);
+  if (c.name !== target.name) problems.push(`name is not ${target.name}`);
+  if (typeof c.compatibility_date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(c.compatibility_date)) problems.push("compatibility_date is not a date");
+  if (!hasOnlyKeys(c.assets, ["directory"]) || c.assets.directory !== "../.deploy/site") problems.push('assets is not exactly { "directory": "../.deploy/site" }');
+  if (c.workers_dev !== false) problems.push("workers_dev is not false");
+  if (c.preview_urls !== false) problems.push("preview_urls is not false");
+  const route = Array.isArray(c.routes) && c.routes.length === 1 ? c.routes[0] : null;
+  if (!hasOnlyKeys(route, ["pattern", "custom_domain"]) || route.pattern !== target.domain || route.custom_domain !== true)
+    problems.push(`routes is not exactly [{ "pattern": "${target.domain}", "custom_domain": true }]`);
   return problems;
 }
 
@@ -114,8 +130,8 @@ async function main(args) {
     console.error("usage: wr.sh deploy|versions test|live");
     return 2;
   }
-  const { name, config } = TARGETS[target];
-  const problems = configProblems(readFileSync(config, "utf8"), name);
+  const { config } = TARGETS[target];
+  const problems = configProblems(readFileSync(config, "utf8"), TARGETS[target]);
   if (problems.length) { console.error(`wr.sh: refusing ${config.slice(DEPLOY_DIR.length)}: ${problems.join(", ")}`); return 2; }
 
   // Wrangler loads .env files from its working folder; none may exist where we or it could look.
@@ -130,8 +146,8 @@ async function main(args) {
   if (!token || !account) { console.error("wr.sh: the env file has no CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID"); return 3; }
 
   if (verb === "deploy") {
-    try { stageSite(); } catch (e) { console.error(`wr.sh: staging failed: ${e.message}`); return 1; }
-    const findings = scan({ dir: join(DEPLOY_DIR, "../.deploy/site"), envFile, requireEnv: true });
+    try { stageSite(target); } catch (e) { console.error(`wr.sh: staging failed: ${e.message}`); return 1; }
+    const findings = await scan({ dir: join(DEPLOY_DIR, "../.deploy/site"), envFile, requireEnv: true });
     if (findings.length) {
       for (const f of findings) console.error(f);
       console.error("wr.sh: the scan found something; nothing was deployed");
@@ -139,10 +155,11 @@ async function main(args) {
     }
   }
 
-  // A clean environment: nothing that changes wrangler's target or login comes from the caller.
+  // A clean environment: nothing that changes wrangler's target or login, or where its requests (with the token) go
+  // and which certificates it trusts, comes from the caller.
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (/^(CLOUDFLARE_|CF_|WRANGLER_|NODE_OPTIONS$)/.test(k)) continue;
+    if (/^(CLOUDFLARE_|CF_|WRANGLER_|NODE_OPTIONS$)/.test(k) || NETWORK_VARS.test(k)) continue;
     env[k] = v;
   }
   Object.assign(env, { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: "false" });

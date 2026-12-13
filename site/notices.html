@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Notices - wasmvoice</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body class="doc">
@@ -24,8 +25,8 @@
     <h3>audio.cpp (the engine)</h3>
     <ul>
       <li>Licence: <a href="/licenses/audio.cpp-Apache-2.0.txt">Apache-2.0</a></li>
-      <li>Source: <a href="https://github.com/0xShug0/audio.cpp/tree/5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222">audio.cpp at commit 5c3becb</a></li>
-      <li>Credit: the audio.cpp authors. The engine runs here as WebAssembly, built with the files at <a href="/source/build.sh">/source/build.sh</a> and <a href="/source/families.json">/source/families.json</a>.</li>
+      <li>Source: on this site, at <a href="/source/index.html">/source/</a>. Upstream: <a href="https://github.com/0xShug0/audio.cpp/tree/5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222">audio.cpp at commit 5c3becb</a>.</li>
+      <li>Credit: the audio.cpp authors. The engine runs here as WebAssembly, built with the files at <a href="/source/build.sh">/source/build.sh</a> and <a href="/source/families.json">/source/families.json</a>. The libraries inside the engine files are listed below, under <a href="#parts">Parts inside the engine files</a>.</li>
     </ul>
   </section>
 
@@ -36,8 +37,8 @@
       <li>Licence: <a href="/licenses/espeak-ng-GPL-3.0.txt">GPL-3.0-or-later</a>. Parts of it have other licences: <a href="/licenses/espeak-ng-COPYING.APACHE.txt">Apache</a>, <a href="/licenses/espeak-ng-COPYING.BSD2.txt">BSD-2-Clause</a> and <a href="/licenses/espeak-ng-COPYING.UCD.txt">UCD</a>.</li>
       <li>It gives Kokoro its pronunciation. It is linked into one file set only: the Kokoro engine in <code>engine/kokoro_tts/</code> (<code>audiocpp_cli.wasm</code>, <code>audiocpp_cli.js</code> and <code>espeak-ng-data.bin</code>). Those files are distributed under the terms of the GPL-3.0. The other engines do not contain eSpeak-ng.</li>
       <li>It is changed. It is eSpeak-ng 1.52.0 with the small changes that audio.cpp's build makes for the browser (the file <code>cmake/espeak_patch.cmake</code> at audio.cpp commit 5c3becb).</li>
-      <li>Source: <a href="https://github.com/espeak-ng/espeak-ng/tree/1.52.0">eSpeak-ng 1.52.0</a></li>
-      <li>Corresponding Source of the Kokoro engine files: the eSpeak-ng 1.52.0 source (link above), audio.cpp at commit 5c3becb, which holds the changes, and our build files: <a href="/source/build.sh">build.sh</a> and <a href="/source/families.json">families.json</a>.</li>
+      <li>Source: on this site, at <a href="/source/index.html">/source/</a>: the original eSpeak-ng 1.52.0 tarball the build used. Upstream: <a href="https://github.com/espeak-ng/espeak-ng/tree/1.52.0">eSpeak-ng 1.52.0</a>.</li>
+      <li>Corresponding Source of the Kokoro engine files, all on this site at <a href="/source/index.html">/source/</a>: the eSpeak-ng 1.52.0 source, audio.cpp at commit 5c3becb, which holds the changes, and our build files: <a href="/source/build.sh">build.sh</a> and <a href="/source/families.json">families.json</a>.</li>
       <li>Credit: the eSpeak-ng authors.</li>
     </ul>
   </section>
@@ -48,9 +49,54 @@
     <ul>
       <li>Licence: <a href="/codec/aac/LICENSE.LGPL-2.1.txt">LGPL-2.1-or-later</a></li>
       <li>It makes the M4A and M4B files. It is in its own file, <code>codec/aac/aac.wasm</code>, with <a href="/codec/aac/aac.js">aac.js</a>. The source is unmodified.</li>
-      <li>Source: <a href="https://github.com/FFmpeg/FFmpeg/tree/n9.1">FFmpeg n9.1</a>. The version and the build are written in <a href="/codec/aac/README.txt">codec/aac/README.txt</a>.</li>
+      <li>Source: on this site, at <a href="/source/index.html">/source/</a>. Upstream: <a href="https://github.com/FFmpeg/FFmpeg/tree/n9.1">FFmpeg n9.1</a>. The version and the build are written in <a href="/codec/aac/README.txt">codec/aac/README.txt</a>.</li>
+      <li>Some FFmpeg files have MIT, BSD or similar licences, as <a href="/licenses/ffmpeg-LICENSE.md.txt">FFmpeg's LICENSE.md</a> says. Their notices are in those files, in the FFmpeg source on this site. In combination, the LGPL-2.1-or-later applies.</li>
       <li>Our build files: <a href="/source/aac-build.sh">aac-build.sh</a>, <a href="/source/aac_shim.c">aac_shim.c</a> and <a href="/source/ffmpeg.json">ffmpeg.json</a>.</li>
       <li>Credit: the FFmpeg developers.</li>
+    </ul>
+  </section>
+
+  <h2 id="parts">Parts inside the engine files</h2>
+  <p>Each engine file is one program built from the parts below. Each part has its licence text on this site and its copyright line. The sources of all of them are on this site, at <a href="/source/index.html">/source/</a>.</p>
+  <section class="notice">
+    <h3>engine/supertonic/, engine/kokoro_tts/, engine/pocket_tts/ and engine/omnivoice/ (each audiocpp_cli.wasm and audiocpp_cli.js)</h3>
+    <ul>
+      <li class="part"><b>audio.cpp</b> at commit 5c3becb: <a href="/licenses/audio.cpp-Apache-2.0.txt">Apache-2.0</a>. Copyright 2026 ShugoAI LLC.</li>
+      <li class="part"><b>llama_tokenizer</b> (audio.cpp's folder external/llama_tokenizer): it has no licence file and no copyright line of its own in audio.cpp's tree, so it comes with audio.cpp under <a href="/licenses/audio.cpp-Apache-2.0.txt">Apache-2.0</a>, Copyright 2026 ShugoAI LLC.</li>
+      <li class="part"><b>ggml</b> (audio.cpp's external/ggml, with its CPU and WebGPU backends): <a href="/licenses/ggml-MIT.txt">MIT</a>. Copyright (c) 2023-2026 The ggml authors.</li>
+      <li class="part"><b>libyaml</b> 0.2.5 (external/libyaml): <a href="/licenses/libyaml-MIT.txt">MIT</a>. Copyright (c) 2017-2020 Ingy döt Net, Copyright (c) 2006-2016 Kirill Simonov.</li>
+      <li class="part"><b>cJSON</b> (external/cJSON): <a href="/licenses/cJSON-MIT.txt">MIT</a>. Copyright (c) 2009-2017 Dave Gamble and cJSON contributors.</li>
+      <li class="part"><b>utf8proc</b> 2.11.3 (external/utf8proc): <a href="/licenses/utf8proc-LICENSE.txt">MIT, with the original utf8proc licence and the Unicode data licence</a>. Copyright (c) 2014-2021 by Steven G. Johnson, Jiahao Chen, Tony Kelman, Jonas Fonseca, and other contributors; Copyright (c) 2009, 2013 Public Software Group e. V., Berlin, Germany; Copyright (c) 1991-2007 Unicode, Inc.</li>
+      <li class="part"><b>SentencePiece</b> 0.2.1 (external/sentencepiece): <a href="/licenses/sentencepiece-Apache-2.0.txt">Apache-2.0</a>. Copyright 2016 Google Inc.</li>
+      <li class="part"><b>protobuf-lite</b> (inside SentencePiece): <a href="/licenses/protobuf-lite-BSD-3-Clause.txt">BSD-3-Clause</a>. Copyright 2008 Google Inc.</li>
+      <li class="part"><b>darts-clone</b> (inside SentencePiece): <a href="/licenses/darts-clone-BSD-3-Clause.txt">BSD-3-Clause</a>. Copyright (c) 2008-2011, Susumu Yata.</li>
+      <li class="part"><b>Abseil</b> parts (inside SentencePiece): <a href="/licenses/abseil-Apache-2.0.txt">Apache-2.0</a>. Copyright 2016 Google Inc.</li>
+      <li class="part"><b>Dawn</b> emdawnwebgpu, its C++ WebGPU bindings (release v20260423.175430): <a href="/licenses/dawn-BSD-3-Clause.txt">BSD-3-Clause</a>. Copyright 2017-2025 The Dawn &amp; Tint Authors.</li>
+      <li class="part"><b>webgpu.h</b>, the WebGPU native header (in Dawn's emdawnwebgpu): <a href="/licenses/webgpu-headers-BSD-3-Clause.txt">BSD-3-Clause</a>. Copyright (c) 2019, "WebGPU native" developers.</li>
+      <li class="part"><b>Emscripten</b> 6.0.13: the JavaScript runtime in the .js file, the system libraries, and the WebGPU bindings webgpu.cpp and library_webgpu.js: <a href="/licenses/emscripten-LICENSE.txt">MIT or University of Illinois/NCSA</a>. Copyright (c) 2010-2014 Emscripten authors.</li>
+      <li class="part"><b>musl</b> libc (in Emscripten's C library): <a href="/licenses/musl-COPYRIGHT.txt">MIT</a>. Copyright © 2005-2020 Rich Felker, et al.</li>
+      <li class="part"><b>dlmalloc</b> (Emscripten's malloc), by Doug Lea: <a href="/licenses/dlmalloc-public-domain.txt">public domain</a> (CC0).</li>
+      <li class="part"><b>libc++</b> (LLVM, the C++ standard library): <a href="/licenses/llvm-libcxx-LICENSE.txt">Apache-2.0 with LLVM exceptions</a>. Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT.</li>
+      <li class="part"><b>libc++abi</b> (LLVM): <a href="/licenses/llvm-libcxxabi-LICENSE.txt">Apache-2.0 with LLVM exceptions</a>. Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT.</li>
+      <li class="part"><b>libunwind</b> (LLVM): <a href="/licenses/llvm-libunwind-LICENSE.txt">Apache-2.0 with LLVM exceptions</a>. Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT.</li>
+      <li class="part"><b>compiler-rt</b> (LLVM, builtins): <a href="/licenses/llvm-compiler-rt-LICENSE.txt">Apache-2.0 with LLVM exceptions</a>. Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT.</li>
+    </ul>
+  </section>
+  <section class="notice">
+    <h3>engine/kokoro_tts/ also holds (audiocpp_cli.wasm, audiocpp_cli.js and espeak-ng-data.bin)</h3>
+    <ul>
+      <li class="part"><b>eSpeak-ng</b> 1.52.0, changed, with its ucd-tools library (see above): <a href="/licenses/espeak-ng-GPL-3.0.txt">GPL-3.0-or-later</a>; parts of it <a href="/licenses/espeak-ng-COPYING.APACHE.txt">Apache</a>, <a href="/licenses/espeak-ng-COPYING.BSD2.txt">BSD-2-Clause</a> and <a href="/licenses/espeak-ng-COPYING.UCD.txt">UCD</a>. Copyright (C) 2005 to 2013 by Jonathan Duddington, Copyright (C) 2013-2017 Reece H. Dunn.</li>
+    </ul>
+  </section>
+  <section class="notice">
+    <h3>codec/aac/ (aac.wasm and aac.js)</h3>
+    <p>With our own aac_shim.c (see wasmvoice above).</p>
+    <ul>
+      <li class="part"><b>FFmpeg</b> n9.1, libavcodec and libavutil (the native AAC encoder only; see above): <a href="/codec/aac/LICENSE.LGPL-2.1.txt">LGPL-2.1-or-later</a> and <a href="/licenses/ffmpeg-LICENSE.md.txt">FFmpeg's LICENSE.md</a>. Copyright (c) 2000-2026 the FFmpeg developers.</li>
+      <li class="part"><b>Emscripten</b> 6.0.13: the JavaScript runtime in the .js file, the system libraries, and the WebGPU bindings webgpu.cpp and library_webgpu.js: <a href="/licenses/emscripten-LICENSE.txt">MIT or University of Illinois/NCSA</a>. Copyright (c) 2010-2014 Emscripten authors.</li>
+      <li class="part"><b>musl</b> libc (in Emscripten's C library): <a href="/licenses/musl-COPYRIGHT.txt">MIT</a>. Copyright © 2005-2020 Rich Felker, et al.</li>
+      <li class="part"><b>dlmalloc</b> (Emscripten's malloc), by Doug Lea: <a href="/licenses/dlmalloc-public-domain.txt">public domain</a> (CC0).</li>
+      <li class="part"><b>compiler-rt</b> (LLVM, builtins): <a href="/licenses/llvm-compiler-rt-LICENSE.txt">Apache-2.0 with LLVM exceptions</a>. Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT.</li>
     </ul>
   </section>
 

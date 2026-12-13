@@ -1,13 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
-import { SOURCE_FILES } from "../deploy/source-files.mjs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { SOURCE_FILES, SOURCE_INDEX } from "../deploy/source-files.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
 const cat = JSON.parse(read("site/catalogue.json"));
 const pages = { notices: read("site/notices.html"), privacy: read("site/privacy.html") };
-const served = new Set(SOURCE_FILES.map((f) => "/" + f.as));
+const served = new Set([...SOURCE_FILES.map((f) => "/" + f.as), "/" + SOURCE_INDEX]);
+
+/** @returns {string} the notices section that lists the parts inside the engine files */
+const partsSection = () => pages.notices.split('<h2 id="parts">')[1]?.split("<h2")[0] ?? "";
+/** @returns {string[]} the `<li class="part">` items of that section */
+const parts = () => [...partsSection().matchAll(/<li class="part">([\s\S]*?)<\/li>/g)].map((m) => m[1]);
 
 /** @param {string} html @returns {string[]} the local (same-site) link targets without a fragment */
 function localLinks(html) {
@@ -53,3 +58,41 @@ test("Supertonic's licence text is in site/licenses and linked from the notices"
   assert.ok(pages.notices.includes('href="/licenses/supertonic-3-OpenRAIL-M.txt"'));
 });
 test("the notices claim no open source repository", () => assert.ok(!/open source/i.test(pages.notices)));
+
+test("every part inside the engine files names its licence file, which is in the site, and a copyright line", () => {
+  assert.ok(parts().length >= 20, `only ${parts().length} parts`);
+  for (const part of parts()) {
+    const name = /<b>([^<]+)<\/b>/.exec(part)?.[1];
+    assert.ok(name, part);
+    const licences = localLinks(part).filter((l) => l.startsWith("/licenses/") || l.startsWith("/codec/aac/LICENSE"));
+    assert.ok(licences.length > 0, `${name} links no licence text`);
+    for (const l of licences) assert.ok(existsSync(new URL("site" + l, root)), `${name}: ${l} is missing`);
+    assert.match(part, /Copyright|public domain/, `${name} has no copyright line`);
+  }
+});
+test("every licence file in site/licenses is linked from the notices", () => {
+  for (const f of readdirSync(new URL("site/licenses/", root)))
+    assert.ok(pages.notices.includes(`href="/licenses/${f}"`), f);
+});
+test("the parts list covers every engine folder and the AAC encoder", () => {
+  const section = partsSection();
+  for (const family of Object.keys(JSON.parse(read("engine/families.json")).families))
+    assert.ok(section.includes(`engine/${family}/`), family);
+  assert.ok(section.includes("codec/aac/"));
+  for (const name of ["ggml", "libyaml", "cJSON", "utf8proc", "SentencePiece", "protobuf-lite", "darts-clone", "Abseil",
+    "Dawn", "Emscripten", "musl", "libc++", "compiler-rt", "eSpeak-ng", "FFmpeg"]) assert.ok(section.includes(name), name);
+});
+test("the notices and the AAC README point to the source on this site", () => {
+  assert.ok(pages.notices.includes(`href="/${SOURCE_INDEX}"`));
+  assert.ok(read("site/codec/aac/README.txt").includes(`/${SOURCE_INDEX}`));
+});
+test("every page has an icon link, so a visit asks for no favicon.ico", () => {
+  for (const page of ["site/index.html", "site/notices.html", "site/privacy.html"])
+    assert.ok(read(page).includes('<link rel="icon" href="data:,">'), page);
+});
+test("the privacy page names the host and says what Manage removes", () => {
+  assert.match(pages.privacy, /Cloudflare/);
+  assert.match(pages.privacy, /address/);
+  assert.ok(!/remove everything the site saved with the Manage button/.test(pages.privacy));
+  assert.match(pages.privacy, /Manage removes your books, narrations, voices and model files/);
+});

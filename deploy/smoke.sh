@@ -1,35 +1,63 @@
 #!/bin/bash
 # Checks a deployed site from outside. Each path is fetched once, redirects are followed (at most 2), and the final
-# answer must have the wanted status and all three isolation headers (a 404 included).
-#   smoke.sh <base URL>
+# answer must have the wanted status and all three isolation headers (a 404 included), and no NEL or Report-To header
+# (Cloudflare's Network Error Logging; if the edge adds them, the owner turns it off for the zone).
+# The test site must also answer X-Robots-Tag: noindex.
+#   smoke.sh <base URL> [test|live]      (default: test when the host starts with "test.")
 set -uo pipefail
 B=${1:?base URL}; B=${B%/}; fail=0
+T=${2:-}; [ -n "$T" ] || case "$B" in *://test.*) T=test ;; *) T=live ;; esac
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
-# probe <path> <want status>: sets SIZE, checks the status and the three headers of the final response.
+header() { echo "$H" | awk -F': ' -v n="$1" 'tolower($1)==n{print $2}'; }
+# probe <path> <want status>: sets SIZE and H (the headers of the final response) and checks them.
 probe() {
-  local raw h
+  local raw got pair name want val
   raw=$(curl -sS -L --max-redirs 2 -o /dev/null -D - -w '\nSIZE %{size_download}\n' "$B$1" | tr -d '\r')
   SIZE=$(echo "$raw" | sed -n 's/^SIZE //p')
-  h=$(echo "$raw" | awk '/^HTTP\//{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')
-  local got; got=$(echo "$h" | awk 'NR==1{print $2}')
+  H=$(echo "$raw" | awk '/^HTTP\//{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')
+  got=$(echo "$H" | awk 'NR==1{print $2}')
   [ "$got" = "$2" ] && ok "$1 status $got" || bad "$1 status: got $got, want $2"
-  local pair name want val
   for pair in cross-origin-opener-policy=same-origin cross-origin-embedder-policy=require-corp cross-origin-resource-policy=cross-origin; do
     name=${pair%%=*}; want=${pair#*=}
-    val=$(echo "$h" | awk -F': ' -v n="$name" 'tolower($1)==n{print $2}')
+    val=$(header "$name")
     [ "$val" = "$want" ] && ok "$1 $name" || bad "$1 $name: got '$val', want $want"
   done
+  for name in nel report-to; do
+    [ -z "$(header "$name")" ] && ok "$1 no $name header" || bad "$1 has a $name header (Network Error Logging is on for the zone)"
+  done
 }
+# links <path> <prefix>: the local links (href="<prefix>...") of a page, once each.
+links() { curl -sS -L --max-redirs 2 "$B$1" | grep -o "href=\"$2[^\"#]*\"" | sed 's/^href="//; s/"$//' | sort -u; }
+
 probe / 200
+if [ "$T" = test ]; then
+  [ "$(header x-robots-tag)" = noindex ] && ok "/ x-robots-tag noindex" || bad "/ x-robots-tag: got '$(header x-robots-tag)', want noindex"
+fi
 probe /notices.html 200
 probe /privacy.html 200
 probe /engine/kokoro_tts/audiocpp_cli.wasm 200
 if [ "${SIZE:-0}" -gt 0 ] && [ "${SIZE:-0}" -lt 26214400 ]; then ok "engine wasm below 25 MiB ($SIZE)"; else bad "engine wasm size ${SIZE:-0}"; fi
 probe /engine/kokoro_tts/espeak-ng-data.bin 200
+probe /engine/kokoro_tts/README.txt 200
 probe /catalogue.json 200
-probe /source/build.sh 200
+probe /source/index.html 200
 probe /no-such-file-wasmvoice-smoke 404
+# Every local file the notices link (the licence texts, the build files, the source index).
+n=0
+for l in $(links /notices.html /); do
+  [ "$l" = / ] && continue
+  probe "$l" 200; n=$((n + 1))
+done
+[ "$n" -gt 0 ] && ok "notices links checked ($n)" || bad "the notices page has no local links"
+# Every file the source index lists answers (HEAD, so the archives are not downloaded).
+n=0
+for s in $(links /source/index.html /source/); do
+  c=$(curl -sS -I -L --max-redirs 2 -o /dev/null -w '%{http_code}' "$B$s")
+  [ "$c" = 200 ] && ok "$s status 200 (HEAD)" || bad "$s status (HEAD): got $c, want 200"
+  n=$((n + 1))
+done
+[ "$n" -gt 0 ] && ok "source files checked ($n)" || bad "the source index lists no file"
 l=$(curl -sS -o /dev/null -w '%{http_code}' "$B/lab/")
 [ "$l" != 200 ] && ok "/lab/ not served ($l)" || bad "/lab/ is served"
 exit $fail

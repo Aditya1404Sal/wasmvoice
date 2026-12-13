@@ -2,16 +2,18 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import http from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stageSite, SOURCE_FILES } from "../deploy/stage-site.mjs";
-import { configProblems } from "../deploy/wr.mjs";
+import { configProblems, TARGETS } from "../deploy/wr.mjs";
+import { SOURCE_INDEX } from "../deploy/source-files.mjs";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 let tmp, out;
-before(() => { tmp = mkdtempSync(join(tmpdir(), "wasmvoice-deploy-")); out = stageSite(join(tmp, "site")); });
+before(() => { tmp = mkdtempSync(join(tmpdir(), "wasmvoice-deploy-")); out = stageSite("test", join(tmp, "site")); });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const run = (file, args, env = {}) =>
@@ -29,12 +31,13 @@ test("the deploy folder has no lab and has the source files", () => {
 test("the deploy folder names the eSpeak-ng source next to the Kokoro engine", () => {
   const text = readFileSync(join(out, "engine/kokoro_tts/README.txt"), "utf8");
   for (const s of ["eSpeak-ng 1.52.0", "GPL-3.0-or-later", "cmake/espeak_patch.cmake", "5c3becb",
-    "https://github.com/espeak-ng/espeak-ng/tree/1.52.0", "https://github.com/0xShug0/audio.cpp", "/source/", "/notices.html"])
+    "https://github.com/espeak-ng/espeak-ng/tree/1.52.0", "https://github.com/0xShug0/audio.cpp/tree/5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222",
+    "/source/index.html", "/source/espeak-ng-1.52.0.tar.gz", "/source/audio.cpp-5c3becb.tar.gz", "/licenses/espeak-ng-GPL-3.0.txt", "/notices.html"])
     assert.ok(text.includes(s), s);
 });
 
 test("every notices link is in the deploy folder", () => {
-  for (const page of ["notices.html", "privacy.html"]) {
+  for (const page of ["notices.html", "privacy.html", SOURCE_INDEX]) {
     const html = readFileSync(join(out, page), "utf8");
     const links = [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1])
       .filter((u) => !/^[a-z]+:/i.test(u) && !u.startsWith("#")).map((u) => u.split("#")[0]);
@@ -50,6 +53,42 @@ test("site/_headers sends the isolation headers that tools/serve.mjs sends", () 
   assert.match(text, /^\/\*$/m);
   for (const h of ["Cross-Origin-Opener-Policy: same-origin", "Cross-Origin-Embedder-Policy: require-corp", "Cross-Origin-Resource-Policy: cross-origin"])
     assert.ok(text.includes(h), h);
+  // Cloudflare's Network Error Logging headers are detached; the edge may still add them after the Worker (smoke.sh checks).
+  assert.match(text, /^\/\*\n(?:  .*\n)*  ! NEL\n/m);
+  assert.match(text, /^\/\*\n(?:  .*\n)*  ! Report-To\n/m);
+});
+
+test("the test target's deploy folder says noindex, the live one does not", () => {
+  assert.match(readFileSync(join(out, "_headers"), "utf8"), /^\/\*\n(?:  .*\n)*  X-Robots-Tag: noindex\n/m);
+  const live = stageSite("live", join(tmp, "live"));
+  assert.ok(!readFileSync(join(live, "_headers"), "utf8").includes("X-Robots-Tag"));
+  assert.ok(!readFileSync(join(REPO, "site/_headers"), "utf8").includes("X-Robots-Tag"));
+  rmSync(live, { recursive: true, force: true });
+  assert.throws(() => stageSite("prod", join(tmp, "prod")), /target/);
+  assert.ok(!existsSync(join(tmp, "prod")));
+});
+
+const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+
+test("/source/ holds the upstream sources in parts of at most 20 MiB, each listed with its size and SHA-256", () => {
+  const dir = join(out, "source");
+  const index = readFileSync(join(out, SOURCE_INDEX), "utf8");
+  const files = readdirSync(dir).filter((f) => f !== "index.html");
+  for (const f of files) {
+    const buf = readFileSync(join(dir, f));
+    assert.ok(buf.length <= 20 * 1024 * 1024 || !/\.tar\.gz/.test(f), `${f} is above 20 MiB`);
+    assert.ok(index.includes(`href="/source/${f}"`), `${f} is not linked`);
+    assert.ok(index.includes(sha256(buf)), `${f}: its SHA-256 is not listed`);
+    assert.ok(index.includes(String(buf.length)), `${f}: its size is not listed`);
+  }
+  const espeakPin = /URL_HASH SHA256=([0-9a-f]{64})/.exec(readFileSync(join(REPO, "engine/.src/audio.cpp/cmake/espeak_static.cmake"), "utf8"))[1];
+  assert.equal(sha256(readFileSync(join(dir, "espeak-ng-1.52.0.tar.gz"))), espeakPin);
+  assert.ok(files.includes("ffmpeg-n9.1.tar.gz"));
+  const parts = files.filter((f) => f.startsWith("audio.cpp-5c3becb.tar.gz.part")).sort();
+  assert.ok(parts.length >= 2, "audio.cpp is split into parts");
+  assert.ok(index.includes("cat audio.cpp-5c3becb.tar.gz.part* &gt; audio.cpp-5c3becb.tar.gz"));
+  assert.ok(index.includes(sha256(Buffer.concat(parts.map((p) => readFileSync(join(dir, p)))))), "the joined archive's SHA-256 is listed");
+  for (const { as } of SOURCE_FILES) assert.ok(index.includes(`href="/${as}"`), as);
 });
 
 test("the scan finds a path in a binary file", () => {
@@ -90,6 +129,7 @@ function fakeWrangler(extra = "") {
   writeFileSync(bin, `#!/bin/bash
 echo "ARGS: $*"; echo "CWD: $(pwd)"; echo "CF_ENV=[$CLOUDFLARE_ENV] WR=[$WRANGLER_FOO] METRICS=[$WRANGLER_SEND_METRICS]"
 echo "LOG=[$WRANGLER_LOG_PATH]"; echo "token $CLOUDFLARE_API_TOKEN account $CLOUDFLARE_ACCOUNT_ID"; echo "err $CLOUDFLARE_ACCOUNT_ID" >&2
+echo "ENV: $(compgen -e | tr '\n' ' ')"
 touch "${tmp}/wrangler-ran"
 ${extra}
 `, { mode: 0o755 });
@@ -121,17 +161,43 @@ test("a .env file in deploy/ stops the wrapper before wrangler runs", () => {
   } finally { rmSync(dotenv, { force: true }); }
 });
 
+const goodConfig = (domain = "test.wasmvoice.com", name = "wasmvoice-test") => `{ "name": "${name}", "compatibility_date": "2026-12-01",
+  "assets": { "directory": "../.deploy/site" }, "workers_dev": false, "preview_urls": false,
+  "routes": [{ "pattern": "${domain}", "custom_domain": true }] }`;
+
 test("the config guard refuses a duplicate key, a comment-hidden name, an env block, another directory and a main key", () => {
-  const good = '{ "name": "wasmvoice-test", "assets": { "directory": "../.deploy/site" } }';
-  assert.deepEqual(configProblems(good, "wasmvoice-test"), []);
-  assert.deepEqual(configProblems("// c\n" + good.replace("}", ",}"), "wasmvoice-test"), []);
-  assert.ok(configProblems(good, "wasmvoice").length);
-  assert.ok(configProblems('{ "name": "wasmvoice-test", "name": "other", "assets": { "directory": "../.deploy/site" } }', "wasmvoice-test").length);
-  assert.ok(configProblems('{ /* "name": "wasmvoice-test", */ "name": "other", "assets": { "directory": "../.deploy/site" } }', "wasmvoice-test").length);
-  assert.ok(configProblems(good.replace(/\}$/, ', "env": {} }'), "wasmvoice-test").some((p) => /env/.test(p)));
-  assert.ok(configProblems(good.replace(/\}$/, ', "main": "x.js" }'), "wasmvoice-test").some((p) => /main/.test(p)));
-  assert.ok(configProblems(good.replace("../.deploy/site", ".."), "wasmvoice-test").some((p) => /directory/.test(p)));
-  assert.ok(configProblems("{ not json", "wasmvoice-test").length);
+  const good = goodConfig(), T = TARGETS.test;
+  assert.deepEqual(configProblems(good, T), []);
+  assert.deepEqual(configProblems("// c\n" + good.replace(/\}$/, ",}"), T), []);
+  assert.ok(configProblems(good, TARGETS.live).length);
+  assert.ok(configProblems(good.replace('"name": "wasmvoice-test",', '"name": "wasmvoice-test", "name": "other",'), T).length);
+  assert.ok(configProblems(good.replace('"name": "wasmvoice-test",', '/* "name": "wasmvoice-test", */ "name": "other",'), T).length);
+  assert.ok(configProblems(good.replace(/\}$/, ', "env": {} }'), T).some((p) => /env/.test(p)));
+  assert.ok(configProblems(good.replace(/\}$/, ', "main": "x.js" }'), T).some((p) => /main/.test(p)));
+  assert.ok(configProblems(good.replace("../.deploy/site", ".."), T).some((p) => /directory/.test(p)));
+  assert.ok(configProblems("{ not json", T).length);
+});
+
+test("the config guard allows only the known keys and pins routes, workers_dev and preview_urls per target", () => {
+  const T = TARGETS.test, good = goodConfig();
+  const refused = (text, re) => assert.ok(configProblems(text, T).some((p) => re.test(p)), `${re}: ${configProblems(text, T)}`);
+  refused(good.replace(/\}$/, ', "account_id": "x" }'), /account_id/);
+  refused(good.replace(/\}$/, ', "zone_id": "x" }'), /zone_id/);
+  refused(good.replace(/\}$/, ', "vars": {} }'), /vars/);
+  refused(goodConfig("wasmvoice.com"), /routes/);
+  refused(goodConfig("other.example.com"), /routes/);
+  refused(good.replace('"custom_domain": true', '"custom_domain": false'), /routes/);
+  refused(good.replace('"custom_domain": true', '"custom_domain": true, "zone_name": "wasmvoice.com"'), /routes/);
+  refused(good.replace('}] }', '}, { "pattern": "x.wasmvoice.com", "custom_domain": true }] }'), /routes/);
+  refused(good.replace(/,\s*"routes": \[[^\]]*\]/, ""), /routes/);
+  refused(good.replace('"workers_dev": false', '"workers_dev": true'), /workers_dev/);
+  refused(good.replace('"workers_dev": false, ', ""), /workers_dev/);
+  refused(good.replace('"preview_urls": false', '"preview_urls": true'), /preview_urls/);
+  refused(good.replace(/"preview_urls": false,\s*/, ""), /preview_urls/);
+  refused(good.replace('"directory": "../.deploy/site"', '"directory": "../.deploy/site", "run_worker_first": true'), /assets/);
+  refused(good.replace(/"compatibility_date": "2026-12-01",\s*/, ""), /compatibility_date/);
+  assert.deepEqual(configProblems(goodConfig("wasmvoice.com", "wasmvoice"), TARGETS.live), []);
+  assert.ok(configProblems(goodConfig("test.wasmvoice.com", "wasmvoice"), TARGETS.live).some((p) => /routes/.test(p)));
 });
 
 test("deploy stages, scans, then runs wrangler with fixed arguments, a clean environment and filtered output", () => {
@@ -152,6 +218,25 @@ test("deploy stages, scans, then runs wrangler with fixed arguments, a clean env
   const v = run("deploy/wr.sh", ["versions", "live"], { WRANGLER_BIN: fakeWrangler(), WASMVOICE_CF_ENV: goodEnv() });
   assert.equal(v.status, 0);
   assert.ok(v.stdout.includes(`ARGS: versions list --config ${join(REPO, "deploy/wrangler.live.jsonc")}`));
+});
+
+test("proxy, TLS and CA variables do not reach wrangler", () => {
+  const ca = join(tmp, "ca.pem"); writeFileSync(ca, "");
+  const dropped = { HTTP_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", All_Proxy: "socks5://127.0.0.1:9", NO_PROXY: "*",
+    no_proxy: "*", http_proxy: "http://127.0.0.1:9", NODE_TLS_REJECT_UNAUTHORIZED: "0", NODE_EXTRA_CA_CERTS: ca, SSL_CERT_FILE: ca, SSL_CERT_DIR: tmp };
+  const r = run("deploy/wr.sh", ["versions", "test"], { WRANGLER_BIN: fakeWrangler(), WASMVOICE_CF_ENV: goodEnv(), ...dropped });
+  assert.equal(r.status, 0, r.stderr);
+  const names = /^ENV: (.*)$/m.exec(r.stdout)[1].split(" ").filter(Boolean);
+  assert.ok(names.includes("CLOUDFLARE_API_TOKEN") && names.includes("PATH"), names.join(" "));
+  for (const n of names) assert.ok(!/^(https?_proxy|all_proxy|no_proxy|node_tls_reject_unauthorized|node_extra_ca_certs|ssl_cert_file|ssl_cert_dir)$/i.test(n), n);
+});
+
+test("a deploy scan fails when git has no user.email", () => {
+  const noEmail = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.email", GIT_CONFIG_VALUE_0: "" };
+  const s = run("deploy/scan.mjs", ["--require-env", "--env", goodEnv(), join(tmp, "clean")], noEmail);
+  assert.equal(s.status, 1);
+  assert.match(s.stdout, /user\.email/);
+  assert.equal(run("deploy/scan.mjs", ["--require-env", "--env", goodEnv(), join(tmp, "clean")]).status, 0);
 });
 
 test("wrangler output stays filtered when wrangler is killed", () => {
@@ -179,7 +264,7 @@ test("a scan finding stops a deploy before wrangler runs, and a missing or empty
 
 test("a stage that fails while copying leaves no deploy folder", () => {
   const blocker = join(tmp, "blocker"); writeFileSync(blocker, "a file, not a folder");
-  assert.throws(() => stageSite(join(blocker, "site")));
+  assert.throws(() => stageSite("test", join(blocker, "site")));
   assert.ok(!existsSync(join(blocker, "site")));
 });
 
@@ -191,8 +276,8 @@ test("the scan rules for the email, Ruling and subagent ignore case", () => {
 });
 
 /** A server that answers like Workers: .html paths redirect (307) to the path without .html; every answer has the headers. */
-function workersLike(dir, { headersOn404 = true } = {}) {
-  const H = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "cross-origin" };
+function workersLike(dir, { headersOn404 = true, extra = {} } = {}) {
+  const H = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "cross-origin", ...extra };
   const server = http.createServer((req, res) => {
     const path = req.url.split("?")[0];
     if (path.endsWith(".html") && path !== "/index.html") { res.writeHead(307, { ...H, Location: path.slice(0, -5) }); return res.end(); }
@@ -204,15 +289,21 @@ function workersLike(dir, { headersOn404 = true } = {}) {
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
+const NOINDEX = { "X-Robots-Tag": "noindex" };
 const runAsync = (file, args) => new Promise((resolve) => {
   execFile("bash", [join(REPO, file), ...args], (error, stdout) => resolve({ status: error ? error.code : 0, stdout }));
 });
 
 test("smoke.sh passes on a Workers-like site with redirects", async () => {
-  const server = await workersLike(out);
+  const server = await workersLike(out, { extra: NOINDEX });
   try {
-    const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`]);
+    const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
     assert.equal(r.status, 0, r.stdout);
+    for (const l of ["/licenses/ggml-MIT.txt", "/codec/aac/LICENSE.LGPL-2.1.txt", "/source/index.html", "/engine/kokoro_tts/README.txt"])
+      assert.ok(r.stdout.includes(`ok   ${l} status 200`), l);
+    assert.ok(r.stdout.includes("ok   /source/audio.cpp-5c3becb.tar.gz.part01 status 200 (HEAD)"));
+    assert.ok(r.stdout.includes("ok   / x-robots-tag noindex"));
+    assert.ok(r.stdout.includes("ok   / no nel header"));
     assert.ok(r.stdout.includes("ok   /notices.html status 200"));
     assert.ok(r.stdout.includes("ok   /catalogue.json status 200"));
     assert.ok(r.stdout.includes("ok   /engine/kokoro_tts/espeak-ng-data.bin cross-origin-resource-policy"));
@@ -221,10 +312,31 @@ test("smoke.sh passes on a Workers-like site with redirects", async () => {
   } finally { server.close(); }
 });
 
-test("smoke.sh fails when a 404 has no isolation headers", async () => {
-  const server = await workersLike(out, { headersOn404: false });
+test("smoke.sh fails when Cloudflare's NEL or Report-To headers are on an answer", async () => {
+  for (const extra of [{ NEL: '{"report_to":"cf-nel","max_age":604800}' }, { "Report-To": '{"group":"cf-nel"}' }]) {
+    const server = await workersLike(out, { extra: { ...NOINDEX, ...extra } });
+    try {
+      const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
+      assert.equal(r.status, 1);
+      assert.match(r.stdout, /FAIL \/ has a (nel|report-to) header/);
+    } finally { server.close(); }
+  }
+});
+
+test("smoke.sh fails on the test site without noindex", async () => {
+  const server = await workersLike(out);
   try {
-    const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`]);
+    const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /FAIL \/ x-robots-tag/);
+    assert.equal((await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "live"])).status, 0);
+  } finally { server.close(); }
+});
+
+test("smoke.sh fails when a 404 has no isolation headers", async () => {
+  const server = await workersLike(out, { headersOn404: false, extra: NOINDEX });
+  try {
+    const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
     assert.equal(r.status, 1);
     assert.match(r.stdout, /FAIL \/no-such-file-wasmvoice-smoke cross-origin-opener-policy/);
   } finally { server.close(); }
