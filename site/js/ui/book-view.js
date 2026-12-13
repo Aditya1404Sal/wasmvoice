@@ -12,6 +12,17 @@ const $ = (id) => document.getElementById(id);
 /** Characters of text for one second of speech (planRuns' default). */
 const CHARS_PER_SECOND = 16;
 const GONE = "This voice is no longer available. Choose another voice.";
+const CANNOT_SPEAK = "This voice cannot speak the language of this book. Use Change voice to choose another.";
+
+/**
+ * Why a book cannot go on with its voice, from the catalogue (not stored): the voice left the catalogue, or its
+ * model does not speak the book's language (a stage 2 Chinese book stored with Supertonic 3).
+ * @param {ShelfItem} item @param {ModelEntry | undefined} model @returns {string | null}
+ */
+export function unusableReason(item, model) {
+  if (!model || !model.voices.some((v) => v.id === item.voice)) return GONE;
+  return supportsLanguage(model, item.language) ? null : CANNOT_SPEAK;
+}
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
@@ -190,7 +201,7 @@ export function createBookView({ entryFor, catalogue, onPause, onContinue, onDow
 
       // The book's own model; a model or voice that left the catalogue leaves an empty voice list.
       const model = entryFor(item.modelId);
-      const gone = !model || !model.voices.some((v) => v.id === item.voice);
+      const reason = unusableReason(item, model);
       $("book-model").textContent = model?.name ?? "";
       if (model) {
         fillVoices(voice, model, item.language);
@@ -201,14 +212,14 @@ export function createBookView({ entryFor, catalogue, onPause, onContinue, onDow
       }
       voice.value = item.voice;
       // A drawing from before a model change can come last: the message follows the item that is drawn.
-      if (gone) setStatus(GONE, true);
-      else if (status.textContent === GONE) setStatus("", false);
+      if (reason) setStatus(reason, true);
+      else if (status.textContent === GONE || status.textContent === CANNOT_SPEAK) setStatus("", false);
 
       const converting = item.state === "converting" || item.state === "waiting";
       pause.hidden = !converting;
       pause.disabled = pausing;
       // Continue would fail at once while the voice is gone or cannot speak the book's language.
-      resume.hidden = item.state !== "paused" || gone || !supportsLanguage(model, item.language);
+      resume.hidden = item.state !== "paused" || reason !== null;
       resume.disabled = false;
       download.disabled = item.state !== "ready" || building.has(item.id);
       progress.textContent = progressText(item, live);

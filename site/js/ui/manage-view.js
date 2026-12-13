@@ -1,4 +1,7 @@
 // Manage (spec 6.8): remove a book, a narration, or the stored files of a voice model.
+import { listName } from "../catalogue/catalogue.js";
+import { languageName } from "./language-names.js";
+
 const $ = (id) => document.getElementById(id);
 
 const megabytes = (bytes) => `${Math.round(bytes / 1048576)} MB`;
@@ -70,7 +73,7 @@ export function createManageView({ shelf, storage, store, catalogue, jobRuns, re
     fill(lists.narrations, itemRows("narration"));
     // The engine reads the model files while a job runs.
     fill(lists.models, stored.filter((s) => s.files.length > 0).map(({ entry, files }) =>
-      row(entry.name, sum(files), "Remove the files", jobRuns(), () => store.remove(entry))));
+      row(listName(catalogue, entry, languageName), sum(files), "Remove the files", jobRuns(), () => store.remove(entry))));
   }
 
   $("manage").onclick = () => {

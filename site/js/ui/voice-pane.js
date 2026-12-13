@@ -4,6 +4,7 @@ import { defaultVoice, filesFor } from "../catalogue/catalogue.js";
 import { conversionSeconds } from "../device/speeds.js";
 import { deviceClass } from "../features.js";
 import { languageName } from "./shelf-view.js";
+import { messageFor } from "./messages.js";
 import { fillVoices, modelLine } from "./text-tool.js";
 
 const $ = (id) => document.getElementById(id);
@@ -175,7 +176,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, onOpen
       audio.play().catch(() => {});
     } catch (e) {
       if (sample !== mine) return;
-      line.textContent = e?.name === "AbortError" ? "Stopped." : (console.error(e), e?.message ?? "The sample could not be made.");
+      line.textContent = e?.name === "AbortError" ? "Stopped." : (console.error(e), messageFor(e));
       if (e?.name === "AbortError") sample = null;
     } finally {
       if ((sample === mine || sample === null) && list.contains(li)) {

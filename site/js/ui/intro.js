@@ -46,7 +46,9 @@ export function createIntro({ catalogue, deviceClass, device, storage, jobRuns, 
       return "";
     } catch (e) {
       console.error(e);
+      // Stored for the key too: the introduction does not come back on every visit; Test again runs it again.
       device.score = null;
+      saveDeviceResult(storage, { key: device.key, score: null, at: new Date().toISOString() });
       return FAILED;
     } finally {
       testing = false;

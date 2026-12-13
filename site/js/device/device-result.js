@@ -3,8 +3,10 @@
 const ITEM = "wasmvoice.device";
 const BRANDS = ["Google Chrome", "Microsoft Edge", "Chromium"];
 
+const major = (version) => version.split(".")[0];
+
 /**
- * The browser's full version: from `userAgentData` when the browser has it, else `Chrome/<x>` in the user agent.
+ * The browser's major version (a patch update keeps the device result and the measured speeds): from `userAgentData` when the browser has it, else `Chrome/<x>` in the user agent.
  * @param {{ userAgent?: string, userAgentData?: { getHighEntropyValues: (hints: string[]) => Promise<any> } }} [nav]
  * @returns {Promise<string>}
  */
@@ -12,9 +14,10 @@ export async function browserVersion(nav = globalThis.navigator) {
   try {
     const values = await nav.userAgentData?.getHighEntropyValues(["fullVersionList"]);
     const found = values?.fullVersionList?.find((entry) => BRANDS.includes(entry.brand));
-    if (found) return found.version;
+    if (found) return major(found.version);
   } catch { /* the user agent below */ }
-  return /Chrome\/([\d.]+)/.exec(nav.userAgent ?? "")?.[1] ?? "unknown";
+  const ua = /Chrome\/([\d.]+)/.exec(nav.userAgent ?? "")?.[1];
+  return ua ? major(ua) : "unknown";
 }
 
 /**

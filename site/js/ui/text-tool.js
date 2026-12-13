@@ -5,10 +5,10 @@ import { defaultLanguage, defaultVoice, findModel, languagesFor, supportsLanguag
 import { deviceClass } from "../features.js";
 import { loadChoice, saveChoice, pickModel } from "./choice.js";
 import { messageFor } from "./messages.js";
+import { languageName } from "./language-names.js";
 import { guessLanguage } from "../text/language-guess.js";
 
 const $ = (id) => document.getElementById(id);
-const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
 const GUESS_DELAY_MS = 500;
 const mb = (bytes) => Math.round(bytes / 1048576);
 
@@ -19,7 +19,7 @@ const mb = (bytes) => Math.round(bytes / 1048576);
  */
 export function fillLanguages(select, codes) {
   const languages = codes
-    .map((code) => ({ code, label: languageNames.of(code) ?? code }))
+    .map((code) => ({ code, label: languageName(code) }))
     .sort((a, b) => a.label.localeCompare(b.label, "en"));
   select.replaceChildren(...languages.map(({ code, label }) => new Option(label, code)));
 }
@@ -88,13 +88,12 @@ export function createTextTool({ catalogue, storage, recommendFor, openVoicePane
   // The list holds only languages that a model for this device class speaks, so the pick is never null here.
   useModel(pick(language.value));
 
-  /** The model keeps the voice when it speaks the new language too; else the model is picked again. */
+  /** The model is picked again for the language (the stored choice, else the recommendation); the voice stays when the same model has it. */
   function languageChanged() {
-    if (supportsLanguage(entry, language.value)) useModel({ modelId: entry.id, voice: voice.value });
-    else {
-      const picked = pick(language.value);
-      if (picked) useModel(picked);
-    }
+    const picked = pick(language.value);
+    if (!picked) return;
+    const keep = picked.modelId === entry.id && voicesFor(entry, language.value).some((v) => v.id === voice.value);
+    useModel(keep ? { modelId: picked.modelId, voice: voice.value } : picked);
   }
 
   // The guess follows the text until the person chooses a language by hand; an empty text starts it again.

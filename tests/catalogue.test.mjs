@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateCatalogue, findModel, supportsLanguage, modelsFor, engineArgs, chunkCharsFor,
-  voicesFor, defaultVoice, filesFor, languagesFor, defaultLanguage,
+  voicesFor, defaultVoice, filesFor, languagesFor, defaultLanguage, listName,
 } from "../site/js/catalogue/catalogue.js";
 
 const cat = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
@@ -131,4 +131,12 @@ test("validateCatalogue refuses a voice, a file and a default that do not fit", 
   assert.equal(edit((p) => { delete p.voices[0].file.sha256; }).length, 1);
   assert.equal(edit((p) => { p.voices[1].default = true; }).length, 1);
   assert.equal(edit((p, k) => { k.languages.ja = "j"; }).length, 1);
+});
+test("an entry whose name another entry shares is listed with its language", () => {
+  const name = (id) => listName(cat, findModel(cat, id), (code) => ({ fr: "French", en: "English" })[code] ?? code);
+  assert.equal(name("pocket-tts-fr-q8"), "PocketTTS (French)");
+  assert.equal(name("pocket-tts-en-q8"), "PocketTTS (English)");
+  assert.equal(name("kokoro-82m-q8"), "Kokoro");
+  const names = cat.models.map((m) => listName(cat, m, (code) => code));
+  assert.equal(new Set(names).size, names.length);
 });

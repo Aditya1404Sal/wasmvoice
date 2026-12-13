@@ -1,5 +1,6 @@
 // The page: checks the browser, then connects the Text tool, the shelf, the job queue, the player and the
 // Audiobooks tool (ui/books-tool.js) to the real modules.
+import { useCatalogueNames } from "./ui/language-names.js";
 import { findModel } from "./catalogue/catalogue.js";
 import { createModelStore, ModelStoreError } from "./store/model-store.js";
 import { createOpfsStorage } from "./store/opfs.js";
@@ -69,6 +70,7 @@ async function start() {
   const response = await fetch("/catalogue.json");
   if (!response.ok) throw new Error(`the catalogue answered ${response.status}`);
   const catalogue = await response.json();
+  useCatalogueNames(catalogue);
   const entryFor = (id) => findModel(catalogue, id);
   const storage = await createOpfsStorage();
   const shelf = createShelf(storage);

@@ -134,3 +134,15 @@ export function engineArgs(entry, { language, voice }) {
 
 export const chunkCharsFor = (entry, language) =>
   entry.chunkCharsByLanguage?.[primary(language)] ?? entry.chunkChars;
+
+/**
+ * The name of an entry in a list: its own name, with its first language added when another entry has the same name
+ * (PocketTTS has one entry for each language).
+ * @param {{ models: ModelEntry[] }} catalogue
+ * @param {ModelEntry} entry
+ * @param {(code: string) => string} languageName
+ */
+export function listName(catalogue, entry, languageName) {
+  const shared = catalogue.models.some((m) => m !== entry && m.name === entry.name);
+  return shared ? `${entry.name} (${languageName(Object.keys(entry.languages)[0])})` : entry.name;
+}

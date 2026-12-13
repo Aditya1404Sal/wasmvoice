@@ -5,12 +5,12 @@ import { splitIntoChunks } from "../text/chunker.js";
 import { planRuns } from "../engine/run-plan.js";
 import { EngineRunError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
+import { wavSeconds } from "../audio/wav.js";
 import { BookError } from "../books/book.js";
 import { GAP_SECONDS, loadModel, throwIfAborted, knownWorkMs } from "../text/narration.js";
 
 /** Silence at the end of each chapter, so the M4B pauses between chapters. */
 export const CHAPTER_END_SECONDS = 1;
-const WAV_HEADER_BYTES = 44;
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
@@ -123,8 +123,8 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
           onLine: ({ index, wav }) => {
             const at = first + index;
             if (at > 0) encoder.pushSilence(gap);
+            audioSeconds += wavSeconds(wav); // before pushWav moves the buffer to the encoder
             encoder.pushWav(wav);
-            audioSeconds += (wav.length - WAV_HEADER_BYTES) / 2 / sampleRate;
             if (at === chunks.length - 1) encoder.pushSilence(CHAPTER_END_SECONDS * sampleRate);
             speech(at + 1);
           },

@@ -33,6 +33,17 @@ export function parseWav(bytes) {
 }
 
 /**
+ * The seconds of speech in a WAV: the one definition of a job's audio seconds (the engine's samples, no gaps).
+ * Read it before the bytes are transferred to a worker.
+ * @param {Uint8Array} bytes
+ * @returns {number}
+ */
+export function wavSeconds(bytes) {
+  const { sampleRate, channels, pcm } = parseWav(bytes);
+  return pcm.length / channels / sampleRate;
+}
+
+/**
  * @param {{ sampleRate: number, channels: number, pcm: Int16Array }} wav
  * @returns {Uint8Array}
  */

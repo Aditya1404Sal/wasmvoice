@@ -100,7 +100,7 @@ test("progress counts the chunks", async () => {
 test("the measured speed counts only the work times that are known", async () => {
   const { base } = setup({ wallMs: (_run, line) => (line === 0 ? 500 : NaN) });
   const item = await narrate(base);
-  assert.ok(Math.abs(item.measuredSpeed - 2.15 / 0.5) < 0.01);
+  assert.ok(Math.abs(item.measuredSpeed - 2 / 0.5) < 0.01);
 
   const unknown = setup({ wallMs: () => NaN });
   const without = await narrate(unknown.base);
@@ -249,7 +249,7 @@ test("onMeasured gets the summed audio and the engine's own work time of all run
   await narrate({ ...base, speed: 0.001, onMeasured: (m) => measures.push(m) });
   assert.equal(engineCalls.length, 2);
   assert.equal(measures.length, 1);
-  assert.equal(measures[0].audioSeconds, 2.15);
+  assert.equal(measures[0].audioSeconds, 2);
   assert.equal(measures[0].workSeconds, 1.4);
 });
 

@@ -2,7 +2,7 @@
 import { supportsLanguage, engineArgs, chunkCharsFor, filesFor } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "./chunker.js";
 import { planRuns } from "../engine/run-plan.js";
-import { parseWav, encodeWav, concatPcm } from "../audio/wav.js";
+import { parseWav, encodeWav, concatPcm, wavSeconds } from "../audio/wav.js";
 import { engineUrlFor } from "../config.js";
 import { ModelStoreError } from "../store/model-store.js";
 
@@ -109,6 +109,7 @@ async function speak({ text, entry, language, voice, speed, files, runEngine, on
   let format = null;
   let doneChunks = 0;
   const workMs = [];
+  let speechSeconds = 0;
   onProgress?.({ phase: "speech", doneChunks, totalChunks: chunks.length });
 
   let offset = 0;
@@ -117,6 +118,7 @@ async function speak({ text, entry, language, voice, speed, files, runEngine, on
     const result = await runEngine({
       engineUrl: engineUrlFor(entry), files, env: entry.env ?? {}, args, lines, signal,
       onLine: ({ index, wav }) => {
+        speechSeconds += wavSeconds(wav);
         const { sampleRate, channels, pcm } = parseWav(wav);
         format = { sampleRate, channels };
         parts[first + index] = pcm;
@@ -133,7 +135,7 @@ async function speak({ text, entry, language, voice, speed, files, runEngine, on
   if (channels !== 1) throw new NarrationError("format", `the engine made ${channels} channels, not 1`);
   const pcm = concatPcm(parts, Math.round(GAP_SECONDS * sampleRate) * channels);
   parts.length = 0;
-  return { sampleRate, channels, pcm, seconds: pcm.length / channels / sampleRate, workMs };
+  return { sampleRate, channels, pcm, seconds: pcm.length / channels / sampleRate, speechSeconds, workMs };
 }
 
 /**
@@ -178,8 +180,8 @@ export async function narrate({ text, entry, language, voice, speed, onMeasured,
     await shelf.saveFile(item.id, "audio.wav", wav);
 
     const knownMs = knownWorkMs(spoken.workMs);
-    onMeasured?.({ audioSeconds: seconds, workSeconds: knownMs / 1000 });
-    const measured = knownMs > 0 ? { measuredSpeed: seconds / (knownMs / 1000) } : {};
+    onMeasured?.({ audioSeconds: spoken.speechSeconds, workSeconds: knownMs / 1000 });
+    const measured = knownMs > 0 ? { measuredSpeed: spoken.speechSeconds / (knownMs / 1000) } : {};
     return await shelf.update(item.id, { state: "ready", seconds, ...measured });
   } catch (e) {
     // The cleanup is best effort: the first error is the one to report.

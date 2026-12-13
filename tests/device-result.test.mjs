@@ -16,10 +16,10 @@ const MAC = { vendor: "apple", architecture: "metal-3", device: "", description:
 const AT = "2026-12-13T10:00:00.000Z";
 
 test("the key changes with the browser and the GPU", () => {
-  const key = deviceKey({ adapterInfo: MAC, browserVersion: "158.0.8127.109" });
-  assert.equal(key, "apple|metal-3|||158.0.8127.109");
-  assert.notEqual(deviceKey({ adapterInfo: { ...MAC, architecture: "metal-4" }, browserVersion: "158.0.8127.109" }), key);
-  assert.notEqual(deviceKey({ adapterInfo: MAC, browserVersion: "159.0.8200.12" }), key);
+  const key = deviceKey({ adapterInfo: MAC, browserVersion: "158" });
+  assert.equal(key, "apple|metal-3|||158");
+  assert.notEqual(deviceKey({ adapterInfo: { ...MAC, architecture: "metal-4" }, browserVersion: "158" }), key);
+  assert.notEqual(deviceKey({ adapterInfo: MAC, browserVersion: "159" }), key);
 });
 
 test("a stored result comes back for the same key", () => {
@@ -60,11 +60,11 @@ test("browserVersion reads fullVersionList, then the user agent, then gives unkn
   ];
   const ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36";
   const withData = { userAgent: ua, userAgentData: { getHighEntropyValues: async () => ({ fullVersionList }) } };
-  assert.equal(await browserVersion(withData), "158.0.8127.109");
-  assert.equal(await browserVersion({ userAgent: ua }), "158.0.0.0");
+  assert.equal(await browserVersion(withData), "158");
+  assert.equal(await browserVersion({ userAgent: ua }), "158");
   const refused = { userAgent: ua, userAgentData: { getHighEntropyValues: async () => { throw new Error("no"); } } };
-  assert.equal(await browserVersion(refused), "158.0.0.0");
+  assert.equal(await browserVersion(refused), "158");
   const otherBrands = { userAgent: ua, userAgentData: { getHighEntropyValues: async () => ({ fullVersionList: [fullVersionList[0]] }) } };
-  assert.equal(await browserVersion(otherBrands), "158.0.0.0");
+  assert.equal(await browserVersion(otherBrands), "158");
   assert.equal(await browserVersion({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15.6; rv:150.0) Gecko/20100101 Firefox/150.0" }), "unknown");
 });

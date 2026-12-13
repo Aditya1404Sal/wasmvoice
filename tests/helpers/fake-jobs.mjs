@@ -48,6 +48,8 @@ export function fakeAudio() {
           const parsed = parseWav(wav);
           if (parsed.sampleRate !== sampleRate) throw new RangeError(`the audio is ${parsed.sampleRate} Hz, not ${sampleRate} Hz`);
           pushes.push(`wav:${parsed.pcm[0]}`);
+          // The real encoder client transfers the buffer to its worker: the caller's view is empty afterwards.
+          structuredClone(wav, { transfer: [wav.buffer] });
         },
         pushSilence(samples) {
           pushes.push(`silence:${samples}`);

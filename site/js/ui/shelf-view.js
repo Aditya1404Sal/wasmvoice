@@ -1,10 +1,9 @@
 // The shelf: the books, the narrations and the storage line.
 import { bookPercent } from "../jobs/convert-book.js";
 
-const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+import { languageName } from "./language-names.js";
 
-/** @param {string} code @returns {string} for example "French" for "fr" */
-export const languageName = (code) => languageNames.of(code) ?? code;
+export { languageName };
 
 /** @param {number} seconds @returns {string} for example "1 min 40 s" */
 export function formatLength(seconds) {
