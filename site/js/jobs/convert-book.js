@@ -6,7 +6,7 @@ import { planRuns } from "../engine/run-plan.js";
 import { EngineRunError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
 import { BookError } from "../books/book.js";
-import { GAP_SECONDS, loadModel, throwIfAborted } from "../text/narration.js";
+import { GAP_SECONDS, loadModel, throwIfAborted, knownWorkMs } from "../text/narration.js";
 
 /** Silence at the end of each chapter, so the M4B pauses between chapters. */
 export const CHAPTER_END_SECONDS = 1;
@@ -117,9 +117,8 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
       const first = done; // the engine counts the lines of each run from 0
       const encoder = deps.openSegmentEncoder({ sampleRate, signal });
       let bytes;
-      const started = performance.now();
       try {
-        await deps.runEngine({
+        const { wallMs } = await deps.runEngine({
           engineUrl: engineUrlFor(entry), files, env: entry.env ?? {}, args, lines, signal,
           onLine: ({ index, wav }) => {
             const at = first + index;
@@ -130,7 +129,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
             speech(at + 1);
           },
         });
-        workSeconds += (performance.now() - started) / 1000;
+        workSeconds += knownWorkMs(wallMs) / 1000;
         bytes = await encoder.finish();
       } catch (e) {
         encoder.close();

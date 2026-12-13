@@ -23,7 +23,7 @@ const segmentBytes = (pushes) => new TextEncoder().encode(JSON.stringify(pushes)
 const jsonOf = async (blob) => JSON.parse(await blob.text());
 
 /** One book on a fake shelf, and fake deps that record their calls. */
-async function setup({ chapters = TWO_CHAPTERS, language = "en", failAtCall, onCall } = {}) {
+async function setup({ chapters = TWO_CHAPTERS, language = "en", failAtCall, onCall, wallMs } = {}) {
   const storage = createFakeStorage();
   const shelf = createShelf(storage);
   const book = {
@@ -33,7 +33,7 @@ async function setup({ chapters = TWO_CHAPTERS, language = "en", failAtCall, onC
   const item = await shelf.addBook({
     book, language, modelId: entry.id, voice: "M1", chunkCounts: chunkCounts({ chapters: book.chapters, entry, language }),
   });
-  const runEngine = fakeRunEngine({ sampleRate: entry.sampleRate, failAtCall, onCall });
+  const runEngine = fakeRunEngine({ sampleRate: entry.sampleRate, failAtCall, onCall, wallMs });
   const audio = fakeAudio();
   const modelCalls = [];
   const deps = {
@@ -283,7 +283,8 @@ test("a book with a voice that has a file mounts it in every run", async () => {
 });
 
 test("recordSpeed gets each chapter's audio and work, and speedFor plans the runs", async () => {
-  const { deps, shelf, item, engineCalls } = await setup();
+  // The engine reports 250 ms for each line; the page waits only about 5 ms for each run.
+  const { deps, shelf, item, engineCalls } = await setup({ wallMs: () => 250 });
   const base = deps.runEngine;
   deps.runEngine = Object.assign(async (o) => { await new Promise((r) => setTimeout(r, 5)); return base(o); }, { calls: base.calls });
   const recorded = [];
@@ -294,7 +295,16 @@ test("recordSpeed gets each chapter's audio and work, and speedFor plans the run
   // entry.referenceSpeed is 0.001 (a run for each chunk); speedFor makes one run for each chapter.
   assert.equal(engineCalls.length, 2);
   assert.ok(asked.length > 0 && asked.every((id) => id === entry.id));
-  assert.deepEqual(recorded.map(([id, m]) => [id, m.audioSeconds]), [[entry.id, 3], [entry.id, 2]]);
-  assert.ok(recorded.every(([, m]) => m.workSeconds > 0.003));
+  // workSeconds is the sum of the engine's wallMs, not the page's wall clock.
+  assert.deepEqual(recorded, [[entry.id, { audioSeconds: 3, workSeconds: 0.75 }], [entry.id, { audioSeconds: 2, workSeconds: 0.5 }]]);
   assert.equal((await shelf.get(item.id)).state, "ready");
+});
+
+test("recordSpeed counts only the work times that are known", async () => {
+  const { deps, item } = await setup({ wallMs: (_run, line) => (line === 0 ? 400 : NaN) });
+  const recorded = [];
+  deps.speedFor = () => 1000;
+  deps.recordSpeed = (id, measure) => recorded.push(measure.workSeconds);
+  await convertBook({ id: item.id, deps });
+  assert.deepEqual(recorded, [0.4, 0.4]);
 });

@@ -241,15 +241,23 @@ const slowly = (runEngine) => Object.assign(async (options) => {
   return runEngine(options);
 }, { calls: runEngine.calls });
 
-test("onMeasured gets the summed audio and the page-side work of all runs", async () => {
-  const { deps, base, engineCalls } = setup();
+test("onMeasured gets the summed audio and the engine's own work time of all runs", async () => {
+  // The engine reports 700 ms for each line; the page waits only about 5 ms for each run.
+  const { deps, base, engineCalls } = setup({ wallMs: () => 700 });
   deps.runEngine = slowly(deps.runEngine);
   const measures = [];
   await narrate({ ...base, speed: 0.001, onMeasured: (m) => measures.push(m) });
   assert.equal(engineCalls.length, 2);
   assert.equal(measures.length, 1);
   assert.equal(measures[0].audioSeconds, 2.15);
-  assert.ok(measures[0].workSeconds > 0.008);
+  assert.equal(measures[0].workSeconds, 1.4);
+});
+
+test("onMeasured counts only the work times that are known", async () => {
+  const { base } = setup({ wallMs: (_run, line) => (line === 0 ? 500 : NaN) });
+  const measures = [];
+  await narrate({ ...base, onMeasured: (m) => measures.push(m) });
+  assert.equal(measures[0].workSeconds, 0.5);
 });
 
 test("the given speed plans the runs", async () => {

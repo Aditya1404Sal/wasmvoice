@@ -54,6 +54,13 @@ export function throwIfAborted(signal) {
 }
 
 /**
+ * The engine's own synthesis time: the sum of the known `wallMs` of its lines, without the worker start,
+ * the wasm init and the model copy.
+ * @param {number[]} wallMs @returns {number} milliseconds
+ */
+export const knownWorkMs = (wallMs) => wallMs.filter(Number.isFinite).reduce((sum, ms) => sum + ms, 0);
+
+/**
  * Gets the model's files, for narrations and books. The progress counts all files of the model;
  * a stopped download rejects with an AbortError.
  * @param {{ deps: { ensureModel: NarrationDeps["ensureModel"] }, entry: ModelEntry, voice?: string, signal?: AbortSignal,
@@ -90,7 +97,7 @@ export function checkText({ text, entry, language }) {
 /**
  * Makes one narration. The checks and the model come before the shelf item, so their errors leave no item.
  * After that, an abort removes the item and rejects with an AbortError; any other error marks it failed.
- * `onMeasured` gets the audio seconds and the page-side seconds of the engine runs (model downloads not included).
+ * `onMeasured` gets the audio seconds and the engine's own synthesis seconds (the sum of the runs' `wallMs`).
  * @param {{ text: string, entry: ModelEntry, language: string, voice: string, speed: number,
  *   onMeasured?: (measure: { audioSeconds: number, workSeconds: number }) => void,
  *   deps: NarrationDeps, onProgress?: (progress: NarrationProgress) => void, signal?: AbortSignal }} options
@@ -112,13 +119,11 @@ export async function narrate({ text, entry, language, voice, speed, onMeasured,
     let format = null;
     let doneChunks = 0;
     const workMs = [];
-    let runSeconds = 0;
     onProgress?.({ phase: "speech", doneChunks, totalChunks: chunks.length });
 
     let offset = 0;
     for (const lines of runs) {
       const first = offset; // the engine counts the lines of each run from 0
-      const started = performance.now();
       const result = await deps.runEngine({
         engineUrl: engineUrlFor(entry), files, env: entry.env ?? {}, args, lines, signal,
         onLine: ({ index, wav }) => {
@@ -129,7 +134,6 @@ export async function narrate({ text, entry, language, voice, speed, onMeasured,
           onProgress?.({ phase: "speech", doneChunks, totalChunks: chunks.length });
         },
       });
-      runSeconds += (performance.now() - started) / 1000;
       workMs.push(...result.wallMs);
       offset += lines.length;
       throwIfAborted(signal);
@@ -148,8 +152,8 @@ export async function narrate({ text, entry, language, voice, speed, onMeasured,
     await shelf.saveFile(item.id, "audio.m4a", m4a);
     await shelf.saveFile(item.id, "audio.wav", wav);
 
-    const knownMs = workMs.filter(Number.isFinite).reduce((sum, ms) => sum + ms, 0);
-    onMeasured?.({ audioSeconds: seconds, workSeconds: runSeconds });
+    const knownMs = knownWorkMs(workMs);
+    onMeasured?.({ audioSeconds: seconds, workSeconds: knownMs / 1000 });
     const measured = knownMs > 0 ? { measuredSpeed: seconds / (knownMs / 1000) } : {};
     return await shelf.update(item.id, { state: "ready", seconds, ...measured });
   } catch (e) {
