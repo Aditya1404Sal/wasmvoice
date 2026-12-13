@@ -1,5 +1,5 @@
 // The page: checks the browser, then connects the Text tool, the shelf and the player to the real modules.
-import { findModel, totalBytes } from "./catalogue/catalogue.js";
+import { findModel } from "./catalogue/catalogue.js";
 import { createModelStore, ModelStoreError } from "./store/model-store.js";
 import { createOpfsStorage } from "./store/opfs.js";
 import { createShelf } from "./store/shelf.js";
@@ -7,7 +7,7 @@ import { runEngine } from "./engine/engine-client.js";
 import { encodeM4a } from "./audio/encoder-client.js";
 import { rewriteModelUrl } from "./config.js";
 import { probeFeatures, checkFeatures } from "./features.js";
-import { narrate } from "./text/narration.js";
+import { narrate, spaceNeeded, NarrationError } from "./text/narration.js";
 import { renderUnsupported } from "./ui/unsupported.js";
 import { createTextTool } from "./ui/text-tool.js";
 import { createShelfView } from "./ui/shelf-view.js";
@@ -64,11 +64,13 @@ async function start() {
   }
   const refreshLater = () => { refreshShelf().catch((e) => console.error(e)); };
 
-  /** The download needs about twice the model's size for a while (Chrome commits OPFS writes through a copy). */
-  async function roomForModel() {
-    if (await store.isStored(entry)) return true;
+  /** Throws when the free space cannot hold the model download and the narration's files. */
+  async function checkSpace(text) {
+    const need = spaceNeeded({ textLength: text.length, entry, modelStored: await store.isStored(entry) });
     const { quota, usage } = await navigator.storage.estimate();
-    return quota - usage >= 2 * totalBytes(entry);
+    const free = quota - usage;
+    if (free < need.model) throw new ModelStoreError("quota", "the free space is less than twice the model size");
+    if (free < need.model + need.output) throw new NarrationError("space", "the free space cannot hold this narration");
   }
 
   async function make({ text, language, voice }) {
@@ -81,7 +83,7 @@ async function start() {
     let phase = null;
     try {
       const item = await navigator.locks.request(LOCK, { signal }, async () => {
-        if (!(await roomForModel())) throw new ModelStoreError("quota", "the free space is less than twice the model size");
+        await checkSpace(text);
         return narrate({
           text, entry, language, voice, speed: entry.referenceSpeed, deps, signal,
           onProgress: (progress) => {

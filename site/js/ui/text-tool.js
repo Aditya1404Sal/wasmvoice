@@ -13,6 +13,7 @@ const MESSAGES = {
   "too-long": `This text is longer than ${TEXT_MAX_CHARS.toLocaleString("en-US")} characters. Longer texts come with the Audiobooks tool.`,
   language: "This voice cannot speak that language.",
   quota: "There is not enough space on this device for the voice model.",
+  space: "There is not enough space on this device to save this narration.",
   http: "The download stopped. Try again; it continues where it stopped.",
   hash: DAMAGED,
   size: DAMAGED,

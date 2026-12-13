@@ -4,12 +4,12 @@ import { readFileSync } from "node:fs";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
-import { findModel, engineArgs, chunkCharsFor } from "../site/js/catalogue/catalogue.js";
+import { findModel, engineArgs, chunkCharsFor, totalBytes } from "../site/js/catalogue/catalogue.js";
 import { splitIntoChunks } from "../site/js/text/chunker.js";
 import { encodeWav, parseWav } from "../site/js/audio/wav.js";
 import { EngineRunError } from "../site/js/engine/run-controller.js";
 import { engineUrlFor } from "../site/js/config.js";
-import { narrate, TEXT_MAX_CHARS, GAP_SECONDS } from "../site/js/text/narration.js";
+import { narrate, spaceNeeded, TEXT_MAX_CHARS, GAP_SECONDS } from "../site/js/text/narration.js";
 
 const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
 const entry = findModel(catalogue, "supertonic-3-f16");
@@ -164,4 +164,18 @@ test("an abort removes the item", async () => {
   const stopped = async () => { throw new ModelStoreError("aborted", "download aborted"); };
   await assert.rejects(narrate({ ...base, deps: { ...deps, ensureModel: stopped } }), { name: "AbortError" });
   assert.equal((await deps.shelf.list()).length, 0);
+});
+
+test("the space for a conversion needs nothing for a stored model", () => {
+  assert.equal(spaceNeeded({ textLength: 100, entry, modelStored: true }).model, 0);
+});
+
+test("the space for a model that is not stored is twice its size", () => {
+  assert.equal(spaceNeeded({ textLength: 100, entry, modelStored: false }).model, 2 * totalBytes(entry));
+});
+
+test("the space for the output follows the text length and the sample rate", () => {
+  // 16000 characters at 16 per second = 1000 seconds of 16-bit mono at 44100 Hz, plus a quarter
+  assert.equal(entry.sampleRate, 44100);
+  assert.equal(spaceNeeded({ textLength: 16000, entry, modelStored: true }).output, 110250000);
 });

@@ -1,5 +1,5 @@
 // One text narration from start to end: checks, model, speech runs, audio files on the shelf.
-import { supportsLanguage, engineArgs, chunkCharsFor } from "../catalogue/catalogue.js";
+import { supportsLanguage, engineArgs, chunkCharsFor, totalBytes } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "./chunker.js";
 import { planRuns } from "../engine/run-plan.js";
 import { parseWav, encodeWav, concatPcm } from "../audio/wav.js";
@@ -10,12 +10,26 @@ export const TEXT_MAX_CHARS = 20000;
 export const GAP_SECONDS = 0.15;
 
 export class NarrationError extends Error {
-  /** @param {"empty" | "too-long" | "language"} code @param {string} message */
+  /** @param {"empty" | "too-long" | "language" | "space"} code @param {string} message ("space" comes from app.js) */
   constructor(code, message) {
     super(message);
     this.name = "NarrationError";
     this.code = code;
   }
+}
+
+/**
+ * Bytes of free storage a conversion needs. A download needs about twice the model for a while
+ * (Chrome commits OPFS writes through a copy); the output is the WAV at 16 characters per second
+ * (planRuns' default), mono 16-bit, plus a quarter for the M4A and the metadata.
+ * @param {{ textLength: number, entry: ModelEntry, modelStored: boolean }} input
+ * @returns {{ model: number, output: number }}
+ */
+export function spaceNeeded({ textLength, entry, modelStored }) {
+  return {
+    model: modelStored ? 0 : 2 * totalBytes(entry),
+    output: Math.ceil(1.25 * (textLength / 16) * entry.sampleRate * 2),
+  };
 }
 
 /**
