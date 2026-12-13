@@ -81,7 +81,7 @@ export function createBooksTool({ entry, entryFor, catalogue, shelf, store, queu
 
   async function checkBookSpace(item) {
     const bookEntry = entryFor(item.modelId);
-    const need = bookSpaceNeeded({ textLength: item.textLength, entry: bookEntry, modelStored: await store.isStored(bookEntry) });
+    const need = bookSpaceNeeded({ textLength: item.textLength, entry: bookEntry, voice: item.voice, modelStored: await store.isStored(bookEntry, item.voice) });
     await checkSpace(need, new BookError("space", "the free space cannot hold this audiobook"));
   }
 

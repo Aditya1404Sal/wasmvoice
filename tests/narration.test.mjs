@@ -7,7 +7,7 @@ import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
 import { findModel, engineArgs, chunkCharsFor, totalBytes } from "../site/js/catalogue/catalogue.js";
 import { splitIntoChunks } from "../site/js/text/chunker.js";
-import { parseWav } from "../site/js/audio/wav.js";
+import { parseWav, encodeWav } from "../site/js/audio/wav.js";
 import { EngineRunError } from "../site/js/engine/run-controller.js";
 import { engineUrlFor } from "../site/js/config.js";
 import { narrate, spaceNeeded, TEXT_MAX_CHARS, GAP_SECONDS } from "../site/js/text/narration.js";
@@ -201,4 +201,37 @@ test("the space for the output follows the text length and the sample rate", () 
   // 16000 characters at 16 per second = 1000 seconds of 16-bit mono at 44100 Hz, plus a quarter
   assert.equal(entry.sampleRate, 44100);
   assert.equal(spaceNeeded({ textLength: 16000, entry, modelStored: true }).output, 110250000);
+});
+
+const pocket = findModel(catalogue, "pocket-tts-fr-q8");
+
+test("the engine gets the voice file", async () => {
+  const { deps, engineCalls } = setup();
+  const mounted = [];
+  const ensureModel = async (e, options) => {
+    mounted.push(options.voice);
+    return [{ mount: "/model.gguf", blob: new Blob([]) }, { mount: "/alba.safetensors", blob: new Blob([]) }];
+  };
+  await narrate({ text: TEXT, entry: pocket, language: "fr", voice: "alba", speed: 32, deps: { ...deps, ensureModel } });
+  assert.deepEqual(mounted, ["alba"]);
+  assert.deepEqual(engineCalls[0].files.map((f) => f.mount), ["/model.gguf", "/alba.safetensors"]);
+});
+
+test("the space check counts the voice file twice, like the model", () => {
+  const base = { textLength: 0, entry: pocket, modelStored: false };
+  const plain = spaceNeeded(base).model;
+  const withVoice = spaceNeeded({ ...base, voice: "alba" }).model;
+  assert.equal(plain, 2 * totalBytes(pocket));
+  assert.equal(withVoice - plain, 2 * pocket.voices.find((v) => v.id === "alba").file.bytes);
+  assert.equal(spaceNeeded({ ...base, voice: "alba", modelStored: true }).model, 0);
+});
+
+test("a stereo result is refused before encodeM4a", async () => {
+  const { deps, base, encodeCalls } = setup();
+  const stereo = async (options) => {
+    options.onLine({ index: 0, wav: encodeWav({ sampleRate: entry.sampleRate, channels: 2, pcm: new Int16Array(200) }) });
+    return { wallMs: [1] };
+  };
+  await assert.rejects(narrate({ ...base, text: "One.", deps: { ...deps, runEngine: stereo } }), { name: "NarrationError" });
+  assert.equal(encodeCalls.length, 0);
 });

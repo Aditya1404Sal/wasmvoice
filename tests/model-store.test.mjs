@@ -170,3 +170,48 @@ test("progress counts the bytes of the whole entry", async () => {
   assert.deepEqual(events[0], { file: "second.bin", loadedBytes: 500, totalBytes: 3000, entryLoadedBytes: 5500, entryTotalBytes: 8000 });
   assert.deepEqual(events.at(-1), { file: "second.bin", loadedBytes: 3000, totalBytes: 3000, entryLoadedBytes: 8000, entryTotalBytes: 8000 });
 });
+
+// A model whose voices bring their own file.
+const voiceData = { alba: new Uint8Array(randomBytes(700)), anna: new Uint8Array(randomBytes(900)) };
+const voiceUrl = (id) => `https://huggingface.co/x/y/resolve/abc/embeddings/${id}.safetensors`;
+const pocketEntry = () => ({
+  id: "pocket-tts-fr-q8",
+  files: [{ url: URL1, bytes: data.length, sha256: sha(data), mount: "/model.gguf" }],
+  voices: Object.keys(voiceData).map((id) => ({
+    id, file: { url: voiceUrl(id), bytes: voiceData[id].length, sha256: sha(voiceData[id]), mount: `/${id}.safetensors` },
+  })),
+});
+const pocketBodies = { [URL1]: data, [voiceUrl("alba")]: voiceData.alba, [voiceUrl("anna")]: voiceData.anna };
+
+test("only the missing voice file downloads", async () => {
+  const storage = createFakeStorage();
+  await createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) }).ensure(pocketEntry());
+  const f = fakeFetch(pocketBodies);
+  const store = createModelStore({ storage, fetchFn: f });
+  assert.equal(await store.isStored(pocketEntry(), "alba"), false);
+  const out = await store.ensure(pocketEntry(), { voice: "alba" });
+  assert.deepEqual(f.requests.map((r) => r.url), [voiceUrl("alba")]);
+  assert.deepEqual(out.map((o) => o.mount), ["/model.gguf", "/alba.safetensors"]);
+  assert.equal(await store.isStored(pocketEntry(), "alba"), true);
+  assert.equal(await store.isStored(pocketEntry(), "anna"), false);
+  assert.ok(await storage.size("models/pocket-tts-fr-q8/alba.safetensors") > 0);
+});
+
+test("remove takes the voice files too", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch(pocketBodies) });
+  await store.ensure(pocketEntry(), { voice: "alba" });
+  await store.ensure(pocketEntry(), { voice: "anna" });
+  assert.equal((await storage.list("models/pocket-tts-fr-q8/")).length, 6);
+  await store.remove(pocketEntry());
+  assert.deepEqual(await storage.list("models/pocket-tts-fr-q8/"), []);
+});
+
+test("the progress counts the voice file", async () => {
+  const store = createModelStore({ storage: createFakeStorage(), fetchFn: fakeFetch(pocketBodies) });
+  const events = [];
+  await store.ensure(pocketEntry(), { voice: "alba", onProgress: (p) => events.push(p) });
+  assert.ok(events.length > 0);
+  assert.ok(events.every((p) => p.entryTotalBytes === data.length + voiceData.alba.length));
+  assert.equal(events.at(-1).entryLoadedBytes, data.length + voiceData.alba.length);
+});

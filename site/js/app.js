@@ -151,7 +151,7 @@ async function start() {
     tool.showStatus("Starting.");
     let phase = null;
     try {
-      const need = spaceNeeded({ textLength: text.length, entry, modelStored: await store.isStored(entry) });
+      const need = spaceNeeded({ textLength: text.length, entry, voice, modelStored: await store.isStored(entry, voice) });
       await checkSpace(need, new NarrationError("space", "the free space cannot hold this narration"));
       // A short job: it runs at the next run boundary of a book in work, inside the queue's engine lock.
       if (queue.converting() !== null) tool.showStatus(WAITING);

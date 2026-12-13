@@ -259,3 +259,25 @@ test("chunkCounts uses the model's chunk size and the language", () => {
   assert.deepEqual(counts, [splitIntoChunks(text, { maxChars: 120, locale: "ja" }).length, 1]);
   assert.ok(counts[0] > splitIntoChunks(text, { maxChars: 300, locale: "ja" }).length);
 });
+
+test("a book with a voice that has a file mounts it in every run", async () => {
+  const pocket = findModel(catalogue, "pocket-tts-fr-q8");
+  const { shelf, deps, engineCalls } = await setup();
+  const book = { title: "B", author: "A", language: null, cover: null, chapters: [{ title: "C", text: "A.\n\nBb." }] };
+  const item = await shelf.addBook({
+    book, language: "fr", modelId: pocket.id, voice: "alba", chunkCounts: chunkCounts({ chapters: book.chapters, entry: pocket, language: "fr" }),
+  });
+  const voices = [];
+  const files = [{ mount: "/model.gguf", blob: new Blob([]) }, { mount: "/alba.safetensors", blob: new Blob([]) }];
+  const own = {
+    ...deps,
+    entryFor: (id) => (id === pocket.id ? { ...pocket, referenceSpeed: 0.001, sampleRate: entry.sampleRate } : undefined),
+    async ensureModel(_entry, options) { voices.push(options.voice); return files; },
+  };
+  const before = engineCalls.length;
+  assert.equal(await convertBook({ id: item.id, deps: own }), "ready");
+  assert.deepEqual(voices, ["alba"]);
+  const calls = engineCalls.slice(before);
+  assert.ok(calls.length >= 2);
+  for (const call of calls) assert.deepEqual(call.files.map((f) => f.mount), ["/model.gguf", "/alba.safetensors"]);
+});

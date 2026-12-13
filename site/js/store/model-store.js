@@ -1,5 +1,5 @@
 import { createSha256 } from "./sha256.js";
-import { totalBytes } from "../catalogue/catalogue.js";
+import { filesFor } from "../catalogue/catalogue.js";
 
 /**
  * Storage interface (the OPFS adapter and the test fake implement it):
@@ -124,14 +124,16 @@ export function createModelStore({ storage, fetchFn = (...a) => fetch(...a), rew
   return {
     /**
      * Progress events are per file, plus `entryLoadedBytes` and `entryTotalBytes` for all files of the entry
-     * (files already stored count as loaded).
+     * and the voice's file (files already stored count as loaded).
      * @param {ModelEntry} entry
+     * @param {{ voice?: string, onProgress?: Function, signal?: AbortSignal }} [options]
      */
-    async ensure(entry, { onProgress, signal } = {}) {
+    async ensure(entry, { voice, onProgress, signal } = {}) {
       const out = [];
-      const entryTotalBytes = totalBytes(entry);
+      const all = filesFor(entry, voice);
+      const entryTotalBytes = all.reduce((sum, f) => sum + f.bytes, 0);
       let before = 0;
-      for (const file of entry.files) {
+      for (const file of all) {
         if (!(await fileStored(entry, file))) {
           const progress = (p) => onProgress?.({ ...p, entryLoadedBytes: before + p.loadedBytes, entryTotalBytes });
           await downloadFile(entry, file, { onProgress: progress, signal });
@@ -141,18 +143,14 @@ export function createModelStore({ storage, fetchFn = (...a) => fetch(...a), rew
       }
       return out;
     },
-    /** @param {ModelEntry} entry */
-    async isStored(entry) {
-      for (const file of entry.files) if (!(await fileStored(entry, file))) return false;
+    /** @param {ModelEntry} entry @param {string} [voice] */
+    async isStored(entry, voice) {
+      for (const file of filesFor(entry, voice)) if (!(await fileStored(entry, file))) return false;
       return true;
     },
-    /** @param {ModelEntry} entry */
+    /** Removes every file under `models/<id>/`, the files of the voices included. @param {ModelEntry} entry */
     async remove(entry) {
-      for (const file of entry.files) {
-        const { path, marker } = pathsOf(entry, file);
-        await storage.remove(marker);
-        await storage.remove(path);
-      }
+      for (const { path } of await storage.list(`models/${entry.id}/`)) await storage.remove(path);
     },
   };
 }

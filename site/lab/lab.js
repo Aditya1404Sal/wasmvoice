@@ -115,9 +115,10 @@ async function modelStore() {
 /** Gets the model files (from storage, or downloads them) and adds the download rows. */
 async function download(check, entry) {
   const modelFiles = await modelStore();
-  const source = (await modelFiles.isStored(entry)) ? "already stored" : $("mirror").checked ? "local copy" : "Hugging Face";
+  const source = (await modelFiles.isStored(entry, defaultVoice(entry))) ? "already stored" : $("mirror").checked ? "local copy" : "Hugging Face";
   const started = performance.now();
   const files = await modelFiles.ensure(entry, {
+    voice: defaultVoice(entry),
     onProgress: ({ file, loadedBytes, totalBytes }) =>
       status(`${check}: getting ${file}, ${mib(loadedBytes)} of ${mib(totalBytes)} MiB`),
   });

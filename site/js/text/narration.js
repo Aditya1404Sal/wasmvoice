@@ -1,5 +1,5 @@
 // One text narration from start to end: checks, model, speech runs, audio files on the shelf.
-import { supportsLanguage, engineArgs, chunkCharsFor, totalBytes } from "../catalogue/catalogue.js";
+import { supportsLanguage, engineArgs, chunkCharsFor, filesFor } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "./chunker.js";
 import { planRuns } from "../engine/run-plan.js";
 import { parseWav, encodeWav, concatPcm } from "../audio/wav.js";
@@ -10,7 +10,7 @@ export const TEXT_MAX_CHARS = 20000;
 export const GAP_SECONDS = 0.15;
 
 export class NarrationError extends Error {
-  /** @param {"empty" | "too-long" | "language" | "space"} code @param {string} message ("space" comes from app.js) */
+  /** @param {"empty" | "too-long" | "language" | "space" | "format"} code @param {string} message ("space" comes from app.js) */
   constructor(code, message) {
     super(message);
     this.name = "NarrationError";
@@ -22,12 +22,12 @@ export class NarrationError extends Error {
  * Bytes of free storage a conversion needs. A download needs about twice the model for a while
  * (Chrome commits OPFS writes through a copy); the output is the WAV at 16 characters per second
  * (planRuns' default), mono 16-bit, plus a quarter for the M4A and the metadata.
- * @param {{ textLength: number, entry: ModelEntry, modelStored: boolean }} input
+ * @param {{ textLength: number, entry: ModelEntry, voice?: string, modelStored: boolean }} input
  * @returns {{ model: number, output: number }}
  */
-export function spaceNeeded({ textLength, entry, modelStored }) {
+export function spaceNeeded({ textLength, entry, voice, modelStored }) {
   return {
-    model: modelStored ? 0 : 2 * totalBytes(entry),
+    model: modelStored ? 0 : 2 * filesFor(entry, voice).reduce((sum, f) => sum + f.bytes, 0),
     output: Math.ceil(1.25 * (textLength / 16) * entry.sampleRate * 2),
   };
 }
@@ -38,7 +38,7 @@ export function spaceNeeded({ textLength, entry, modelStored }) {
  * @typedef {{ phase: "model" | "speech" | "file", loadedBytes?: number, totalBytes?: number,
  *   doneChunks?: number, totalChunks?: number }} NarrationProgress
  * @typedef {{
- *   ensureModel: (entry: ModelEntry, options: { onProgress?: Function, signal?: AbortSignal }) => Promise<{ mount: string, blob: Blob }[]>,
+ *   ensureModel: (entry: ModelEntry, options: { voice?: string, onProgress?: Function, signal?: AbortSignal }) => Promise<{ mount: string, blob: Blob }[]>,
  *   runEngine: (options: object) => Promise<{ wallMs: number[] }>,
  *   encodeM4a: (input: { sampleRate: number, pcm: Int16Array, title?: string, signal?: AbortSignal }) => Promise<{ m4a: Uint8Array, seconds: number }>,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
@@ -56,14 +56,15 @@ export function throwIfAborted(signal) {
 /**
  * Gets the model's files, for narrations and books. The progress counts all files of the model;
  * a stopped download rejects with an AbortError.
- * @param {{ deps: { ensureModel: NarrationDeps["ensureModel"] }, entry: ModelEntry, signal?: AbortSignal,
+ * @param {{ deps: { ensureModel: NarrationDeps["ensureModel"] }, entry: ModelEntry, voice?: string, signal?: AbortSignal,
  *   onProgress?: (progress: { phase: "model", loadedBytes: number, totalBytes: number }) => void }} input
  * @returns {Promise<{ mount: string, blob: Blob }[]>}
  */
-export async function loadModel({ deps, entry, signal, onProgress }) {
+export async function loadModel({ deps, entry, voice, signal, onProgress }) {
   let files;
   try {
     files = await deps.ensureModel(entry, {
+      voice,
       onProgress: ({ entryLoadedBytes, entryTotalBytes }) =>
         onProgress?.({ phase: "model", loadedBytes: entryLoadedBytes, totalBytes: entryTotalBytes }),
       signal,
@@ -96,7 +97,7 @@ export function checkText({ text, entry, language }) {
 export async function narrate({ text, entry, language, voice, speed, deps, onProgress, signal }) {
   checkText({ text, entry, language });
   const args = engineArgs(entry, { language, voice });
-  const files = await loadModel({ deps, entry, signal, onProgress });
+  const files = await loadModel({ deps, entry, voice, signal, onProgress });
 
   const { shelf } = deps;
   const added = await shelf.add({ kind: "narration", language, modelId: entry.id, voice, text });
@@ -131,6 +132,7 @@ export async function narrate({ text, entry, language, voice, speed, deps, onPro
 
     onProgress?.({ phase: "file" });
     const { sampleRate, channels } = format;
+    if (channels !== 1) throw new NarrationError("format", `the engine made ${channels} channels, not 1`);
     const pcm = concatPcm(parts, Math.round(GAP_SECONDS * sampleRate) * channels);
     parts.length = 0;
     const seconds = pcm.length / channels / sampleRate;

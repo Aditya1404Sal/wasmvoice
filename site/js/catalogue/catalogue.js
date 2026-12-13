@@ -101,7 +101,7 @@ export function defaultVoice(entry, language) {
 
 /** @returns {ModelFile[]} the entry's files and the file of the voice, when it has one */
 export function filesFor(entry, voiceId) {
-  const file = entry.voices.find((v) => v.id === voiceId)?.file;
+  const file = entry.voices?.find((v) => v.id === voiceId)?.file;
   return file ? [...entry.files, file] : entry.files;
 }
 

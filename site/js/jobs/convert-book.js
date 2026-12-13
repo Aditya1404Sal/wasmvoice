@@ -21,7 +21,7 @@ export const CHAPTER_END_SECONDS = 1;
  * @typedef {{
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   entryFor: (modelId: string) => ModelEntry,
- *   ensureModel: (entry: ModelEntry, options: { onProgress?: Function, signal?: AbortSignal }) => Promise<{ mount: string, blob: Blob }[]>,
+ *   ensureModel: (entry: ModelEntry, options: { voice?: string, onProgress?: Function, signal?: AbortSignal }) => Promise<{ mount: string, blob: Blob }[]>,
  *   runEngine: typeof import("../engine/engine-client.js").runEngine,
  *   openSegmentEncoder: typeof import("../audio/encoder-client.js").openSegmentEncoder,
  *   joinSegments: typeof import("../audio/encoder-client.js").joinSegments,
@@ -78,7 +78,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
   const entry = deps.entryFor(item.modelId);
   if (!supportsLanguage(entry, language)) throw new BookError("language", `${entry.id} cannot speak ${language}`);
 
-  const files = await loadModel({ deps, entry, signal, onProgress });
+  const files = await loadModel({ deps, entry, voice, signal, onProgress });
 
   const texts = await shelf.readBookText(id);
   const args = engineArgs(entry, { language, voice });
