@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { checkFeatures, deviceClass } from "../site/js/features.js";
 
 test("all features present is ok", () =>
-  assert.deepEqual(checkFeatures({ webgpu: true, "shader-f16": true, jspi: true, isolation: true, aac: true, opfs: true }), { ok: true, missing: [] }));
+  assert.deepEqual(checkFeatures({ webgpu: true, "shader-f16": true, jspi: true, isolation: true, opfs: true }), { ok: true, missing: [] }));
 test("missing features are listed in the fixed order", () =>
-  assert.deepEqual(checkFeatures({ webgpu: true, "shader-f16": false, jspi: true, isolation: true, aac: false, opfs: true }),
-    { ok: false, missing: ["shader-f16", "aac"] }));
-test("an absent key counts as missing", () => assert.equal(checkFeatures({}).missing.length, 6));
+  assert.deepEqual(checkFeatures({ webgpu: true, "shader-f16": false, jspi: true, isolation: true, opfs: true }),
+    { ok: false, missing: ["shader-f16"] }));
+test("an absent key counts as missing", () => assert.equal(checkFeatures({}).missing.length, 5));
 test("the device class follows the mobile hint, then the user agent", () => {
   assert.equal(deviceClass({ userAgentData: { mobile: true }, userAgent: "Mozilla/5.0 (X11; Linux x86_64)" }), "phone");
   assert.equal(deviceClass({ userAgentData: { mobile: false }, userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9)" }), "phone");

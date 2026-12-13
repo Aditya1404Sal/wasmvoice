@@ -1,0 +1,9 @@
+aac.js and aac.wasm in this folder are FFmpeg's native AAC encoder (libavcodec and libavutil),
+compiled to WebAssembly with Emscripten.
+
+FFmpeg version: n9.1 (commit 74e4393595cf2b5857f0da925c4e0dd74ea306e5), unmodified source.
+Source:         https://github.com/FFmpeg/FFmpeg/tree/n9.1
+Licence:        GNU Lesser General Public License, version 2.1 or later (LGPL-2.1-or-later).
+                The licence text is in LICENSE.LGPL-2.1.txt next to this file.
+Build:          engine/aac/build.sh in this repository. It configures FFmpeg with only the aac
+                encoder (no --enable-gpl, no --enable-nonfree) and links it with engine/aac/aac_shim.c.

@@ -1,7 +1,8 @@
 // What this browser and device must have to run the site.
 import { aacBitrate } from "./audio/bitrate.js";
 
-export const FEATURES = ["webgpu", "shader-f16", "jspi", "isolation", "aac", "opfs"];
+// No "aac": the site brings its own AAC encoder; probeFeatures still reports the browser's, for the lab.
+export const FEATURES = ["webgpu", "shader-f16", "jspi", "isolation", "opfs"];
 
 /**
  * @param {Record<string, boolean>} env

@@ -13,3 +13,7 @@ It serves `site/` on `127.0.0.1` with the cross-origin isolation headers. With `
     npm test
 
 (or `node --test "tests/**/*.test.mjs"`)
+
+## Licence
+
+The AAC encoder in `site/codec/aac/` is FFmpeg's (n9.1, built by `engine/aac/build.sh`) under the LGPL-2.1-or-later; see `site/codec/aac/README.txt`.
