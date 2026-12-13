@@ -1,0 +1,125 @@
+// Stage 3 browser checks of "Choose a voice" in the Text tool (site/js/ui/voice-pane.js, choice.js).
+import { READY, js, openTextTool, poll, shelfRows, waitForEnd, watchStatus } from "./helpers.mjs";
+import { TEST_TEXT } from "./texts.mjs";
+
+const KOKORO = "kokoro-82m-q8";
+/** One paragraph of the test text: about 250 characters, more than 10 seconds of audio (a speed is stored). */
+const PARAGRAPH = TEST_TEXT.split("\n\n")[0];
+
+const row = (model) => `.voice-row[data-model=${js(model)}]`;
+const visible = (id) => `document.getElementById(${js(id)}).hidden === false`;
+
+/** @returns {Promise<{ model: string, name: string, badge: string, speed: string, size: string, languages: string, licence: string, text: string }[]>} */
+const paneRows = (page) => page.eval(`[...document.querySelectorAll("#voice-rows .voice-row")].map((li) => ({
+  model: li.dataset.model,
+  name: li.querySelector(".voice-name").textContent,
+  badge: li.querySelector(".voice-badge")?.textContent ?? "",
+  speed: li.querySelector(".voice-speed").textContent,
+  size: li.querySelector(".voice-size").textContent,
+  languages: li.querySelector(".voice-languages").textContent,
+  licence: li.querySelector("a.voice-licence")?.href ?? "",
+  text: li.textContent,
+}))`);
+
+/** Clicks Change voice and waits for the rows. */
+async function openPane(page) {
+  await page.click("#change-voice");
+  await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-row").length > 0`,
+    { timeout: 10_000, what: "the rows of Choose a voice" });
+  return paneRows(page);
+}
+
+/** The stored choice of a purpose. */
+const storedChoice = (page, purpose) => page.eval(`JSON.parse(localStorage.getItem("wasmvoice.choice"))?.[${js(purpose)}] ?? null`);
+
+export const voiceChecks = [
+  {
+    name: "the catalogue shows the four models",
+    timeout: 60_000,
+    async run({ page, site, assert, log }) {
+      // Earlier checks made narrations: with no stored speed every row shows its estimate.
+      await page.eval(`localStorage.removeItem("wasmvoice.speeds"); localStorage.removeItem("wasmvoice.choice")`);
+      await openTextTool(page, site);
+      await page.choose("#language", "en");
+      const rows = await openPane(page);
+      for (const r of rows) log(`${r.name}${r.badge ? ` [${r.badge}]` : ""}: ${r.speed} · ${r.size} · ${r.languages}`);
+      assert.equal(await page.text(".pane-title"), "Choose a voice");
+      assert.equal(await page.text("#voice-for"), "For a text in English");
+      assert.equal(await page.eval(`document.getElementById("text-pane").hidden`), true, "the Text tool shows under the pane");
+      assert.deepEqual(rows.map((r) => r.name).sort(), ["Kokoro", "OmniVoice", "PocketTTS", "Supertonic 3"]);
+      assert.equal(rows[0].name, "Supertonic 3");
+      assert.deepEqual(rows.map((r) => r.badge), ["Recommended", "", "", ""]);
+      for (const r of rows) {
+        assert.match(r.speed, /^\d+(\.\d)?x real time \(estimate\)$/, r.name);
+        assert.match(r.size, /^\d+ MB( · on this device)?$/, r.name);
+        assert.match(r.languages, /^\d+ languages$/, r.name);
+        assert.match(r.licence, /^https:\/\//, r.name);
+      }
+      const omni = rows.find((r) => r.name === "OmniVoice");
+      assert.match(omni.text, /Personal use only/);
+      assert.match(omni.text, /Best quality, slow on this computer/);
+      assert.equal(rows.filter((r) => /Personal use only|Best quality/.test(r.text)).length, 1, "another row has the OmniVoice notes");
+      await page.click("#voice-close");
+      assert.equal(await page.eval(visible("text-pane")), true, "Close does not go back to the Text tool");
+      assert.equal(await page.eval(`document.getElementById("voice-pane").hidden`), true);
+    },
+  },
+  {
+    name: "a chosen voice makes the narration",
+    timeout: 300_000,
+    async run({ page, assert, log }) {
+      await openPane(page);
+      await page.choose(`${row(KOKORO)} .voice-voice`, "af_bella");
+      await page.click(`${row(KOKORO)} .voice-use`);
+      assert.equal(await page.eval(visible("text-pane")), true, "the pane did not close");
+      assert.equal(await page.text("#licence"), "Voice model: Kokoro (Apache-2.0)");
+      assert.equal(await page.eval(`document.getElementById("voice").value`), "af_bella");
+      assert.deepEqual(await storedChoice(page, "text"), { modelId: KOKORO, voice: "af_bella" });
+
+      log(`a text of ${PARAGRAPH.length} characters`);
+      const before = await shelfRows(page);
+      await page.fill("#text", PARAGRAPH);
+      await watchStatus(page);
+      await page.click("#make");
+      const end = await waitForEnd(page, 240_000);
+      assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
+      await poll(() => shelfRows(page), (r) => r.length === before.length + 1 && r[0].state.startsWith("ready"), "the new narration");
+      const item = await page.eval(`(async () => {
+        const [{ createShelf }, { createOpfsStorage }] = await Promise.all([import("/js/store/shelf.js"), import("/js/store/opfs.js")]);
+        const items = await createShelf(await createOpfsStorage()).list();
+        return items.find((i) => i.kind === "narration" && i.text === ${js(PARAGRAPH)}) ?? null;
+      })()`);
+      log(`the narration: ${item?.modelId} ${item?.voice}, ${item?.seconds?.toFixed(1)} s`);
+      assert.equal(item?.modelId, KOKORO);
+      assert.equal(item.voice, "af_bella");
+
+      const rows = await openPane(page);
+      const kokoro = rows.find((r) => r.model === KOKORO);
+      log(`Kokoro: ${kokoro.speed} · ${kokoro.size}`);
+      assert.match(kokoro.speed, /^\d+(\.\d)?x real time \(measured\)$/);
+      assert.equal(kokoro.size.endsWith(" · on this device"), true, kokoro.size);
+      assert.equal(await page.eval(`document.querySelector(${js(`${row(KOKORO)} .voice-voice`)}).value`), "af_bella", "the current voice is not selected");
+      await page.click("#voice-close");
+    },
+  },
+  {
+    name: "the choice stays",
+    timeout: 60_000,
+    async run({ page, site, assert }) {
+      await openTextTool(page, site);
+      assert.equal(await page.text("#licence"), "Voice model: Kokoro (Apache-2.0)");
+      assert.equal(await page.eval(`document.getElementById("voice").value`), "af_bella");
+    },
+  },
+  {
+    name: "a language the model does not speak",
+    timeout: 60_000,
+    async run({ page, assert }) {
+      await page.choose("#language", "ko");
+      assert.equal(await page.text("#licence"), "Voice model: Supertonic 3 (OpenRAIL-M)");
+      assert.equal(await page.eval(`document.getElementById("voice").value`), "M1");
+      // The tool took another model; the person's choice stays.
+      assert.deepEqual(await storedChoice(page, "text"), { modelId: KOKORO, voice: "af_bella" });
+    },
+  },
+];

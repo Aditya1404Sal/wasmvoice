@@ -18,11 +18,14 @@ import { createBooksTool } from "./ui/books-tool.js";
 import { createManageView } from "./ui/manage-view.js";
 import { createPlayer } from "./ui/player.js";
 import { createIntro } from "./ui/intro.js";
+import { createVoicePane } from "./ui/voice-pane.js";
 import { deviceClass } from "./features.js";
 import { deviceKey, browserVersion } from "./device/device-result.js";
 import { createSpeedStore, speedOf } from "./device/speeds.js";
+import { recommend } from "./device/recommend.js";
 
-const MODEL_ID = "supertonic-3-f16";
+/** The model of new books; texts take the Text tool's model. */
+const BOOK_MODEL_ID = "supertonic-3-f16";
 const MIRROR_KEY = "wasmvoice.mirror";
 // One engine at a time, also across tabs; a held lock also keeps a background tab working.
 const LOCK = "wasmvoice-convert";
@@ -66,7 +69,7 @@ async function start() {
   if (!response.ok) throw new Error(`the catalogue answered ${response.status}`);
   const catalogue = await response.json();
   const entryFor = (id) => findModel(catalogue, id);
-  const entry = entryFor(MODEL_ID);
+  const bookEntry = entryFor(BOOK_MODEL_ID);
   const storage = await createOpfsStorage();
   const shelf = createShelf(storage);
   const store = createModelStore({
@@ -84,6 +87,9 @@ async function start() {
     jobRuns: () => queue.converting() !== null || work !== null,
     runExclusive: (fn) => navigator.locks.request(LOCK, fn),
   });
+  /** The models for a purpose and a language, with the speeds of this device as they are now. */
+  const recommendFor = ({ purpose, language }) =>
+    recommend(catalogue, { purpose, language, deviceClass: deviceClass(), score: speeds.score, measured: speeds.measured() });
   const bookDeps = {
     shelf, entryFor, ensureModel, runEngine, openSegmentEncoder, joinSegments,
     speedFor: (model) => speeds.speedOf(model).speed,
@@ -115,18 +121,30 @@ async function start() {
     onSelect: (item) => select(item).catch((e) => showError(item, e)),
     onRemove: (item) => (item.kind === "book" ? books.remove(item) : remove(item)).catch((e) => showError(item, e)),
   });
-  const tool = createTextTool({ entry, catalogue, onMake: make, onCancel: () => work?.abort() });
-  const books = createBooksTool({ entry, entryFor, catalogue, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater });
 
-  const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));
-
-  // The tools: Audiobooks (the page opens on it) and Text.
+  // The tools: Audiobooks (the page opens on it) and Text. Manage and Choose a voice take their place while open.
   const tabs = { books: $("tab-books"), text: $("tab-text") };
   const panes = { books: $("books-pane"), text: $("text-pane") };
   let current = "books";
+  const hideTools = () => { for (const key of Object.keys(panes)) panes[key].hidden = true; };
+  const voicePane = createVoicePane({
+    catalogue, store, recommendFor,
+    onOpen: () => { manage.hide(); hideTools(); },
+    onClose: () => showTool(current),
+  });
+
+  const tool = createTextTool({
+    catalogue, storage: localStorage, recommendFor, openVoicePane: voicePane.openVoicePane,
+    onMake: make, onCancel: () => work?.abort(),
+  });
+  const books = createBooksTool({ entry: bookEntry, entryFor, catalogue, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater });
+
+  const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));
+
   function showTool(name) {
     current = name;
     manage.hide();
+    voicePane.hide();
     for (const key of Object.keys(tabs)) {
       tabs[key].classList.toggle("on", key === name);
       if (key === name) tabs[key].setAttribute("aria-current", "page");
@@ -141,7 +159,7 @@ async function start() {
     shelf, storage, store, catalogue,
     jobRuns: () => queue.converting() !== null || work !== null,
     removeItem: (item) => (item.kind === "book" ? books.remove(item) : remove(item)),
-    onOpen: () => { for (const key of Object.keys(panes)) panes[key].hidden = true; },
+    onOpen: () => { voicePane.hide(); hideTools(); },
     onClose: () => showTool(current),
     refreshLater,
   });
@@ -170,7 +188,8 @@ async function start() {
     if (free < need.model + need.output) throw short;
   }
 
-  async function make({ text, language, voice }) {
+  /** A text narration with the Text tool's model and voice. */
+  async function make({ text, entry, language, voice }) {
     if (busy) return;
     // A text error shows at once, before the space check and any wait for the engine.
     try {
@@ -257,7 +276,8 @@ async function start() {
   await navigator.locks.request(LOCK, { ifAvailable: true }, (lock) => lock && queue.recover())
     .catch((e) => console.error(e));
   await refreshShelf();
-  intro.start();
+  // The Text tool started before the device score was known; with the score its recommendation can differ.
+  intro.start().then(() => tool.deviceKnown()).catch((e) => console.error(e));
   $("loading").remove();
   $("app").hidden = false;
 }

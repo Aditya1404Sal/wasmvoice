@@ -86,6 +86,13 @@
     <p><button id="manage-close" type="button">Close</button></p>
   </main>
 
+  <main id="voice-pane" class="tool" hidden>
+    <h2 class="pane-title">Choose a voice</h2>
+    <p id="voice-for" class="muted"></p>
+    <ul id="voice-rows" class="voice-list"></ul>
+    <p><button id="voice-close" type="button">Close</button></p>
+  </main>
+
   <main id="text-pane" class="tool" hidden>
     <label for="text" class="visually-hidden">Text for the narration</label>
     <textarea id="text" rows="12" placeholder="Paste or type the text for the narration here."></textarea>
@@ -94,7 +101,7 @@
       <label>Language <select id="language"></select></label>
       <label>Voice <select id="voice"></select></label>
     </div>
-    <p id="licence" class="muted small"></p>
+    <p class="model-line small"><span id="licence" class="muted"></span> <button id="change-voice" type="button">Change voice</button></p>
     <div class="actions">
       <button id="make" class="primary" type="button">Make the audio</button>
       <button id="cancel" type="button" hidden>Cancel</button>

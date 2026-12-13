@@ -1,8 +1,9 @@
-// The Text tool: the text, the language and voice lists, the button, the progress and the messages.
-// The lists, the licence line and the model line are shared with the book view.
+// The Text tool: the text, the language and voice lists, the voice model and "Change voice", the button,
+// the progress and the messages. The lists, the licence line and the model line are shared with the book view.
 import { NarrationError } from "../text/narration.js";
-import { defaultLanguage, defaultVoice, languagesFor, voicesFor } from "../catalogue/catalogue.js";
+import { defaultLanguage, defaultVoice, findModel, languagesFor, supportsLanguage, voicesFor } from "../catalogue/catalogue.js";
 import { deviceClass } from "../features.js";
+import { loadChoice, saveChoice, pickModel } from "./choice.js";
 import { messageFor } from "./messages.js";
 
 const $ = (id) => document.getElementById(id);
@@ -21,10 +22,14 @@ export function fillLanguages(select, codes) {
   select.replaceChildren(...languages.map(({ code, label }) => new Option(label, code)));
 }
 
-/** @param {HTMLSelectElement} select gets the voices of the language, the default selected @param {ModelEntry} entry @param {string} language */
+/**
+ * @param {HTMLSelectElement} select gets the voices of the language, the default selected; empty when the entry
+ *   does not speak the language @param {ModelEntry} entry @param {string} language
+ */
 export function fillVoices(select, entry, language) {
-  select.replaceChildren(...voicesFor(entry, language).map((v) => new Option(v.label, v.id)));
-  select.value = defaultVoice(entry, language);
+  const voices = voicesFor(entry, language);
+  select.replaceChildren(...voices.map((v) => new Option(v.label, v.id)));
+  if (voices.length > 0) select.value = defaultVoice(entry, language);
 }
 
 /** @param {HTMLElement} el shows "Voice model: <name> (<licence link>)" @param {ModelEntry} entry */
@@ -41,11 +46,15 @@ export function showLicence(el, entry) {
 export const modelLine = ({ loadedBytes, totalBytes }) => `Getting the voice model: ${mb(loadedBytes)} of ${mb(totalBytes)} MB (one time)`;
 
 /**
- * Connects the Text tool's elements in index.html.
- * @param {{ entry: ModelEntry, catalogue: { models: ModelEntry[] },
- *   onMake: (choice: { text: string, language: string, voice: string }) => void, onCancel: () => void }} options
+ * Connects the Text tool's elements in index.html. The model and voice come from the person's choice for texts,
+ * else from the recommendation; a language that the model cannot speak takes them again (pickModel).
+ * @param {{ catalogue: { models: ModelEntry[] }, storage: Storage,
+ *   recommendFor: (input: { purpose: "text", language: string }) => { recommendedId: string | null },
+ *   openVoicePane: (options: { purpose: "text", language: string, current: { modelId: string, voice: string },
+ *     onUse: (choice: { modelId: string, voice: string }) => void }) => void,
+ *   onMake: (input: { text: string, entry: ModelEntry, language: string, voice: string }) => void, onCancel: () => void }} options
  */
-export function createTextTool({ entry, catalogue, onMake, onCancel }) {
+export function createTextTool({ catalogue, storage, recommendFor, openVoicePane, onMake, onCancel }) {
   const text = $("text");
   const language = $("language");
   const voice = $("voice");
@@ -53,14 +62,54 @@ export function createTextTool({ entry, catalogue, onMake, onCancel }) {
   const cancel = $("cancel");
   const status = $("status");
   const details = $("details");
+  const device = deviceClass();
 
-  fillLanguages(language, languagesFor(catalogue, deviceClass()));
-  language.value = defaultLanguage(catalogue, deviceClass(), navigator.language);
-  fillVoices(voice, entry, language.value);
-  language.onchange = () => fillVoices(voice, entry, language.value);
-  showLicence($("licence"), entry);
+  /** @type {ModelEntry} */
+  let entry;
+  // Kept here too: a storage that throws keeps the choice for this visit.
+  let choice = loadChoice(storage, "text");
 
-  make.onclick = () => onMake({ text: text.value, language: language.value, voice: voice.value });
+  const pick = (code) => pickModel(catalogue, {
+    purpose: "text", language: code, deviceClass: device, choice, recommendation: recommendFor({ purpose: "text", language: code }),
+  });
+
+  /** Shows the model and its voices for the language; `voiceId` is selected when the list has it. */
+  function useModel({ modelId, voice: voiceId }) {
+    entry = findModel(catalogue, modelId);
+    fillVoices(voice, entry, language.value);
+    if (voicesFor(entry, language.value).some((v) => v.id === voiceId)) voice.value = voiceId;
+    showLicence($("licence"), entry);
+  }
+
+  fillLanguages(language, languagesFor(catalogue, device));
+  language.value = defaultLanguage(catalogue, device, navigator.language);
+  // The list holds only languages that a model for this device class speaks, so the pick is never null here.
+  useModel(pick(language.value));
+
+  language.onchange = () => {
+    // The model keeps the voice when the voice speaks the new language too.
+    if (supportsLanguage(entry, language.value)) useModel({ modelId: entry.id, voice: voice.value });
+    else {
+      const picked = pick(language.value);
+      if (picked) useModel(picked);
+    }
+  };
+  voice.onchange = () => {
+    choice = { modelId: entry.id, voice: voice.value };
+    saveChoice(storage, "text", choice);
+  };
+  $("change-voice").onclick = () => openVoicePane({
+    purpose: "text",
+    language: language.value,
+    current: { modelId: entry.id, voice: voice.value },
+    onUse: (picked) => {
+      choice = picked;
+      saveChoice(storage, "text", picked);
+      useModel(picked);
+    },
+  });
+
+  make.onclick = () => onMake({ text: text.value, entry, language: language.value, voice: voice.value });
   cancel.onclick = () => {
     cancel.disabled = true;
     onCancel();
@@ -74,6 +123,12 @@ export function createTextTool({ entry, catalogue, onMake, onCancel }) {
 
   return {
     showStatus,
+
+    /** The device score is known now (the intro): the model again, from the choice or the new recommendation. */
+    deviceKnown() {
+      const picked = pick(language.value);
+      if (picked) useModel(picked);
+    },
 
     /** @param {boolean} busy */
     setBusy(busy) {

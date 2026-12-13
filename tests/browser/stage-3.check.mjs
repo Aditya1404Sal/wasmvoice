@@ -2,5 +2,6 @@
 // and run from this one file, so they share one Chrome.
 import { deviceChecks } from "./stage-3-device.mjs";
 import { introChecks } from "./stage-3-intro.mjs";
+import { voiceChecks } from "./stage-3-voices.mjs";
 
-export const checks = [...introChecks, ...deviceChecks];
+export const checks = [...introChecks, ...deviceChecks, ...voiceChecks];
