@@ -28,3 +28,31 @@ export function toAdts({ sampleRate, frames }) {
   }
   return out;
 }
+
+/**
+ * Splits an ADTS stream into its frames and builds the 2-byte AudioSpecificConfig from the first header.
+ * @param {Uint8Array} bytes
+ * @returns {{ audioSpecificConfig: Uint8Array, sampleRate: number, channels: number, frames: Uint8Array[] }}
+ */
+export function splitAdts(bytes) {
+  const frames = [];
+  let first = null;
+  for (let at = 0; at + 7 <= bytes.length; ) {
+    if (bytes[at] !== 0xff || (bytes[at + 1] & 0xf0) !== 0xf0) throw new Error(`no ADTS sync at byte ${at}`);
+    const headerLength = bytes[at + 1] & 1 ? 7 : 9; // protection_absent = 0 means a 2-byte CRC follows
+    const length = ((bytes[at + 3] & 3) << 11) | (bytes[at + 4] << 3) | (bytes[at + 5] >> 5);
+    first ??= bytes.subarray(at, at + 7);
+    frames.push(bytes.subarray(at + headerLength, at + length));
+    at += length;
+  }
+  if (!first) throw new Error("no ADTS frames");
+  const objectType = (first[2] >> 6) + 1;
+  const index = (first[2] >> 2) & 0xf;
+  const channels = ((first[2] & 1) << 2) | (first[3] >> 6);
+  return {
+    audioSpecificConfig: Uint8Array.of((objectType << 3) | (index >> 1), ((index & 1) << 7) | (channels << 3)),
+    sampleRate: RATES[index],
+    channels,
+    frames,
+  };
+}
