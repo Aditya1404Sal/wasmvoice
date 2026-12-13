@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notices - wasmvoice</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body class="doc">
+<main class="doc-page">
+  <p><a href="/">Back to wasmvoice</a></p>
+  <h1>Notices</h1>
+  <p>wasmvoice is built from the parts below. Each part has its licence, its source and its credit. The site does not host any voice model. Your browser gets them from Hugging Face. See <a href="/privacy.html">Privacy</a>.</p>
+
+  <h2>The site and its engine</h2>
+  <section class="notice">
+    <h3>wasmvoice</h3>
+    <ul>
+      <li>Licence: <a href="/licenses/wasmvoice-Apache-2.0.txt">Apache-2.0</a></li>
+      <li>Our own code is open source under this licence.</li>
+    </ul>
+  </section>
+  <section class="notice">
+    <h3>audio.cpp (the engine)</h3>
+    <ul>
+      <li>Licence: <a href="/licenses/audio.cpp-Apache-2.0.txt">Apache-2.0</a></li>
+      <li>Source: <a href="https://github.com/0xShug0/audio.cpp/tree/5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222">audio.cpp at commit 5c3becb</a></li>
+      <li>Credit: the audio.cpp authors. The engine runs here as WebAssembly, built with the files at <a href="/source/build.sh">/source/build.sh</a> and <a href="/source/families.json">/source/families.json</a>.</li>
+    </ul>
+  </section>
+
+  <h2>eSpeak-ng (in the Kokoro engine file only)</h2>
+  <section class="notice">
+    <h3>eSpeak-ng 1.52.0</h3>
+    <ul>
+      <li>Licence: <a href="/licenses/espeak-ng-GPL-3.0.txt">GPL-3.0-or-later</a>. Parts of it have other licences: <a href="/licenses/espeak-ng-COPYING.APACHE.txt">Apache</a>, <a href="/licenses/espeak-ng-COPYING.BSD2.txt">BSD-2-Clause</a> and <a href="/licenses/espeak-ng-COPYING.UCD.txt">UCD</a>.</li>
+      <li>It gives Kokoro its pronunciation. It is linked into one file set only: the Kokoro engine in <code>engine/kokoro_tts/</code> (<code>audiocpp_cli.wasm</code>, <code>audiocpp_cli.js</code> and <code>espeak-ng-data.bin</code>). Those files are distributed under the terms of the GPL-3.0. The other engines do not contain eSpeak-ng.</li>
+      <li>It is changed. It is eSpeak-ng 1.52.0 with the small changes that audio.cpp's build makes for the browser (the file <code>cmake/espeak_patch.cmake</code> at audio.cpp commit 5c3becb).</li>
+      <li>Source: <a href="https://github.com/espeak-ng/espeak-ng/tree/1.52.0">eSpeak-ng 1.52.0</a></li>
+      <li>Corresponding Source of the Kokoro engine files: the eSpeak-ng 1.52.0 source (link above), audio.cpp at commit 5c3becb, which holds the changes, and our build files: <a href="/source/build.sh">build.sh</a> and <a href="/source/families.json">families.json</a>.</li>
+      <li>Credit: the eSpeak-ng authors.</li>
+    </ul>
+  </section>
+
+  <h2>FFmpeg AAC encoder</h2>
+  <section class="notice">
+    <h3>FFmpeg n9.1, the native AAC encoder only</h3>
+    <ul>
+      <li>Licence: <a href="/codec/aac/LICENSE.LGPL-2.1.txt">LGPL-2.1-or-later</a></li>
+      <li>It makes the M4A and M4B files. It is in its own file, <code>codec/aac/aac.wasm</code>, with <a href="/codec/aac/aac.js">aac.js</a>. The source is unmodified.</li>
+      <li>Source: <a href="https://github.com/FFmpeg/FFmpeg/tree/n9.1">FFmpeg n9.1</a>. The version and the build are written in <a href="/codec/aac/README.txt">codec/aac/README.txt</a>.</li>
+      <li>Our build files: <a href="/source/aac-build.sh">aac-build.sh</a>, <a href="/source/aac_shim.c">aac_shim.c</a> and <a href="/source/ffmpeg.json">ffmpeg.json</a>.</li>
+      <li>Credit: the FFmpeg developers.</li>
+    </ul>
+  </section>
+
+  <h2>Voice models</h2>
+  <section class="notice">
+    <h3>Supertonic 3</h3>
+    <p>The OpenRAIL-M use rules apply to you too when you use this voice. Read them at the licence link. They are passed on to everyone who uses the model.</p>
+    <ul>
+      <li>Licence: <a href="https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE">OpenRAIL-M</a></li>
+      <li>Original model: <a href="https://huggingface.co/Supertone/supertonic-3">Supertone/supertonic-3</a></li>
+      <li>The file this site downloads: <a href="https://huggingface.co/audio-cpp/audio.cpp-gguf/tree/d10b30545a7488e023baf7e34833c26a431734d7/Supertonic-3-GGUF">audio-cpp/audio.cpp-gguf, commit d10b305</a>, folder Supertonic-3-GGUF</li>
+      <li>Credit: Supertone Inc.</li>
+    </ul>
+  </section>
+  <section class="notice">
+    <h3>Kokoro</h3>
+    <p>Kokoro uses eSpeak-ng for pronunciation (see above).</p>
+    <ul>
+      <li>Licence: <a href="https://huggingface.co/hexgrad/Kokoro-82M">Apache-2.0</a></li>
+      <li>Original model: <a href="https://huggingface.co/hexgrad/Kokoro-82M">hexgrad/Kokoro-82M (Kokoro 82M)</a></li>
+      <li>The file this site downloads: <a href="https://huggingface.co/audio-cpp/audio.cpp-gguf/tree/d10b30545a7488e023baf7e34833c26a431734d7/Kokoro-82M-GGUF">audio-cpp/audio.cpp-gguf, commit d10b305</a>, folder Kokoro-82M-GGUF</li>
+      <li>Credit: hexgrad and the Kokoro contributors.</li>
+    </ul>
+  </section>
+  <section class="notice">
+    <h3>PocketTTS</h3>
+    <p>One model in seven languages: English, French, German, Greek, Italian, Portuguese and Spanish. Each language has its own file in the same folder.</p>
+    <ul>
+      <li>Licence: <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY-4.0</a></li>
+      <li>Original model: <a href="https://huggingface.co/kyutai/pocket-tts">kyutai/pocket-tts</a></li>
+      <li>The file this site downloads: <a href="https://huggingface.co/audio-cpp/audio.cpp-gguf/tree/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF">audio-cpp/audio.cpp-gguf, commit d10b305</a>, folder PocketTTS-GGUF</li>
+      <li>Credit: Kyutai. You must credit Kyutai when you share audio or a voice made with this model, as the licence says.</li>
+    </ul>
+  </section>
+  <section class="notice">
+    <h3>OmniVoice</h3>
+    <p>Personal use only, not for commercial use. The model card also forbids cloning a voice without the speaker's permission. The site asks you to tick: "This is my own voice, or I have the permission of the speaker." Tick it only when it is true.</p>
+    <ul>
+      <li>Licence: <a href="https://huggingface.co/k2-fsa/OmniVoice#license">CC-BY-NC</a></li>
+      <li>Original model: <a href="https://huggingface.co/k2-fsa/OmniVoice">k2-fsa/OmniVoice</a></li>
+      <li>The file this site downloads: <a href="https://huggingface.co/audio-cpp/audio.cpp-gguf/tree/d10b30545a7488e023baf7e34833c26a431734d7/OmniVoice-GGUF">audio-cpp/audio.cpp-gguf, commit d10b305</a>, folder OmniVoice-GGUF</li>
+      <li>Credit: The k2-fsa authors.</li>
+    </ul>
+  </section>
+
+  <h2>Cloning a voice</h2>
+  <p>A voice may be cloned only with the speaker's permission. The site asks you to tick: "This is my own voice, or I have the permission of the speaker." Without the tick, the voice cannot be saved. Voices stay on your device.</p>
+
+  <p>Licence texts for Apache-2.0 models: <a href="https://www.apache.org/licenses/LICENSE-2.0">apache.org</a>. CC-BY-NC: <a href="https://creativecommons.org/licenses/by-nc/4.0/legalcode">creativecommons.org</a>. CC-BY-4.0: <a href="https://creativecommons.org/licenses/by/4.0/legalcode">creativecommons.org</a>.</p>
+</main>
+</body>
+</html>

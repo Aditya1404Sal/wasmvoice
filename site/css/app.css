@@ -236,3 +236,14 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem;
 .intro { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg); }
 .intro-box { max-width: 34rem; padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .intro-box h1 { margin: 0 0 12px; font-size: 1.4rem; }
+
+/* Footer links on the start page; the notices and privacy pages. */
+.site-links { display: flex; gap: 16px; margin-top: 16px; }
+.doc-page { max-width: 46rem; margin: 0 auto; padding: 24px 20px 48px; }
+.doc-page h1 { font-size: 1.6rem; }
+.doc-page h2 { margin-top: 2rem; font-size: 1.15rem; }
+.doc-page h3 { margin: 0 0 4px; font-size: 1rem; }
+.doc-page .notice { padding: 10px 14px; margin: 12px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.doc-page .notice p, .doc-page .notice ul { margin: 4px 0; }
+.doc-page .notice ul { padding-left: 1.2rem; }
+.doc-page code { overflow-wrap: anywhere; }
