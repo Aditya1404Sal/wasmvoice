@@ -35,6 +35,8 @@ export function createPlayer({ onPosition }) {
   let narration = false;
   // A newer play call or clear() makes an older chapter read that is still running come to nothing.
   let loading = 0;
+  // The `loading` number of a Play whose file is still being read (0: none); playing() counts it.
+  let starting = 0;
   /** @type {{ seconds: number, play: boolean } | null} what to do when the loaded file's metadata is known */
   let pending = null;
   // True from the loaded file's metadata on: before that, audio.currentTime is not a place in the book.
@@ -113,10 +115,20 @@ export function createPlayer({ onPosition }) {
     }
   }
 
+  /** Reads the file of load number `seq`; for a Play, playing() is true meanwhile. */
+  async function read(seq, play, reader) {
+    if (play) starting = seq;
+    try {
+      return await reader();
+    } finally {
+      if (starting === seq) starting = 0;
+    }
+  }
+
   /** Loads one chapter of a book; `item`, `readChapter` and `cover` default to the book in play. */
   async function openChapter({ item = book.item, chapter, seconds = 0, readChapter = book.readChapter, cover = null, play = true }) {
     const seq = ++loading;
-    const file = await readChapter(chapter);
+    const file = await read(seq, play, () => readChapter(chapter));
     if (seq !== loading) return;
     leave();
     if (book?.id !== item.id) setUrl("cover", cover);
@@ -215,9 +227,15 @@ export function createPlayer({ onPosition }) {
   syncTime();
 
   return {
-    /** @param {{ title: string, m4a: Blob, wav: Blob, play?: boolean }} narration */
-    playNarration({ title: name, m4a, wav, play = true }) {
-      ++loading;
+    /**
+     * @param {{ title: string, readFiles: () => Promise<{ m4a: Blob, wav: Blob }>, play?: boolean }} narration
+     *   the files are read here, so a Play counts as playing while they are read
+     * @returns {Promise<boolean>} false when a newer play call or clear() came first
+     */
+    async playNarration({ title: name, readFiles, play = true }) {
+      const seq = ++loading;
+      const { m4a, wav } = await read(seq, play, readFiles);
+      if (seq !== loading) return false;
       leave();
       book = null;
       narration = true;
@@ -235,6 +253,7 @@ export function createPlayer({ onPosition }) {
       setHandler("previoustrack", null);
       setHandler("nexttrack", null);
       load(src, { seconds: 0, play });
+      return true;
     },
 
     /**
@@ -274,9 +293,9 @@ export function createPlayer({ onPosition }) {
       return narration ? { kind: "narration" } : null;
     },
 
-    /** @returns {boolean} true while audio plays, or while a loaded file is about to start playing */
+    /** @returns {boolean} true while audio plays, or while the file of a Play is read or about to start playing */
     playing() {
-      return !audio.paused || pending?.play === true;
+      return !audio.paused || pending?.play === true || (starting !== 0 && starting === loading);
     },
   };
 }

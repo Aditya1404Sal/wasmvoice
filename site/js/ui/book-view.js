@@ -1,4 +1,5 @@
 // The book view of the Audiobooks tool: the book's facts, voice and language, progress, buttons and chapters.
+import { supportsLanguage } from "../catalogue/catalogue.js";
 import { bookPercent } from "../jobs/convert-book.js";
 import { formatClock } from "../player/playback.js";
 import { fillLanguages, fillVoices, showLicence, modelLine } from "./text-tool.js";
@@ -88,6 +89,8 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
   let current = null;
   /** @type {HTMLLIElement[]} */
   let rows = [];
+  /** @type {Set<string>} books whose M4B is being made: one build at a time, also across redraws */
+  const building = new Set();
 
   $("book-model").textContent = entry.name;
   fillVoices(voice, entry);
@@ -109,11 +112,14 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
     onContinue(current);
   };
   download.onclick = async () => {
+    const { id } = current;
+    building.add(id);
     download.disabled = true;
     try {
       await onDownload(current);
     } finally {
-      download.disabled = current?.state !== "ready";
+      building.delete(id);
+      if (current) download.disabled = current.state !== "ready" || building.has(current.id);
     }
   };
   $("book-remove").onclick = () => onRemove(current);
@@ -158,10 +164,11 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
 
   return {
     /**
-     * Shows a book from its stored item; `live` is its newest progress while it converts.
-     * @param {ShelfItem} item @param {{ cover: string | null, live: BookProgress | null }} options
+     * Shows a book from its stored item; `live` is its newest progress while it converts, and `pausing`
+     * is true while its pause waits for the next run boundary.
+     * @param {ShelfItem} item @param {{ cover: string | null, live: BookProgress | null, pausing: boolean }} options
      */
-    show(item, { cover: coverUrl, live }) {
+    show(item, { cover: coverUrl, live, pausing }) {
       current = item;
       empty.hidden = true;
       book.hidden = false;
@@ -177,17 +184,17 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
         otherLanguage.textContent = languageName(item.language);
         language.add(otherLanguage, 0);
       }
+      // A change on a book with work done asks first (onChoice).
       voice.value = item.voice;
       language.value = item.language;
-      // A change asks first on a book with work done (the next stage); until then the lists are off.
-      voice.disabled = language.disabled = hasWork(item);
 
       const converting = item.state === "converting" || item.state === "waiting";
       pause.hidden = !converting;
-      pause.disabled = false;
-      resume.hidden = item.state !== "paused";
+      pause.disabled = pausing;
+      // Continue would fail at once while the voice cannot speak the book's language.
+      resume.hidden = item.state !== "paused" || !supportsLanguage(entry, item.language);
       resume.disabled = false;
-      download.disabled = item.state !== "ready";
+      download.disabled = item.state !== "ready" || building.has(item.id);
       progress.textContent = progressText(item, live);
 
       const inWork = item.state === "converting" ? live : null;
@@ -215,6 +222,8 @@ export function createBookView({ entry, onPause, onContinue, onDownload, onRemov
     },
 
     showError: (error) => setStatus(messageFor(error), true),
+    /** @param {string} message a plain sentence that is not an error */
+    showMessage: (message) => setStatus(message, false),
     clearStatus: () => setStatus("", false),
   };
 }

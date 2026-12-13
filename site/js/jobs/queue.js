@@ -214,6 +214,11 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
       return current?.id ?? null;
     },
 
+    /** @returns {boolean} true while the book in work has a pause that waits for its next run boundary */
+    pausing(id) {
+      return current?.id === id && current.pauseAsked;
+    },
+
     /** After a reload: unfinished books are "paused", unfinished narrations "failed". */
     async recover() {
       for (const item of await shelf.list()) {

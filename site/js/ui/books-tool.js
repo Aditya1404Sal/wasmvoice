@@ -1,0 +1,295 @@
+// The Audiobooks tool: a dropped or chosen file becomes a book; the book view, its buttons, a new voice or
+// language, the queue's progress and errors, and the pause of a phone in the background (spec 6.6).
+import { makeM4b } from "../audio/encoder-client.js";
+import { BookError } from "../books/book.js";
+import { importBook } from "../books/import.js";
+import { deviceClass } from "../features.js";
+import { addBookFromFile, bookSpaceNeeded, defaultLanguageFor } from "../jobs/add-book.js";
+import { chunkCounts, chapterFile } from "../jobs/convert-book.js";
+import { resumePoint } from "../player/playback.js";
+import { createBookView, hasWork } from "./book-view.js";
+
+const BOOK_VOICE = "M1";
+const DOWNLOAD_URL_MS = 60_000;
+const PHONE_MESSAGE = "On a phone, the work pauses while the page is in the background. It goes on now.";
+
+const $ = (id) => document.getElementById(id);
+
+/**
+ * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
+ * @param {{
+ *   entry: import("../catalogue/catalogue.js").ModelEntry,
+ *   entryFor: (modelId: string) => import("../catalogue/catalogue.js").ModelEntry,
+ *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
+ *   store: ReturnType<typeof import("../store/model-store.js").createModelStore>,
+ *   queue: ReturnType<typeof import("../jobs/queue.js").createJobQueue>,
+ *   player: ReturnType<typeof import("./player.js").createPlayer>,
+ *   selection: { id: string | null, seq: number },
+ *   checkSpace: (need: { model: number, output: number }, short: Error) => Promise<void>,
+ *   showTool: (name: "books" | "text") => void,
+ *   refreshLater: () => void,
+ * }} options `selection` is the page's selected item, shared with app.js; a newer `seq` ends an older selection
+ */
+export function createBooksTool({ entry, entryFor, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater }) {
+  /** @type {Map<string, import("../jobs/convert-book.js").BookProgress>} the newest progress of a book in work */
+  const live = new Map();
+  /** @type {Map<string, Promise<{ blob: Blob, url: string } | null>>} book covers, read once */
+  const covers = new Map();
+  /** @type {Map<string, unknown>} why a book stopped; its view shows it until the book goes on */
+  const errors = new Map();
+
+  const view = createBookView({
+    entry,
+    onPause: (item) => queue.pause(item.id).catch(showError),
+    onContinue: (item) => goOn(item).catch(showError),
+    onDownload: (item) => download(item).catch(showError),
+    onRemove: (item) => remove(item).catch(showError),
+    onPlay: (item, chapter) => playChapter(item, chapter).catch(showError),
+    onRetry: (item, chapter) => retry(item, chapter).catch(showError),
+    onChoice: (item, choice) => change(item, choice).catch(showError),
+  });
+
+  function showError(error) {
+    console.error(error);
+    view.showError(error);
+  }
+
+  function setError(id, error) {
+    errors.set(id, error);
+    if (id === selection.id) view.showError(error);
+  }
+
+  function clearError(id) {
+    errors.delete(id);
+    if (id === selection.id) view.clearStatus();
+  }
+
+  /** The cover of a book; its object URL lives until the book is removed. */
+  function coverOf(item) {
+    if (!item.cover) return Promise.resolve(null);
+    if (!covers.has(item.id)) {
+      covers.set(item.id, shelf.readFile(item.id, item.cover).then((blob) => ({ blob, url: URL.createObjectURL(blob) }), () => null));
+    }
+    return covers.get(item.id);
+  }
+  function dropCover(id) {
+    covers.get(id)?.then((cover) => cover && URL.revokeObjectURL(cover.url));
+    covers.delete(id);
+  }
+
+  async function checkBookSpace(item) {
+    const bookEntry = entryFor(item.modelId);
+    const need = bookSpaceNeeded({ textLength: item.textLength, entry: bookEntry, modelStored: await store.isStored(bookEntry) });
+    await checkSpace(need, new BookError("space", "the free space cannot hold this audiobook"));
+  }
+
+  /** The space check, then the queue. When the space is short, the book is paused and keeps the message. */
+  async function startBook(item) {
+    try {
+      await checkBookSpace(item);
+    } catch (e) {
+      if (item.state !== "paused") await shelf.update(item.id, { state: "paused" });
+      setError(item.id, e);
+      refreshLater();
+      return;
+    }
+    await queue.enqueueBook(item.id);
+  }
+
+  /** Continue: the reason the book stopped goes away. */
+  async function goOn(item) {
+    clearError(item.id);
+    await startBook(item);
+  }
+
+  async function retry(item, chapter) {
+    clearError(item.id);
+    await shelf.updateChapter(item.id, chapter, { state: "waiting" });
+    await queue.enqueueBook(item.id);
+  }
+
+  const readerOf = (id) => (index) => shelf.readFile(id, chapterFile(index));
+
+  /** Shows the book. An idle player (empty, or paused) loads the book's resume point without playing; what plays keeps playing. */
+  async function select(item) {
+    const seq = ++selection.seq;
+    if (item.id !== selection.id) {
+      view.clearStatus();
+      if (errors.has(item.id)) view.showError(errors.get(item.id));
+    }
+    selection.id = item.id;
+    showTool("books");
+    refreshLater();
+    if (player.current()?.id === item.id || player.playing()) return;
+    const fresh = await shelf.get(item.id);
+    const point = fresh && resumePoint(fresh);
+    const cover = point && (await coverOf(fresh));
+    if (!point || seq !== selection.seq || player.playing()) return;
+    await player.playBook({ item: fresh, ...point, readChapter: readerOf(fresh.id), cover: cover?.blob ?? null, play: false });
+  }
+
+  async function playChapter(item, chapter) {
+    const cover = await coverOf(item);
+    await player.playBook({ item, chapter, readChapter: readerOf(item.id), cover: cover?.blob ?? null });
+  }
+
+  async function addFile(file) {
+    showTool("books");
+    view.clearStatus();
+    try {
+      const { item, supported } = await addBookFromFile({
+        file, entry, voice: BOOK_VOICE, defaultLanguage: defaultLanguageFor(entry, navigator.language), deps: { shelf, importBook },
+      });
+      await select(item);
+      if (supported) await startBook(item);
+      else setError(item.id, new BookError("language", `${entry.id} cannot speak ${item.language}`));
+    } catch (e) {
+      showError(e);
+    } finally {
+      refreshLater();
+    }
+  }
+
+  async function addFiles(files) {
+    for (const file of files) await addFile(file);
+  }
+
+  /** A new voice or language: a book with work done asks first; then the space check, and the book starts again. */
+  async function change(item, { voice, language }) {
+    const fresh = await shelf.get(item.id);
+    if (!fresh || (voice === fresh.voice && language === fresh.language)) return refreshLater();
+    if (hasWork(fresh)) {
+      const what = voice !== fresh.voice ? "voice" : "language";
+      // No: the next drawing sets the list back to the book's own value.
+      if (!confirm(`Change the ${what}? The audiobook is made again from the start.`)) return refreshLater();
+    }
+    const counts = chunkCounts({ chapters: await shelf.readBookText(fresh.id), entry: entryFor(fresh.modelId), language });
+    try {
+      await checkBookSpace(fresh);
+    } catch (e) {
+      refreshLater();
+      throw e;
+    }
+    // The bar empties first, so no position from the old audio is saved on the new book.
+    if (player.current()?.id === fresh.id) player.clear();
+    clearError(fresh.id);
+    // The reset is one shelf call: it always settles and waits for no queue work.
+    await queue.restart(fresh.id, () => shelf.resetBook(fresh.id, { voice, language, chunkCounts: counts }));
+  }
+
+  async function download(item) {
+    const chapters = await Promise.all(item.chapters.map(async (c, i) => ({ title: c.title, file: await readerOf(item.id)(i) })));
+    const cover = await coverOf(item);
+    const m4b = await makeM4b({
+      chapters,
+      title: item.title,
+      author: item.author ?? "",
+      cover: cover && { type: item.cover === "cover.png" ? "image/png" : "image/jpeg", blob: cover.blob },
+    });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(m4b);
+    link.download = `${item.title}.m4b`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_MS);
+  }
+
+  async function remove(item) {
+    if (!confirm("Remove this book and its audio?")) return refreshLater();
+    // The bar empties first, so no position of this book is saved afterwards.
+    if (player.current()?.id === item.id) player.clear();
+    if (item.id === selection.id) {
+      selection.seq++;
+      selection.id = null;
+    }
+    try {
+      await queue.remove(item.id);
+    } finally {
+      live.delete(item.id);
+      errors.delete(item.id);
+      dropCover(item.id);
+      refreshLater();
+    }
+  }
+
+  // A book file: chosen with the button, or dropped anywhere on the page. A file dropped outside the
+  // zone would otherwise open in the tab and end the work in it.
+  const drop = $("drop");
+  const fileInput = $("book-file");
+  $("choose-book").onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    const files = [...fileInput.files];
+    fileInput.value = "";
+    addFiles(files).catch(showError);
+  };
+  const carriesFiles = (event) => event.dataTransfer?.types.includes("Files") === true;
+  drop.addEventListener("dragover", (event) => carriesFiles(event) && drop.classList.add("over"));
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  document.addEventListener("dragover", (event) => {
+    if (carriesFiles(event)) event.preventDefault();
+  });
+  document.addEventListener("drop", (event) => {
+    drop.classList.remove("over");
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    addFiles([...event.dataTransfer.files]).catch(showError);
+  });
+
+  // A phone can stop a background tab: the book in work pauses and goes on when the page is back.
+  // On a computer nothing pauses: the engine lock keeps a background tab working.
+  /** @type {string | null} */
+  let pausedInBackground = null;
+  document.addEventListener("visibilitychange", () => {
+    if (deviceClass() !== "phone") return;
+    if (document.visibilityState === "hidden") {
+      const id = queue.converting();
+      // A pause that the person asked for stays.
+      if (!id || queue.pausing(id)) return;
+      pausedInBackground = id;
+      queue.pause(id).catch((e) => console.error(e));
+    } else if (pausedInBackground) {
+      const id = pausedInBackground;
+      pausedInBackground = null;
+      clearError(id);
+      view.showMessage(PHONE_MESSAGE);
+      queue.enqueueBook(id).catch(showError);
+    }
+  });
+
+  return {
+    select,
+
+    remove,
+
+    showError,
+
+    /** @param {ShelfItem[]} books @returns {Promise<Map<string, string>>} the cover object URLs by book id */
+    async coverUrls(books) {
+      const urls = new Map();
+      for (const [i, cover] of (await Promise.all(books.map(coverOf))).entries()) {
+        if (cover) urls.set(books[i].id, cover.url);
+      }
+      return urls;
+    },
+
+    /** Draws the selected book, or the empty view. @param {ShelfItem | null} item @param {Map<string, string>} coverUrls */
+    show(item, coverUrls) {
+      if (!item) return view.hide();
+      view.show(item, { cover: coverUrls.get(item.id) ?? null, live: live.get(item.id) ?? null, pausing: queue.pausing(item.id) });
+    },
+
+    /** Progress shows at once without a storage read; any other change draws the shelf and the book again. */
+    onQueueChange({ id, progress, error }) {
+      if (progress && progress.phase !== "chapter") {
+        live.set(id, progress);
+        if (id === selection.id) view.progress(progress);
+        return;
+      }
+      live.delete(id);
+      if (error) {
+        console.error(error);
+        setError(id, error);
+      }
+      refreshLater();
+    },
+  };
+}

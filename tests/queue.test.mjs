@@ -171,6 +171,34 @@ test("a pause of a converting book takes effect at the next boundary", async () 
   assert.deepEqual(log, ["A:0", "B:0", "B:1"]);
 });
 
+test("pausing is true from the pause of the book in work until its job ends", async () => {
+  const seen = [];
+  const { queue, until } = await setup({
+    runs: { A: 3 },
+    onRun: (id, run) => {
+      if (id !== "A" || seen.length >= 3) return;
+      seen.push(`run ${run}: ${queue.pausing("A")}`);
+      if (run === 0) {
+        queue.pause("A");
+        seen.push(`asked: ${queue.pausing("A")} ${queue.pausing("B")}`);
+      }
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "paused", B: "ready" });
+  seen.push(`ended: ${queue.pausing("A")}`);
+  assert.deepEqual(seen, ["run 0: false", "asked: true false", "ended: false"]);
+
+  // A waiting book pauses at once: there is nothing to wait for.
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  queue.pause("B");
+  assert.equal(queue.pausing("B"), false);
+  await until({ A: "ready", B: "paused" });
+  assert.equal(queue.pausing("A"), false);
+});
+
 test("a pause of a waiting book takes it out at once", async () => {
   let pausing = null;
   let atPause = null;
