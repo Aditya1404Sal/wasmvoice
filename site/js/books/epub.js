@@ -53,7 +53,7 @@ export async function parseEpub(bytes, { fileName, inflate }) {
 
   const docs = [];
   for (const item of spine) {
-    const root = await readXml(item.path, "epub").catch(() => null);
+    const root = await readXml(item.path).catch(skipUnlessDrm);
     docs.push({ path: item.path, ...(root ? extractBlocks(root) : { blocks: [], ids: new Map(), heading: "" }) });
   }
 
@@ -68,9 +68,15 @@ export async function parseEpub(bytes, { fileName, inflate }) {
   return book;
 }
 
+/** A damaged file is skipped on purpose (the book still opens); an encrypted one is DRM and stops the import. */
+function skipUnlessDrm(error) {
+  if (error?.code === "drm") throw error;
+  return null;
+}
+
 async function refuseDrm(entries, readXml) {
   if (entries.has("META-INF/rights.xml")) throw new BookError("drm", "rights.xml");
-  const encryption = await readXml("META-INF/encryption.xml").catch(() => null);
+  const encryption = await readXml("META-INF/encryption.xml").catch(skipUnlessDrm);
   if (!encryption) return;
   for (const data of descendants(encryption, "EncryptedData")) {
     const method = first(data, "EncryptionMethod");
@@ -105,7 +111,7 @@ function buildChapters(docs, tocEntries) {
 /** @returns {Promise<{ path: string, fragment: string, title: string }[] | null>} */
 async function navEntries(items, readXml) {
   const navItem = [...items.values()].find((i) => i.properties.includes("nav"));
-  const doc = navItem && (await readXml(navItem.path).catch(() => null));
+  const doc = navItem && (await readXml(navItem.path).catch(skipUnlessDrm));
   if (!doc) return null;
   const navs = descendants(doc, "nav");
   const nav = navs.find((n) => tokens(epubType(n)).includes("toc")) ?? navs[0];
@@ -122,7 +128,7 @@ async function navEntries(items, readXml) {
 async function ncxEntries(items, spineEl, readXml) {
   const id = spineEl && attr(spineEl, "toc");
   const item = (id && items.get(id)) || [...items.values()].find((i) => i.mediaType === NCX_TYPE);
-  const doc = item && (await readXml(item.path).catch(() => null));
+  const doc = item && (await readXml(item.path).catch(skipUnlessDrm));
   if (!doc) return null;
   const out = [];
   for (const point of descendants(doc, "navPoint")) {
@@ -140,7 +146,7 @@ async function readCover(opf, items, readEntry) {
     item = meta && items.get(attr(meta, "content"));
   }
   if (!item || (item.mediaType !== "image/jpeg" && item.mediaType !== "image/png")) return null;
-  const data = await readEntry(item.path).catch(() => null);
+  const data = await readEntry(item.path).catch(skipUnlessDrm);
   return data ? { type: /** @type {"image/jpeg" | "image/png"} */ (item.mediaType), bytes: data } : null;
 }
 

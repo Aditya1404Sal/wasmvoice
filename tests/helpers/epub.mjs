@@ -6,11 +6,12 @@ const encodePath = (p) => p.split("/").map((seg) => (seg === ".." ? seg : encode
 
 /**
  * Build an EPUB in memory.
+ * `tocTitle` is the title in the table of contents when it differs from the heading.
  * Paragraphs are XHTML fragments. A chapter with `depth: 1` sits under the last chapter of depth 0 in the table of contents.
  * @param {{
  *   title?: string, author?: string | string[], language?: string, toc: "nav" | "ncx" | "none",
  *   opfDir?: string, navFile?: string,
- *   chapters: { title: string, paragraphs: string[], file?: string, anchor?: string, inToc?: boolean, depth?: number }[],
+ *   chapters: { title: string, paragraphs: string[], file?: string, anchor?: string, inToc?: boolean, depth?: number, tocTitle?: string }[],
  *   cover?: { type: string, bytes: Uint8Array }, encryption?: string, linearNo?: string[],
  * }} o
  * @returns {Uint8Array}
@@ -31,7 +32,7 @@ export function makeEpub({ title, author, language, toc, opfDir = "OEBPS", navFi
 
   const manifest = files.map((f) => `<item id="${idOf(f)}" href="${encodePath(f)}" media-type="application/xhtml+xml"/>`);
   const entries = items.filter((c) => c.inToc !== false);
-  const entryTitle = (c) => esc(c.title);
+  const entryTitle = (c) => esc(c.tocTitle ?? c.title);
   let navPath = null;
   if (toc === "nav") {
     navPath = navFile;

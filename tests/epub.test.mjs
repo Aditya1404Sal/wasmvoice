@@ -32,14 +32,23 @@ test("the title falls back to the file name", async () => {
 });
 
 test("chapters follow the EPUB 3 table of contents", async () => {
-  const book = await read(makeEpub({ toc: "nav", chapters: [ch("One"), ch("Two"), ch("Three")] }));
+  // The title page is not in the table of contents; the headings differ from the entry titles.
+  const book = await read(makeEpub({
+    toc: "nav",
+    chapters: [ch("Title page", 1, { inToc: false }), ch("H1", 2, { tocTitle: "One" }), ch("H2", 2, { tocTitle: "Two" }), ch("H3", 2, { tocTitle: "Three" })],
+  }));
   assert.deepEqual(book.chapters.map((c) => c.title), ["One", "Two", "Three"]);
-  assert.ok(book.chapters[1].text.startsWith("Two\n\nTwo, sentence 1."));
+  assert.ok(book.chapters[1].text.startsWith("H2\n\nH2, sentence 1."));
+  assert.ok(!book.chapters.some((c) => c.text.includes("Title page")));
 });
 
 test("the NCX is used when there is no nav document, nested points in order", async () => {
-  const book = await read(makeEpub({ toc: "ncx", chapters: [ch("Part 1"), ch("Chapter 1", 2, { depth: 1 }), ch("Chapter 2", 2, { depth: 1 })] }));
+  const book = await read(makeEpub({
+    toc: "ncx",
+    chapters: [ch("Title page", 1, { inToc: false }), ch("H1", 2, { tocTitle: "Part 1" }), ch("H2", 2, { depth: 1, tocTitle: "Chapter 1" }), ch("H3", 2, { depth: 1, tocTitle: "Chapter 2" })],
+  }));
   assert.deepEqual(book.chapters.map((c) => c.title), ["Part 1", "Chapter 1", "Chapter 2"]);
+  assert.ok(!book.chapters.some((c) => c.text.includes("Title page")));
 });
 
 test("two chapters in one file are cut at their anchors", async () => {
@@ -66,9 +75,35 @@ test("without a table of contents each file is a chapter named by its first head
 test("paths with ../ and %20 resolve", async () => {
   const book = await read(makeEpub({
     toc: "nav", opfDir: "OEBPS", navFile: "nav/nav.xhtml",
-    chapters: [ch("One", 2, { file: "Text/chapter one.xhtml" }), ch("Two", 2, { file: "Text/two.xhtml" })],
+    chapters: [
+      ch("Title page", 1, { file: "Text/title page.xhtml", inToc: false }),
+      ch("H1", 2, { file: "Text/chapter one.xhtml", tocTitle: "One" }),
+      ch("H2", 2, { file: "Text/two.xhtml", tocTitle: "Two" }),
+    ],
   }));
   assert.deepEqual(book.chapters.map((c) => c.title), ["One", "Two"]);
+  assert.ok(book.chapters[0].text.startsWith("H1\n\nH1, sentence 1."));
+});
+
+test("an encrypted entry is DRM, a damaged one is skipped", async () => {
+  const epub = makeEpub({ toc: "none", chapters: [ch("One"), ch("Two")] });
+  /** Change a 16-bit field of the central directory record of `name`. */
+  const patched = (name, field, change) => {
+    const copy = epub.slice();
+    const view = new DataView(copy.buffer);
+    const bytes = new TextEncoder().encode(name);
+    for (let i = 0; i + 46 + bytes.length < copy.length; i++) {
+      if (view.getUint32(i, true) === 0x02014b50 && bytes.every((b, k) => copy[i + 46 + k] === b)) {
+        view.setUint16(i + field, change(view.getUint16(i + field, true)), true);
+        return copy;
+      }
+    }
+    throw new Error("entry not found");
+  };
+  await assert.rejects(read(patched("OEBPS/ch0.xhtml", 8, (f) => f | 1)), { name: "BookError", code: "drm" });
+  await assert.rejects(read(patched("OEBPS/content.opf", 8, (f) => f | 1)), { name: "BookError", code: "drm" });
+  const damaged = await read(patched("OEBPS/ch0.xhtml", 10, () => 99));
+  assert.deepEqual(damaged.chapters.map((c) => c.title), ["Two"]);
 });
 
 test("page numbers and note markers are not read", async () => {
