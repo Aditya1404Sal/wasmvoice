@@ -98,7 +98,10 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
   /** @returns {Promise<"ready" | "failed" | "paused">} */
   async function convertChapter(c) {
     const chunks = chunksOf(texts[c].text, entry, language);
-    item = await shelf.updateChapter(id, c, { chunks: chunks.length, state: "converting" });
+    const stored = item.chapters[c];
+    // Work done at another chunk size does not match these chunks: the chapter starts again.
+    const restart = stored.chunks !== chunks.length && stored.done > 0 ? { done: 0, segments: 0 } : {};
+    item = await shelf.updateChapter(id, c, { chunks: chunks.length, state: "converting", ...restart });
     let { done, segments } = item.chapters[c];
     const speech = (doneChunks) => onProgress?.({
       phase: "speech", chapter: c, doneChunks, totalChunks: chunks.length, percent: bookPercent(withDone(item, c, doneChunks)),

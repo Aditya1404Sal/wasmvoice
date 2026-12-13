@@ -127,6 +127,26 @@ test("a segment saved without its checkpoint is made again", async () => {
   assert.equal((await shelf.get(item.id)).chapters[0].segments, 3);
 });
 
+test("a checkpoint made at another chunk size starts the chapter again", async () => {
+  const text = "A. Bb. Ccc. Dddd. Eeeee. Ffffff.";
+  const sized = (chunkChars) => ({ ...entry, chunkChars, chunkCharsByLanguage: {} });
+  const { job, deps, shelf, item, engineCalls, audio } = await setup({ chapters: [text] });
+  // Before a site update: one chunk for each sentence; paused after two runs.
+  let boundaries = 0;
+  const before = { ...deps, entryFor: () => sized(3) };
+  assert.equal(await convertBook({ ...job, deps: before, betweenRuns: async () => (++boundaries === 3 ? "pause" : "go") }), "paused");
+  assert.deepEqual(engineCalls.flatMap((c) => c.lines), ["A.", "Bb."]);
+  // After it: larger chunks. Continue speaks every chunk once, in order, and the old parts are not used.
+  const chunks = splitIntoChunks(text, { maxChars: 7, locale: "en" });
+  assert.deepEqual(chunks, ["A. Bb.", "Ccc.", "Dddd.", "Eeeee.", "Ffffff."]);
+  assert.equal(await convertBook({ ...job, deps: { ...deps, entryFor: () => sized(7) } }), "ready");
+  assert.deepEqual(engineCalls.slice(2).flatMap((c) => c.lines), chunks);
+  const spoken = audio.joins[0].segments.flat().filter((push) => push.startsWith("wav:"));
+  assert.deepEqual(spoken, chunks.map((chunk) => `wav:${chunk.length}`));
+  const chapter = (await shelf.get(item.id)).chapters[0];
+  assert.deepEqual([chapter.chunks, chapter.done, chapter.segments], [5, 5, 5]);
+});
+
 test("a chapter whose runs are done but has no file is joined", async () => {
   const { job, shelf, item, engineCalls, audio, files } = await setup({ chapters: ["A.\n\nBb."] });
   await shelf.saveFile(item.id, segmentFile(0, 0), segmentBytes(["wav:2"]));
