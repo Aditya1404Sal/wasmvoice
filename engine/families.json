@@ -1,0 +1,12 @@
+{
+  "audioCpp": { "repo": "https://github.com/0xShug0/audio.cpp.git",
+                "commit": "5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222" },
+  "emscripten": "6.0.13",
+  "maxWasmBytes": 26214400,
+  "families": {
+    "supertonic": { "models": "supertonic" },
+    "kokoro_tts": { "models": "kokoro_tts", "espeak": true },
+    "pocket_tts": { "models": "pocket_tts" },
+    "omnivoice":  { "models": "omnivoice" }
+  }
+}
