@@ -5,6 +5,8 @@ export const CLIP_RATE = 24000;
 export const CLIP_SECONDS = 15;
 export const MIN_SECONDS = 3;
 export const SILENT_RMS = 0.005;
+/** Wall-clock seconds recorded at least: recorded audio runs about 40 ms short, and a clip under 3 s is "short". */
+export const MIN_RECORD_SECONDS = 3.2;
 
 /** A clip that cannot be used. `code`: "audio" (cannot decode), "short", "silent", "microphone". */
 export class ClipError extends Error {
@@ -45,11 +47,12 @@ export async function clipFromBytes(bytes) {
 }
 
 /**
- * Records the microphone for `seconds`, or until `signal` aborts (an abort before 3 s waits until 3 s).
+ * Records the microphone for `seconds`, or until `signal` aborts (an abort before 3.2 s waits until 3.2 s).
  * @param {{ seconds?: number, signal?: AbortSignal, onTick?: (secondsRecorded: number) => void }} options
  * @returns {Promise<{ wav: Uint8Array, seconds: number }>}
  */
 export async function recordClip({ seconds = CLIP_SECONDS, signal, onTick } = {}) {
+  seconds = Math.max(seconds, MIN_RECORD_SECONDS);
   if (!navigator.mediaDevices?.getUserMedia) throw new ClipError("microphone", "This browser has no microphone to use.");
   let stream;
   try {
@@ -76,9 +79,9 @@ export async function recordClip({ seconds = CLIP_SECONDS, signal, onTick } = {}
       const check = () => {
         const now = elapsed();
         onTick?.(Math.min(Math.floor(now), seconds));
-        if (now >= seconds || (signal?.aborted && now >= MIN_SECONDS)) return resolve();
+        if (now >= seconds || (signal?.aborted && now >= MIN_RECORD_SECONDS)) return resolve();
         const toSecond = 1000 - ((now * 1000) % 1000);
-        const toAbort = signal?.aborted ? (MIN_SECONDS - now) * 1000 : Infinity;
+        const toAbort = signal?.aborted ? (MIN_RECORD_SECONDS - now) * 1000 : Infinity;
         timer = setTimeout(check, Math.max(20, Math.min(toSecond, toAbort)));
       };
       signal?.addEventListener("abort", () => { clearTimeout(timer); check(); }, { once: true });

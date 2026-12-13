@@ -24,6 +24,21 @@ const fromWav = (seconds, amplitude) => `(async () => {
 const setMicrophone = (ctx, setting) =>
   ctx.browser.send("Browser.setPermission", { origin: new URL(ctx.site).origin, permission: { name: "microphone" }, setting });
 
+/** Records with seconds 15 and aborts after `abortMs`; `verify(result, assert)` judges the answer. */
+async function stopCheck({ page, assert, log }, abortMs, verify) {
+  const r = await page.eval(`(async () => {
+    const { recordClip } = await import("/js/voices/clip.js");
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ${abortMs});
+    try {
+      const { seconds } = await recordClip({ seconds: 15, signal: controller.signal });
+      return { seconds };
+    } catch (e) { return { code: e.code ?? null, name: e.name, message: e.message }; }
+  })()`);
+  log(js(r));
+  verify(r, assert);
+}
+
 export const clipChecks = [
   {
     name: "a long clip is cut",
@@ -85,6 +100,28 @@ export const clipChecks = [
       assert.equal(r.sampleRate, 24000);
       assert.equal(r.channels, 1);
       assert.ok(r.ticks.length >= 3, `a tick about every second: ${js(r.ticks)}`);
+    },
+  },
+  {
+    name: "a stop before 3 seconds records 3 seconds",
+    timeout: 60_000,
+    async run(ctx) {
+      await setMicrophone(ctx, "granted");
+      await stopCheck(ctx, 1000, (r, assert) => {
+        assert.ok(!r.name, `recording failed: ${js(r)}`);
+        assert.ok(r.seconds >= 3 && r.seconds < 4.5, `at least 3 s, got ${r.seconds}`);
+      });
+    },
+  },
+  {
+    name: "a stop after 3 seconds ends the clip",
+    timeout: 60_000,
+    async run(ctx) {
+      await setMicrophone(ctx, "granted");
+      await stopCheck(ctx, 4000, (r, assert) => {
+        assert.ok(!r.name, `recording failed: ${js(r)}`);
+        assert.ok(r.seconds >= 3.5 && r.seconds <= 5.5, `about 4 s, got ${r.seconds}`);
+      });
     },
   },
   {
