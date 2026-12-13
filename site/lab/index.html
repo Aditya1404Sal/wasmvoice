@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>wasmvoice lab</title>
+<style>
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #999; padding: 4px 8px; text-align: left; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  audio { display: block; }
+</style>
+<h1>wasmvoice lab</h1>
+<p>Stage 0 checks. Each button adds rows to the results table.</p>
+<p><label><input type="checkbox" id="mirror"> Use the local copy of the models</label></p>
+
+<p><button class="work" id="check">Check this device</button></p>
+
+<p><label>Test text
+  <select id="text">
+    <option value="paragraph">Paragraph</option>
+    <option value="numbers">Numbers and dates</option>
+  </select></label></p>
+<p id="speak"></p>
+
+<p><label>Voice clip (if none, the audio of the last Speak run)
+  <input type="file" id="clip" accept="audio/*"></label></p>
+<p><button class="work" id="own-pocket" hidden>Own voice with PocketTTS</button>
+  <button class="work" id="own-omni" hidden>Own voice with OmniVoice</button></p>
+
+<p><label>Model for the background test <select id="background-model"></select></label>
+  <button class="work" id="background">Background test</button></p>
+
+<p><button class="work" id="remove">Remove the stored models</button>
+  <button id="copy">Copy results</button></p>
+
+<p id="status" role="status">Loading.</p>
+<div id="player"></div>
+<table id="results"><tr><th>Check</th><th>Item</th><th>Value</th></tr></table>
+<pre id="log"></pre>
+<script type="module" src="/lab/lab.js"></script>
+</html>

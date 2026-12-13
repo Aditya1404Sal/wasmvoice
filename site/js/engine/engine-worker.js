@@ -1,0 +1,96 @@
+// Engine worker (classic worker). One worker does one run; the page ends it after "done" or "error".
+// Page to worker: { type: "run", files: { mount, blob }[], env, args, lines?, collect? }.
+// With `lines` it is a batch run; without, callMain(args) runs once and the files in `collect` come back.
+const engineUrl = new URL(self.location.href).searchParams.get("engine");
+importScripts(engineUrl + "audiocpp_cli.js");
+
+const PIECE_BYTES = 64 * 1024 * 1024;
+const LOG_TAIL = 40;
+
+/** A Uint8Array that owns its whole (non-shared) buffer, so a transfer moves only these bytes. */
+const own = (bytes) =>
+  bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength && bytes.buffer instanceof ArrayBuffer
+    ? bytes : bytes.slice();
+
+const parentOf = (path) => path.slice(0, path.lastIndexOf("/"));
+
+/** Copies a blob into the engine's file system in pieces of 64 MiB. */
+async function mount(FS, path, blob) {
+  if (parentOf(path)) FS.mkdirTree(parentOf(path));
+  const stream = FS.open(path, "w");
+  try {
+    FS.truncate(path, blob.size);
+    for (let offset = 0; offset < blob.size; offset += PIECE_BYTES) {
+      const bytes = new Uint8Array(await blob.slice(offset, offset + PIECE_BYTES).arrayBuffer());
+      FS.write(stream, bytes, 0, bytes.length, offset);
+    }
+  } finally {
+    FS.close(stream);
+  }
+}
+
+self.onmessage = async ({ data }) => {
+  if (data?.type !== "run") return;
+  const logSource = { listener: null };
+  /** @type {string[]} */
+  const tail = [];
+  const log = (line) => {
+    tail.push(line);
+    if (tail.length > LOG_TAIL) tail.shift();
+    logSource.listener?.(line);
+  };
+  try {
+    const { runBatch, EngineRunError } = await import("./run-controller.js");
+
+    self.postMessage({ type: "status", phase: "starting" });
+    const t0 = performance.now();
+    const module = await createAudioCpp({
+      mainScriptUrlOrBlob: new URL(engineUrl + "audiocpp_cli.js", self.location.href).href,
+      locateFile: (path) => new URL(engineUrl + path, self.location.href).href,
+      preRun: [(m) => Object.assign(m.ENV, data.env ?? {})],
+      print: log,
+      printErr: log,
+    });
+    const initMs = performance.now() - t0;
+
+    self.postMessage({ type: "status", phase: "mounting" });
+    const t1 = performance.now();
+    for (const file of data.files) await mount(module.FS, file.mount, file.blob);
+    const mountMs = performance.now() - t1;
+
+    self.postMessage({ type: "status", phase: "working" });
+    if (data.lines) {
+      const { wallMs } = await runBatch(module, logSource, { args: data.args, lines: data.lines }, ({ index, wav, wallMs }) => {
+        const bytes = own(wav);
+        self.postMessage({ type: "line", index, wav: bytes, wallMs }, [bytes.buffer]);
+      });
+      self.postMessage({ type: "done", wallMs, initMs, mountMs });
+      return;
+    }
+
+    const collect = data.collect ?? [];
+    for (const path of collect) if (parentOf(path)) module.FS.mkdirTree(parentOf(path));
+    let status;
+    try {
+      status = await module.callMain([...data.args]);
+    } catch (e) {
+      throw new EngineRunError(e?.message || String(e), null, tail);
+    }
+    if (status !== 0) throw new EngineRunError(`engine exited with status ${status}`, status, tail);
+    const files = collect.map((path) => {
+      try {
+        return { path, bytes: own(module.FS.readFile(path)) };
+      } catch {
+        throw new EngineRunError(`engine did not write ${path}`, status, tail);
+      }
+    });
+    self.postMessage({ type: "done", wallMs: [], initMs, mountMs, files }, files.map((f) => f.bytes.buffer));
+  } catch (e) {
+    self.postMessage({
+      type: "error",
+      message: e?.message || String(e),
+      status: e?.status ?? null,
+      logTail: e?.logTail ?? tail,
+    });
+  }
+};
