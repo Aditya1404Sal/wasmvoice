@@ -31,10 +31,18 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
   const waiting = [];
   /** @type {{ job: (signal?: AbortSignal) => Promise<any>, signal?: AbortSignal, resolve: Function, reject: Function, onAbort: () => void }[]} */
   const shorts = [];
-  /** @type {{ id: string, controller: AbortController, pauseAsked: boolean, ended: Promise<void> } | null} */
+  /**
+   * `pauseAsked`: the person's Pause; `holdAsked`: the hold's pause; `holdTaken`: the hold's pause reached the boundary.
+   * @type {{ id: string, controller: AbortController, pauseAsked: boolean, holdAsked: boolean, holdTaken: boolean,
+   *   ended: Promise<void> } | null}
+   */
   let current = null;
   let running = false;
-  /** @type {Set<Promise<void>>} restarts in progress; the loop takes no book until they have queued theirs again */
+  // While the queue is held, the loop takes no book (short jobs still run).
+  let holding = false;
+  /** @type {string | null} the book that the hold paused at its run boundary */
+  let heldPause = null;
+  /** @type {Set<Promise<void>>} restarts and releases in progress; the loop takes no book until they have queued theirs again */
   const restarts = new Set();
 
   const notify = (change) => {
@@ -74,7 +82,10 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
 
   async function runBook(id) {
     let end = () => {};
-    const job = { id, controller: new AbortController(), pauseAsked: false, ended: new Promise((resolve) => { end = resolve; }) };
+    const job = {
+      id, controller: new AbortController(), pauseAsked: false, holdAsked: false, holdTaken: false,
+      ended: new Promise((resolve) => { end = resolve; }),
+    };
     const { signal } = job.controller;
     current = job;
     let error = null;
@@ -86,7 +97,11 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
         signal,
         betweenRuns: async () => {
           await runShorts();
-          return job.pauseAsked ? "pause" : "go";
+          if (job.pauseAsked) return "pause";
+          if (!job.holdAsked) return "go";
+          job.holdTaken = true;
+          heldPause = id;
+          return "pause";
         },
         onProgress: (progress) => notify({ id, progress }),
       });
@@ -113,7 +128,7 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
         await Promise.all(restarts);
         continue;
       }
-      const next = waiting.shift();
+      const next = holding ? undefined : waiting.shift();
       // The last empty check and the end are one synchronous step, so a job added later starts a new loop.
       if (!next) {
         running = false;
@@ -214,9 +229,45 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
       return current?.id ?? null;
     },
 
-    /** @returns {boolean} true while the book in work has a pause that waits for its next run boundary */
+    /** @returns {boolean} true while the book in work has a Pause of the person that waits for its next run boundary */
     pausing(id) {
       return current?.id === id && current.pauseAsked;
+    },
+
+    /**
+     * Holds the queue (a phone page in the background): no new book starts, and the book in work pauses at its
+     * run boundary unless the person already paused it. Short jobs still run.
+     */
+    hold() {
+      holding = true;
+      // betweenRuns checks the person's Pause first, so it stays a Pause.
+      if (current) current.holdAsked = true;
+    },
+
+    /**
+     * Ends the hold. A pause of the hold that has not reached the boundary is taken back (the book goes on);
+     * a book that the hold paused is queued again in its createdAt place if it is still "paused".
+     */
+    async release() {
+      holding = false;
+      const job = current;
+      if (job?.holdAsked && !job.holdTaken) job.holdAsked = false;
+      if (!job?.holdTaken && !heldPause) return start();
+      // Like a restart: the loop takes no other book until the held book is back in its place.
+      let done = () => {};
+      const back = new Promise((resolve) => { done = resolve; });
+      restarts.add(back);
+      try {
+        // The job writes its own "paused"; read the state after it.
+        if (job?.holdTaken) await job.ended;
+        const id = heldPause;
+        heldPause = null;
+        if (id && (await shelf.get(id))?.state === "paused") await queue.enqueueBook(id);
+      } finally {
+        restarts.delete(back);
+        done();
+      }
+      start();
     },
 
     /** After a reload: unfinished books are "paused", unfinished narrations "failed". */

@@ -234,24 +234,23 @@ export function createBooksTool({ entry, entryFor, shelf, store, queue, player, 
     addFiles([...event.dataTransfer.files]).catch(showError);
   });
 
-  // A phone can stop a background tab: the book in work pauses and goes on when the page is back.
-  // On a computer nothing pauses: the engine lock keeps a background tab working.
-  /** @type {string | null} */
-  let pausedInBackground = null;
+  // A phone can stop a background tab: the queue is held (the book in work pauses at its run boundary and
+  // no other book starts) and goes on when the page is back. On a computer the engine lock keeps it working.
+  let held = false;
+  // A book was in work when the page went to the background: the page says so when it is back.
+  let wasWorking = false;
   document.addEventListener("visibilitychange", () => {
     if (deviceClass() !== "phone") return;
     if (document.visibilityState === "hidden") {
+      if (held) return;
+      held = true;
       const id = queue.converting();
-      // A pause that the person asked for stays.
-      if (!id || queue.pausing(id)) return;
-      pausedInBackground = id;
-      queue.pause(id).catch((e) => console.error(e));
-    } else if (pausedInBackground) {
-      const id = pausedInBackground;
-      pausedInBackground = null;
-      clearError(id);
-      view.showMessage(PHONE_MESSAGE);
-      queue.enqueueBook(id).catch(showError);
+      wasWorking = id !== null && !queue.pausing(id);
+      queue.hold();
+    } else if (held) {
+      held = false;
+      if (wasWorking) view.showMessage(PHONE_MESSAGE);
+      queue.release().catch(showError);
     }
   });
 

@@ -395,3 +395,188 @@ test("a job added while the loop ends still runs", async () => {
   assert.equal(await state("B"), "ready");
   assert.deepEqual(log, ["A:0", "A:1", "B:0", "B:1"]);
 });
+
+/** Records each state written to the meta.json of `id` from now on. */
+function recordStates(storage, id) {
+  const states = [];
+  const write = storage.writeJson;
+  storage.writeJson = async (path, value) => {
+    if (path === `shelf/${id}/meta.json`) states.push(value.state);
+    return write.call(storage, path, value);
+  };
+  return states;
+}
+
+test("hold pauses the book in work at its boundary and takes no new book; release goes on in the added order", async () => {
+  let holding = false;
+  const { queue, log, state, open, until } = await setup({
+    gated: true,
+    runs: { A: 3 },
+    onRun: (id, run) => {
+      if (id === "A" && run === 0 && !holding) {
+        holding = true;
+        queue.hold();
+      }
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  open();
+  await until({ A: "paused" });
+  await settle();
+  assert.equal(queue.converting(), null);
+  assert.equal(await state("B"), "waiting");
+  assert.deepEqual(log, ["A:0"]);
+
+  await queue.release();
+  await until({ A: "ready", B: "ready" });
+  // The fake starts a job from run 0 again: A's whole second job comes before B's.
+  assert.deepEqual(log, ["A:0", "A:0", "A:1", "A:2", "B:0", "B:1"]);
+});
+
+test("a release before the run boundary cancels the hold's pause", async () => {
+  let states = null;
+  let pausingAfter = null;
+  const { queue, storage, log, until } = await setup({
+    runs: { A: 3 },
+    onRun: (id, run) => {
+      if (id !== "A" || run !== 0) return;
+      states = recordStates(storage, "A");
+      queue.hold();
+      queue.release();
+      pausingAfter = queue.pausing("A");
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "ready", B: "ready" });
+  assert.equal(pausingAfter, false);
+  assert.ok(!states.includes("waiting") && !states.includes("paused") && states.at(-1) === "ready",
+    `A's states after the hold: ${states.join(", ")}`);
+  assert.deepEqual(log, ["A:0", "A:1", "A:2", "B:0", "B:1"]);
+});
+
+test("hold, release and hold again within one run pause the book at its boundary", async () => {
+  let done = false;
+  const { queue, log, state, until } = await setup({
+    runs: { A: 3 },
+    onRun: (id, run) => {
+      if (id !== "A" || run !== 0 || done) return;
+      done = true;
+      queue.hold();
+      queue.release();
+      queue.hold();
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "paused" });
+  await settle();
+  assert.deepEqual(log, ["A:0"]);
+  assert.equal(await state("B"), "waiting");
+  await queue.release();
+  await until({ A: "ready", B: "ready" });
+});
+
+test("a Pause of the person before or during the hold stays a Pause after the release", async () => {
+  for (const order of [["pause", "hold"], ["hold", "pause"]]) {
+    let done = false;
+    const { queue, log, state, until } = await setup({
+      runs: { A: 3 },
+      onRun: (id, run) => {
+        if (id !== "A" || run !== 0 || done) return;
+        done = true;
+        for (const step of order) {
+          if (step === "pause") queue.pause("A");
+          else queue.hold();
+        }
+      },
+    });
+    await queue.enqueueBook("A");
+    await queue.enqueueBook("B");
+    await until({ A: "paused" });
+    await queue.release();
+    await until({ B: "ready" });
+    await settle();
+    assert.equal(await state("A"), "paused", order.join(" then "));
+    assert.deepEqual(log, ["A:0", "B:0", "B:1"], order.join(" then "));
+  }
+});
+
+test("a book that ends while held is not queued again by the release", async () => {
+  const { queue, log, state, until } = await setup({
+    runs: { A: 1 },
+    onRun: (id, run) => {
+      if (id === "A" && run === 0) queue.hold();
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "ready" });
+  await settle();
+  assert.equal(await state("B"), "waiting");
+  assert.equal(queue.converting(), null);
+  await queue.release();
+  await until({ B: "ready" });
+  await settle();
+  assert.equal(await state("A"), "ready");
+  assert.deepEqual(log, ["A:0", "B:0", "B:1"]);
+});
+
+test("a short job runs while the queue is held", async () => {
+  const { queue, log, state, until } = await setup();
+  queue.hold();
+  await queue.enqueueBook("A");
+  assert.equal(await queue.runShort(async () => { log.push("short"); return 1; }), 1);
+  await settle();
+  assert.equal(await state("A"), "waiting");
+  assert.deepEqual(log, ["short"]);
+  await queue.release();
+  await until({ A: "ready" });
+});
+
+test("a book removed while held is not queued again by the release", async () => {
+  let done = false;
+  const { queue, log, shelf, until } = await setup({
+    runs: { A: 3 },
+    onRun: (id, run) => {
+      if (id === "A" && run === 0 && !done) {
+        done = true;
+        queue.hold();
+      }
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "paused" });
+  await queue.remove("A");
+  await queue.release();
+  await until({ B: "ready" });
+  assert.equal(await shelf.get("A"), null);
+  assert.deepEqual(log, ["A:0", "B:0", "B:1"]);
+});
+
+test("a release while the hold's pause is being written queues the book again", async () => {
+  let done = false;
+  let releasing = null;
+  const { queue, storage, log, until } = await setup({
+    runs: { A: 3 },
+    onRun: (id, run) => {
+      if (id === "A" && run === 0 && !done) {
+        done = true;
+        queue.hold();
+      }
+    },
+  });
+  const write = storage.writeJson;
+  storage.writeJson = async (path, value) => {
+    // The release comes just before the job's own "paused" reaches storage.
+    if (path === "shelf/A/meta.json" && value.state === "paused" && !releasing) releasing = queue.release();
+    return write.call(storage, path, value);
+  };
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "ready", B: "ready" });
+  await releasing;
+  assert.deepEqual(log, ["A:0", "A:0", "A:1", "A:2", "B:0", "B:1"]);
+});
