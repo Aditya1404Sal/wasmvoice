@@ -57,3 +57,7 @@ test("a cut never splits an emoji", () => {
     assert.equal(out.join(""), text);
   }
 });
+test("a limit of one still ends and keeps emoji whole", () => {
+  assert.deepEqual(splitIntoChunks("😀😀", { maxChars: 1 }), ["😀", "😀"]);
+  assert.deepEqual(splitIntoChunks("ab", { maxChars: 1 }), ["a", "b"]);
+});

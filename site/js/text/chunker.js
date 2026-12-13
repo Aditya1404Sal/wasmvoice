@@ -42,7 +42,7 @@ function cutLongSentence(sentence, maxChars) {
       at = maxChars;
       // Do not split a surrogate pair.
       const last = rest.charCodeAt(at - 1);
-      if (last >= 0xd800 && last <= 0xdbff) at -= 1;
+      if (last >= 0xd800 && last <= 0xdbff) at += at > 1 ? -1 : 1;
     }
     pieces.push(rest.slice(0, at).trim());
     rest = rest.slice(at).trimStart();
