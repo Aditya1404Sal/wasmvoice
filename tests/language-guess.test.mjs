@@ -63,3 +63,18 @@ test("guessLanguage: a detector that throws falls through", async () => {
   const d = { availability: async () => "available", create: async () => { throw new Error("no"); } };
   assert.deepEqual(await guessLanguage(SAMPLES.ru, { detector: d }), { language: "ru", source: "script" });
 });
+
+test("guessLanguage: a detector without availability falls through", async () => {
+  assert.deepEqual(await guessLanguage(SAMPLES.ko, { detector: {}, navigatorLanguage: "en" }), { language: "ko", source: "script" });
+  assert.deepEqual(await guessLanguage("Good morning.", { detector: {}, navigatorLanguage: "fr" }), { language: "fr", source: "browser" });
+});
+test("guessLanguage: an availability that rejects falls through and never creates", async () => {
+  let created = 0;
+  const d = { availability: async () => { throw new Error("no"); }, create: async () => { created++; } };
+  assert.deepEqual(await guessLanguage(SAMPLES.el, { detector: d, navigatorLanguage: "en" }), { language: "el", source: "script" });
+  assert.equal(created, 0);
+});
+test("guessLanguage: a detect that throws falls through", async () => {
+  const d = { availability: async () => "available", create: async () => ({ detect: async () => { throw new Error("no"); } }) };
+  assert.deepEqual(await guessLanguage("Good morning.", { detector: d, navigatorLanguage: "de" }), { language: "de", source: "browser" });
+});

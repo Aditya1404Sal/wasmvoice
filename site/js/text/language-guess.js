@@ -52,15 +52,16 @@ export function scriptLanguage(text) {
  */
 export async function guessLanguage(text, { detector, navigatorLanguage } = {}) {
   const sample = String(text).slice(0, SAMPLE);
-  if (detector && (await detector.availability()) === "available") {
+  if (detector) {
     try {
+      if ((await detector.availability()) !== "available") throw new Error("not available");
       const results = await (await detector.create()).detect(sample);
       const top = results?.[0];
       if (top?.detectedLanguage && top.confidence >= MIN_CONFIDENCE && top.detectedLanguage !== "und") {
         return { language: primary(top.detectedLanguage), source: "detector" };
       }
     } catch {
-      // The detector is only a help: the letters decide.
+      // The detector is only a help (also when it is not available): the letters decide.
     }
   }
   const script = scriptLanguage(sample);
