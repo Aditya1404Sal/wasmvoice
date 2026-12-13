@@ -8,40 +8,10 @@ import { buildM4a } from "../site/js/audio/mp4.js";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
 import { encodeWav, parseWav } from "../site/js/audio/wav.js";
 import { splitAdts } from "./helpers/adts.mjs";
+import { boxes, find, fourcc, u32 } from "./helpers/mp4-boxes.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
 const hasAfconvert = existsSync("/usr/bin/afconvert") && existsSync("/usr/bin/afinfo");
-
-const u32 = (b, at) => new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(at);
-const fourcc = (b, at) => String.fromCharCode(...b.subarray(at, at + 4));
-
-/** @returns {{ type: string, start: number, end: number }[]} the boxes in [from, to) */
-function boxes(file, from = 0, to = file.length) {
-  const out = [];
-  for (let at = from; at < to; ) {
-    const size = u32(file, at);
-    out.push({ type: fourcc(file, at + 4), start: at, end: at + size });
-    at += size;
-  }
-  return out;
-}
-
-/** Finds a box by a path of types, for example ["moov", "trak", "mdia", "mdhd"]. @returns {{ start: number, end: number }} */
-function find(file, path) {
-  let from = 0;
-  let to = file.length;
-  let found;
-  for (const type of path) {
-    found = boxes(file, from, to).find((b) => b.type === type);
-    assert.ok(found, `box ${type} is missing`);
-    from = found.start + 8;
-    to = found.end;
-    if (type === "stsd") from += 8; // version/flags and entry count
-    if (type === "meta") from += 4; // version and flags
-    if (type === "mp4a") from += 28; // the audio sample entry fields before the child boxes
-  }
-  return found;
-}
 
 const sample = (n, fill) => ({ data: new Uint8Array(n).fill(fill), duration: 1024 });
 const frames3 = [sample(5, 1), sample(7, 2), sample(9, 3)];
@@ -226,4 +196,32 @@ test("the gapless tag iTunSMPB carries the priming, the remainder and the sample
   );
   assert.equal(boxes(build()).length, 3);
   assert.ok(!Buffer.from(build()).includes("iTunSMPB"), "no tag without priming and sampleCount");
+});
+
+test("the title item holds UTF-8 text", () => {
+  const file = build({ title: "Chapter one" });
+  const data = find(file, ["moov", "udta", "meta", "ilst", "©nam", "data"]);
+  assert.equal(u32(file, data.start + 8), 1, "type 1, UTF-8");
+  assert.equal(u32(file, data.start + 12), 0, "locale 0");
+  assert.deepEqual([...file.subarray(data.start + 16, data.end)], [...Buffer.from("Chapter one", "utf8")]);
+});
+
+test("stts and stsc describe the frames", () => {
+  const file = build();
+  const stts = find(file, ["moov", "trak", "mdia", "minf", "stbl", "stts"]);
+  assert.deepEqual([0, 1, 2].map((i) => u32(file, stts.start + 12 + 4 * i)), [1, 3, 1024], "one entry: 3 frames of 1024");
+  assert.equal(stts.end - stts.start, 24);
+  const stsc = find(file, ["moov", "trak", "mdia", "minf", "stbl", "stsc"]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => u32(file, stsc.start + 12 + 4 * i)), [1, 1, 3, 1], "one entry: chunk 1 holds 3 frames");
+  assert.equal(stsc.end - stsc.start, 28);
+});
+
+test("an empty frame list is refused", () => assert.throws(() => build({ frames: [] }), RangeError));
+
+test("the gapless remainder is never below 0", () => {
+  const file = build({ frames: [sample(5, 1)], priming: 1024, sampleCount: 100 }); // 1024 - 1024 - 100 < 0
+  const text = Buffer.from(file).toString("latin1");
+  const at = text.indexOf(" 00000000 00000400 ");
+  assert.ok(at >= 0, "the iTunSMPB text is missing");
+  assert.equal(text.slice(at + 19, at + 27), "00000000", "the remainder field");
 });

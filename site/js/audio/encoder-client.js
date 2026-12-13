@@ -73,13 +73,27 @@ export function joinSegments({ segments, sampleRate, title, signal }) {
   return oneAnswer(signal, (post) => post({ type: "join", segments, sampleRate, title }));
 }
 
+/**
+ * Makes the M4B audiobook in a worker. The worker reads only the head of each chapter file; the Blob refers to the
+ * chapter files' frames, so no chapter audio passes through the page's memory.
+ * @param {{ chapters: { title: string, file: Blob }[], title: string, author: string,
+ *   cover: { type: "image/jpeg" | "image/png", blob: Blob } | null, signal?: AbortSignal }} book
+ * @returns {Promise<Blob>}
+ */
+export async function makeM4b({ chapters, title, author, cover, signal }) {
+  const { head, tail, ranges } = await oneAnswer(signal, (post) => post({ type: "m4b", chapters, title, author, cover }));
+  const audio = chapters.map((c, i) => c.file.slice(ranges[i].start, ranges[i].end));
+  return new Blob([head, ...audio, tail], { type: "audio/mp4" });
+}
+
+/** Posts one message to a new worker and resolves with its one answer. */
 function oneAnswer(signal, send) {
   return new Promise((resolve, reject) => {
     const worker = startWorker(
       signal,
       (data, end) => {
         end();
-        resolve({ m4a: data.m4a, seconds: data.seconds });
+        resolve(data);
       },
       reject,
     );

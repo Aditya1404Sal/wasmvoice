@@ -3,7 +3,10 @@
 //   { type: "segment", sampleRate }, then { type: "wav", wav } and { type: "silence", samples } in any number,
 //   then { type: "finish" }                                     -> { segment }
 //   { type: "join", segments: Blob[], sampleRate, title }       -> { m4a, seconds }
+//   { type: "m4b", chapters: { title, file: Blob }[], title, author, cover: { type, blob } | null }
+//                                                               -> { head, tail, ranges: { start, end }[] }
 import { pcmToM4a } from "./m4a-encode.js";
+import { m4bParts } from "./m4b.js";
 import { createSegmentEncoder } from "./segment-encode.js";
 import { joinSegmentBytes } from "./segment.js";
 
@@ -37,6 +40,12 @@ async function handle(data) {
       const segments = await Promise.all(data.segments.map(async (blob) => new Uint8Array(await blob.arrayBuffer())));
       const { m4a, seconds } = joinSegmentBytes(segments, { sampleRate: data.sampleRate, title: data.title });
       self.postMessage({ m4a, seconds }, [m4a.buffer]);
+      break;
+    }
+    case "m4b": {
+      // Only the chapter heads are read here; the page joins the frames from the chapter files.
+      const { head, tail, ranges } = await m4bParts(data);
+      self.postMessage({ head, tail, ranges }, [head.buffer, tail.buffer]);
       break;
     }
     default:
