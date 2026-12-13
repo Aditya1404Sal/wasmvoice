@@ -72,3 +72,159 @@ test("get of an unknown id is null", async () => {
   const { shelf } = setup();
   assert.equal(await shelf.get("nope"), null);
 });
+
+const book = { title: "B", author: "A", language: "en", cover: { type: "image/jpeg", bytes: Uint8Array.of(1, 2) },
+  chapters: [{ title: "One", text: "a." }, { title: "Two", text: "bb." }] };
+const addBase = { book, language: "en", modelId: "m", voice: "M1", chunkCounts: [1, 3] };
+const bytes = async (blob) => [...new Uint8Array(await blob.arrayBuffer())];
+
+test("addBook stores the text, the cover and the chapters", async () => {
+  const { shelf } = setup();
+  const item = await shelf.addBook(addBase);
+  assert.equal(item.kind, "book");
+  assert.equal(item.state, "waiting");
+  assert.equal(item.cover, "cover.jpg");
+  assert.equal(item.textLength, 5);
+  assert.deepEqual(item.chapters[1], { title: "Two", chunks: 3, done: 0, segments: 0, state: "waiting", seconds: null });
+  assert.deepEqual(await shelf.get(item.id), item);
+  assert.deepEqual(await shelf.readBookText(item.id), book.chapters);
+  assert.deepEqual(await bytes(await shelf.readFile(item.id, "cover.jpg")), [1, 2]);
+});
+
+test("a book that could not be saved is not listed", async () => {
+  const storage = createFakeStorage();
+  const append = storage.append.bind(storage);
+  storage.append = async (path, data) => {
+    if (path.endsWith("cover.jpg")) throw new Error("disk full");
+    return append(path, data);
+  };
+  const shelf = createShelf(storage);
+  await assert.rejects(shelf.addBook(addBase), /disk full/);
+  assert.deepEqual(await shelf.list(), []);
+});
+
+test("two updates at the same time keep both changes", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.addBook(addBase);
+  await Promise.all([
+    shelf.update(id, () => ({ position: { chapter: 1, seconds: 5 } })),
+    shelf.updateChapter(id, 0, { done: 1 }),
+  ]);
+  const got = await shelf.get(id);
+  assert.deepEqual(got.position, { chapter: 1, seconds: 5 });
+  assert.equal(got.chapters[0].done, 1);
+});
+
+test("an update after a remove of the same id rejects and brings nothing back", async () => {
+  const { shelf, storage } = setup();
+  const { id } = await shelf.addBook(addBase);
+  const first = shelf.update(id, { state: "converting" });
+  const removed = shelf.remove(id);
+  const late = shelf.update(id, { position: { chapter: 0, seconds: 1 } });
+  await first;
+  await removed;
+  await assert.rejects(late, /no such shelf item/);
+  assert.deepEqual(await storage.list(`shelf/${id}/`), []);
+  assert.equal(await shelf.get(id), null);
+});
+
+test("updateChapter changes one chapter", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.addBook(addBase);
+  const next = await shelf.updateChapter(id, 1, { state: "ready", seconds: 3 });
+  assert.equal(next.chapters[1].state, "ready");
+  assert.equal(next.chapters[1].seconds, 3);
+  assert.equal(next.chapters[1].chunks, 3);
+  assert.equal(next.chapters[0].state, "waiting");
+});
+
+test("resetBook removes the audio and starts the chapters again", async () => {
+  const { shelf, storage } = setup();
+  const { id } = await shelf.addBook(addBase);
+  await shelf.saveFile(id, "chapter-001.m4a", Uint8Array.of(1));
+  await shelf.saveFile(id, "parts/002/0001.bin", Uint8Array.of(2));
+  await shelf.updateChapter(id, 0, { state: "ready", done: 1, segments: 1, seconds: 4 });
+  await shelf.update(id, { state: "ready", seconds: 9, position: { chapter: 0, seconds: 2 } });
+  const next = await shelf.resetBook(id, { voice: "F1", chunkCounts: [2, 2] });
+  const names = (await storage.list(`shelf/${id}/`)).map((f) => f.path.slice(`shelf/${id}/`.length)).sort();
+  assert.deepEqual(names, ["book.json", "cover.jpg", "meta.json"]);
+  assert.equal(next.voice, "F1");
+  assert.equal(next.language, "en");
+  assert.equal(next.state, "waiting");
+  assert.equal(next.seconds, null);
+  assert.equal("position" in next, false);
+  assert.deepEqual(next.chapters.map((c) => [c.chunks, c.done, c.segments, c.state, c.seconds]),
+    [[2, 0, 0, "waiting", null], [2, 0, 0, "waiting", null]]);
+  assert.deepEqual(await shelf.get(id), next);
+});
+
+test("removeFiles removes only the files with that prefix", async () => {
+  const { shelf, storage } = setup();
+  const { id } = await shelf.add(base);
+  await shelf.saveFile(id, "parts/001/0001.bin", Uint8Array.of(1));
+  await shelf.saveFile(id, "parts/002/0001.bin", Uint8Array.of(2));
+  await shelf.removeFiles(id, "parts/001/");
+  const names = (await storage.list(`shelf/${id}/`)).map((f) => f.path.slice(`shelf/${id}/`.length)).sort();
+  assert.deepEqual(names, ["meta.json", "parts/002/0001.bin"]);
+});
+
+test("bytesOf grows by the sizes of the files saved", async () => {
+  const { shelf, storage } = setup();
+  const { id } = await shelf.add(base);
+  const before = await shelf.bytesOf(id);
+  assert.equal(before, JSON.stringify(await shelf.get(id)).length);
+  await shelf.saveFile(id, "a.bin", new Uint8Array(1000));
+  await shelf.saveFile(id, "parts/b.bin", new Uint8Array(234));
+  assert.equal(await shelf.bytesOf(id), before + 1234);
+  await storage.remove(`shelf/${id}/a.bin`);
+  assert.equal(await shelf.bytesOf(id), before + 234);
+});
+
+test("list skips an item whose meta cannot be read", async () => {
+  const { shelf, storage } = setup();
+  const good = await shelf.add(base);
+  await storage.append("shelf/broken/meta.json", new TextEncoder().encode("{"));
+  assert.deepEqual((await shelf.list()).map((i) => i.id), [good.id]);
+});
+
+test("items with the same date have a fixed order", async () => {
+  const { shelf, storage } = setup();
+  const items = [await shelf.add(base), await shelf.add(base), await shelf.add(base)];
+  for (const item of items) await storage.writeJson(`shelf/${item.id}/meta.json`, { ...item, createdAt: "2026-01-01T00:00:00.000Z" });
+  assert.deepEqual((await shelf.list()).map((i) => i.id), items.map((i) => i.id).sort());
+});
+
+test("names with .. or a leading / are refused", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.add(base);
+  await assert.rejects(shelf.saveFile(id, "../x", new Uint8Array(1)), TypeError);
+  await assert.rejects(shelf.saveFile(id, "a/../x", new Uint8Array(1)), TypeError);
+  await assert.rejects(shelf.saveFile(id, "", new Uint8Array(1)), TypeError);
+  await assert.rejects(shelf.readFile(id, "/x"), TypeError);
+  await assert.rejects(shelf.removeFiles(id, "../"), TypeError);
+  await shelf.saveFile(id, "parts/001/0001.bin", Uint8Array.of(7));
+  assert.deepEqual(await bytes(await shelf.readFile(id, "parts/001/0001.bin")), [7]);
+});
+
+test("a title cut keeps characters of two code units whole", async () => {
+  const { shelf } = setup();
+  assert.equal((await shelf.add({ ...base, text: "😀".repeat(50) })).title, "😀".repeat(40) + "…");
+});
+
+test("readFile of a missing file and update of an unknown id reject", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.add(base);
+  await assert.rejects(shelf.readFile(id, "nope.bin"));
+  await assert.rejects(shelf.update("unknown", { state: "ready" }), /no such shelf item/);
+});
+
+test("remove leaves the other items", async () => {
+  const { shelf } = setup();
+  const a = await shelf.add(base);
+  const b = await shelf.add(base);
+  await shelf.saveFile(a.id, "audio.m4a", Uint8Array.of(1));
+  await shelf.saveFile(b.id, "audio.m4a", Uint8Array.of(2));
+  await shelf.remove(a.id);
+  assert.deepEqual((await shelf.list()).map((i) => i.id), [b.id]);
+  assert.deepEqual(await bytes(await shelf.readFile(b.id, "audio.m4a")), [2]);
+});

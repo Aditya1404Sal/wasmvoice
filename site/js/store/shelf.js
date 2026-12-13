@@ -4,14 +4,25 @@
  *
  * @typedef {{ id: string, kind: "narration" | "book", title: string, language: string,
  *   modelId: string, voice: string, state: "waiting" | "converting" | "ready" | "paused" | "failed",
- *   seconds: number | null, measuredSpeed?: number, createdAt: string, text?: string }} ShelfItem
+ *   seconds: number | null, measuredSpeed?: number, createdAt: string, text?: string,
+ *   author?: string, cover?: string | null, textLength?: number, chapters?: ShelfChapter[],
+ *   position?: { chapter: number, seconds: number } }} ShelfItem
+ * @typedef {{ title: string, chunks: number, done: number, segments: number,
+ *   state: "waiting" | "converting" | "ready" | "failed", seconds: number | null }} ShelfChapter
  */
 
 const TITLE_LENGTH = 40;
 
 const titleOf = (text = "") => {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length > TITLE_LENGTH ? clean.slice(0, TITLE_LENGTH) + "…" : clean;
+  const clean = Array.from(text.replace(/\s+/g, " ").trim());
+  return clean.length > TITLE_LENGTH ? clean.slice(0, TITLE_LENGTH).join("") + "…" : clean.join("");
+};
+
+/** A file name inside an item folder: no empty name, no leading "/", no ".." part. */
+const checkName = (name) => {
+  if (typeof name !== "string" || !name || name.startsWith("/") || name.split("/").includes("..")) {
+    throw new TypeError(`bad file name: ${name}`);
+  }
 };
 
 /** @param {any} storage the Storage interface (see model-store.js) */
@@ -20,7 +31,38 @@ export function createShelf(storage) {
 
   const get = async (id) => storage.readJson(metaPath(id));
 
-  return {
+  // One operation at a time for each id, in call order.
+  const tails = new Map();
+  const inOrder = (id, job) => {
+    const run = (tails.get(id) ?? Promise.resolve()).then(job);
+    const tail = run.catch(() => {});
+    tails.set(id, tail);
+    tail.then(() => tails.get(id) === tail && tails.delete(id));
+    return run;
+  };
+
+  const readItem = async (id) => {
+    const item = await get(id);
+    if (!item) throw new Error(`no such shelf item: ${id}`);
+    return item;
+  };
+
+  const writeNext = async (item, patch) => {
+    const next = { ...item, ...patch, id: item.id, kind: item.kind, createdAt: item.createdAt };
+    await storage.writeJson(metaPath(item.id), next);
+    return next;
+  };
+
+  const removeWhere = async (id, keep) => {
+    for (const { path } of await storage.list(`shelf/${id}/`)) {
+      if (!keep(path.slice(`shelf/${id}/`.length))) await storage.remove(path);
+    }
+  };
+
+  const chaptersOf = (item, chunkCounts) =>
+    item.chapters.map((c, i) => ({ ...c, chunks: chunkCounts[i], done: 0, segments: 0, state: "waiting", seconds: null }));
+
+  const shelf = {
     get,
 
     /** @returns {Promise<ShelfItem>} */
@@ -41,28 +83,114 @@ export function createShelf(storage) {
       return item;
     },
 
-    /** @returns {Promise<ShelfItem>} */
-    async update(id, patch) {
-      const item = await get(id);
-      if (!item) throw new Error(`no such shelf item: ${id}`);
-      const next = { ...item, ...patch, id: item.id, kind: item.kind, createdAt: item.createdAt };
-      await storage.writeJson(metaPath(id), next);
-      return next;
+    /**
+     * Writes book.json, the cover, then meta.json last: a book that stops half
+     * way has no meta.json and is not listed.
+     * @returns {Promise<ShelfItem>}
+     */
+    async addBook({ book, language, modelId, voice, chunkCounts }) {
+      const id = crypto.randomUUID();
+      const cover = book.cover ? (book.cover.type === "image/png" ? "cover.png" : "cover.jpg") : null;
+      const item = {
+        id,
+        kind: "book",
+        title: book.title,
+        author: book.author,
+        cover,
+        language,
+        modelId,
+        voice,
+        state: "waiting",
+        seconds: null,
+        textLength: book.chapters.reduce((n, c) => n + c.text.length, 0),
+        chapters: book.chapters.map((c, i) => ({
+          title: c.title, chunks: chunkCounts[i], done: 0, segments: 0, state: "waiting", seconds: null,
+        })),
+        createdAt: new Date().toISOString(),
+      };
+      try {
+        await storage.writeJson(`shelf/${id}/book.json`, {
+          chapters: book.chapters.map(({ title, text }) => ({ title, text })),
+        });
+        if (cover) await shelf.saveFile(id, cover, book.cover.bytes);
+        await storage.writeJson(metaPath(id), item);
+      } catch (error) {
+        await shelf.remove(id).catch(() => {});
+        throw error;
+      }
+      return item;
     },
 
-    /** Newest first. */
+    /** @returns {Promise<{ title: string, text: string }[]>} */
+    async readBookText(id) {
+      const file = await storage.readJson(`shelf/${id}/book.json`);
+      if (!file) throw new Error(`no book text: ${id}`);
+      return file.chapters;
+    },
+
+    /**
+     * @param {string} id
+     * @param {object | ((item: ShelfItem) => object)} patch
+     * @returns {Promise<ShelfItem>}
+     */
+    update(id, patch) {
+      return inOrder(id, async () => {
+        const item = await readItem(id);
+        return writeNext(item, typeof patch === "function" ? patch(item) : patch);
+      });
+    },
+
+    updateChapter(id, index, patch) {
+      return shelf.update(id, (item) => {
+        if (!item.chapters?.[index]) throw new Error(`no such chapter: ${index}`);
+        return { chapters: item.chapters.map((c, i) => (i === index ? { ...c, ...patch } : c)) };
+      });
+    },
+
+    /** Removes the audio and starts every chapter again. */
+    resetBook(id, { voice, language, chunkCounts }) {
+      return inOrder(id, async () => {
+        const item = await readItem(id);
+        await removeWhere(id, (name) => !/^chapter-/.test(name) && !name.startsWith("parts/"));
+        const { position, ...rest } = item;
+        const next = {
+          ...rest,
+          voice: voice ?? item.voice,
+          language: language ?? item.language,
+          state: "waiting",
+          seconds: null,
+          chapters: chaptersOf(item, chunkCounts),
+        };
+        await storage.writeJson(metaPath(id), next);
+        return next;
+      });
+    },
+
+    /** Newest first; the same date sorts by id. */
     async list() {
       const ids = new Set();
       for (const { path } of await storage.list("shelf/")) ids.add(path.split("/")[1]);
-      const items = (await Promise.all([...ids].map(get))).filter(Boolean);
-      return items.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+      const items = (await Promise.all([...ids].map((id) => get(id).catch(() => null)))).filter(Boolean);
+      return items.sort((a, b) =>
+        a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     },
 
-    async remove(id) {
-      for (const { path } of await storage.list(`shelf/${id}/`)) await storage.remove(path);
+    remove(id) {
+      return inOrder(id, () => removeWhere(id, () => false));
+    },
+
+    async removeFiles(id, prefix) {
+      checkName(prefix);
+      await removeWhere(id, (name) => !name.startsWith(prefix));
+    },
+
+    /** The sum of the sizes of the item's files. */
+    async bytesOf(id) {
+      return (await storage.list(`shelf/${id}/`)).reduce((n, f) => n + f.bytes, 0);
     },
 
     async saveFile(id, name, bytes) {
+      checkName(name);
       const path = `shelf/${id}/${name}`;
       await storage.remove(path);
       await storage.append(path, bytes);
@@ -70,7 +198,9 @@ export function createShelf(storage) {
     },
 
     async readFile(id, name) {
+      checkName(name);
       return storage.read(`shelf/${id}/${name}`);
     },
   };
+  return shelf;
 }
