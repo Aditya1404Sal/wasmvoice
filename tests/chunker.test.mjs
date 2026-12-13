@@ -43,3 +43,17 @@ test("all words stay, in the same order", () => {
 });
 test("Japanese splits at its own sentence end", () =>
   assert.deepEqual(splitIntoChunks("今日は晴れです。明日は雨です。", { maxChars: 10, locale: "ja" }), ["今日は晴れです。", "明日は雨です。"]));
+test("a cut never splits an emoji", () => {
+  const cases = [
+    ["😀".repeat(400), 301],
+    ["a".repeat(299) + "😀" + "b".repeat(10), 300],
+  ];
+  for (const [text, maxChars] of cases) {
+    const out = splitIntoChunks(text, { maxChars });
+    for (const c of out) {
+      assert.ok(c.length <= maxChars);
+      assert.ok(c.isWellFormed(), "lone surrogate in chunk");
+    }
+    assert.equal(out.join(""), text);
+  }
+});

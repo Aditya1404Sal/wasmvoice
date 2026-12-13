@@ -38,7 +38,12 @@ function cutLongSentence(sentence, maxChars) {
   let rest = sentence;
   while (rest.length > maxChars) {
     let at = rest.lastIndexOf(" ", maxChars);
-    if (at <= 0) at = maxChars;
+    if (at <= 0) {
+      at = maxChars;
+      // Do not split a surrogate pair.
+      const last = rest.charCodeAt(at - 1);
+      if (last >= 0xd800 && last <= 0xdbff) at -= 1;
+    }
     pieces.push(rest.slice(0, at).trim());
     rest = rest.slice(at).trimStart();
   }
