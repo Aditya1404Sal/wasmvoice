@@ -1,5 +1,8 @@
 // 16-bit PCM WAV helpers.
 
+/** WAV samples are little-endian; on such a machine an Int16Array's bytes are already in that order. */
+const LITTLE_ENDIAN = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
+
 /**
  * @param {Uint8Array} bytes
  * @returns {{ sampleRate: number, channels: number, pcm: Int16Array }}
@@ -51,7 +54,8 @@ export function encodeWav({ sampleRate, channels, pcm }) {
   view.setUint16(34, 16, true);
   put(36, "data");
   view.setUint32(40, dataBytes, true);
-  for (let i = 0; i < pcm.length; i++) view.setInt16(44 + i * 2, pcm[i], true);
+  if (LITTLE_ENDIAN) out.set(new Uint8Array(pcm.buffer, pcm.byteOffset, dataBytes), 44);
+  else for (let i = 0; i < pcm.length; i++) view.setInt16(44 + i * 2, pcm[i], true);
   return out;
 }
 

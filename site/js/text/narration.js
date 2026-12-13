@@ -40,7 +40,7 @@ export function spaceNeeded({ textLength, entry, modelStored }) {
  * @typedef {{
  *   ensureModel: (entry: ModelEntry, options: { onProgress?: Function, signal?: AbortSignal }) => Promise<{ mount: string, blob: Blob }[]>,
  *   runEngine: (options: object) => Promise<{ wallMs: number[] }>,
- *   encodeM4a: (input: { sampleRate: number, pcm: Int16Array, title?: string }) => Promise<{ m4a: Uint8Array, seconds: number }>,
+ *   encodeM4a: (input: { sampleRate: number, pcm: Int16Array, title?: string, signal?: AbortSignal }) => Promise<{ m4a: Uint8Array, seconds: number }>,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  * }} NarrationDeps
  */
@@ -53,40 +53,44 @@ export function throwIfAborted(signal) {
   if (signal?.aborted) throw abortError();
 }
 
-/** Settles like `promise`, or rejects with an AbortError as soon as `signal` aborts. */
-function untilAborted(promise, signal) {
-  if (!signal) return promise;
-  return new Promise((resolve, reject) => {
-    const onAbort = () => reject(abortError());
-    if (signal.aborted) return onAbort();
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
+/**
+ * The checks of a text before any work.
+ * @param {{ text: string, entry: ModelEntry, language: string }} input
+ * @throws {NarrationError} "empty", "too-long" or "language"
+ */
+export function checkText({ text, entry, language }) {
+  if (text.trim() === "") throw new NarrationError("empty", "the text is empty");
+  if (text.length > TEXT_MAX_CHARS) throw new NarrationError("too-long", `the text is longer than ${TEXT_MAX_CHARS} characters`);
+  if (!supportsLanguage(entry, language)) throw new NarrationError("language", `${entry.id} cannot speak ${language}`);
 }
 
 /**
- * Makes one narration. The checks reject with a NarrationError before a shelf item exists.
+ * Makes one narration. The checks and the model come before the shelf item, so their errors leave no item.
  * After that, an abort removes the item and rejects with an AbortError; any other error marks it failed.
  * @param {{ text: string, entry: ModelEntry, language: string, voice: string, speed: number,
  *   deps: NarrationDeps, onProgress?: (progress: NarrationProgress) => void, signal?: AbortSignal }} options
  * @returns {Promise<ShelfItem>} the ready item, with the files audio.m4a and audio.wav
  */
 export async function narrate({ text, entry, language, voice, speed, deps, onProgress, signal }) {
-  if (text.trim() === "") throw new NarrationError("empty", "the text is empty");
-  if (text.length > TEXT_MAX_CHARS) throw new NarrationError("too-long", `the text is longer than ${TEXT_MAX_CHARS} characters`);
-  if (!supportsLanguage(entry, language)) throw new NarrationError("language", `${entry.id} cannot speak ${language}`);
+  checkText({ text, entry, language });
   const args = engineArgs(entry, { language, voice });
+
+  let files;
+  try {
+    files = await deps.ensureModel(entry, {
+      onProgress: ({ entryLoadedBytes, entryTotalBytes }) =>
+        onProgress?.({ phase: "model", loadedBytes: entryLoadedBytes, totalBytes: entryTotalBytes }),
+      signal,
+    });
+  } catch (e) {
+    throw isAbort(e) ? abortError() : e;
+  }
+  throwIfAborted(signal);
 
   const { shelf } = deps;
   const added = await shelf.add({ kind: "narration", language, modelId: entry.id, voice, text });
   const item = await shelf.update(added.id, { state: "converting" });
   try {
-    const files = await deps.ensureModel(entry, {
-      onProgress: ({ loadedBytes, totalBytes }) => onProgress?.({ phase: "model", loadedBytes, totalBytes }),
-      signal,
-    });
-    throwIfAborted(signal);
-
     const chunks = splitIntoChunks(text, { maxChars: chunkCharsFor(entry, language), locale: language });
     const runs = planRuns(chunks, { speed });
     /** @type {Int16Array[]} in the order of the chunks */
@@ -117,10 +121,11 @@ export async function narrate({ text, entry, language, voice, speed, deps, onPro
     onProgress?.({ phase: "file" });
     const { sampleRate, channels } = format;
     const pcm = concatPcm(parts, Math.round(GAP_SECONDS * sampleRate) * channels);
+    parts.length = 0;
     const seconds = pcm.length / channels / sampleRate;
     // The WAV first: encodeM4a moves the PCM buffer to its worker.
     const wav = encodeWav({ sampleRate, channels, pcm });
-    const { m4a } = await untilAborted(deps.encodeM4a({ sampleRate, pcm, title: item.title }), signal);
+    const { m4a } = await deps.encodeM4a({ sampleRate, pcm, title: item.title, signal });
     throwIfAborted(signal);
     await shelf.saveFile(item.id, "audio.m4a", m4a);
     await shelf.saveFile(item.id, "audio.wav", wav);

@@ -1,0 +1,329 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createFakeStorage } from "./helpers/fake-storage.mjs";
+import { createShelf } from "../site/js/store/shelf.js";
+import { ModelStoreError } from "../site/js/store/model-store.js";
+import { createJobQueue } from "../site/js/jobs/queue.js";
+
+const macrotask = () => new Promise((resolve) => setImmediate(resolve));
+const abortError = () => new DOMException("Aborted", "AbortError");
+
+/** A stored item with the id as its name; `order` sets its createdAt, so a lower order was added first. */
+const itemOf = (id, order, { kind = "book", state = "paused", chapterState = "waiting" } = {}) => ({
+  id, kind, title: id, language: "en", modelId: "m", voice: "M1", state, seconds: null,
+  createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, order)).toISOString(),
+  ...(kind === "book"
+    ? { chapters: [{ title: "One", chunks: 3, done: 0, segments: 0, state: chapterState, seconds: null }] }
+    : { text: "Some text." }),
+});
+
+/**
+ * A fake convertBook: `runs[id]` runs (2 by default). Before each run it awaits `betweenRuns` (a pause writes
+ * "paused"); each run logs "<id>:<run>", calls `onRun`, waits one macrotask and then honours the signal
+ * (logs "<id>:abort"). At the end the book is "ready". `fail[id]` is thrown at the start, after the job set its
+ * first chapter "converting". With `lateCheckpoint`, a job that saw the abort writes one more checkpoint first.
+ */
+function fakeConvertBook({ shelf, log, runs = {}, onRun = () => {}, fail = {}, lateCheckpoint = false, active }) {
+  const aborted = async (id) => {
+    log.push(`${id}:abort`);
+    if (lateCheckpoint) {
+      await macrotask();
+      await shelf.updateChapter(id, 0, { done: 1, segments: 1 });
+    }
+    throw abortError();
+  };
+  return async (id, { signal, betweenRuns, onProgress }) => {
+    await shelf.updateChapter(id, 0, { state: "converting" });
+    if (fail[id]) throw fail[id];
+    for (let run = 0; run < (runs[id] ?? 2); run++) {
+      if ((await betweenRuns()) === "pause") {
+        await shelf.update(id, { state: "paused" });
+        return "paused";
+      }
+      if (signal.aborted) return aborted(id);
+      active.now++;
+      active.max = Math.max(active.max, active.now);
+      log.push(`${id}:${run}`);
+      onRun(id, run);
+      await macrotask();
+      active.now--;
+      if (signal.aborted) return aborted(id);
+      onProgress({ phase: "speech", run });
+    }
+    await shelf.update(id, { state: "ready" });
+    return "ready";
+  };
+}
+
+/**
+ * A queue over a fake shelf that holds `items`. With `gated`, the engine lock is held until `open()`,
+ * like a lock that another job holds.
+ */
+async function setup({ items = [itemOf("A", 0), itemOf("B", 1)], gated = false, onChange = () => {}, ...fake } = {}) {
+  const storage = createFakeStorage();
+  const shelf = createShelf(storage);
+  for (const item of items) await storage.writeJson(`shelf/${item.id}/meta.json`, item);
+  const log = [];
+  const changes = [];
+  const active = { now: 0, max: 0 };
+  let open = () => {};
+  const gate = gated ? new Promise((resolve) => { open = resolve; }) : null;
+  const queue = createJobQueue({
+    shelf,
+    convertBook: fakeConvertBook({ shelf, log, active, ...fake }),
+    runExclusive: async (fn) => {
+      await gate;
+      return fn();
+    },
+    onChange: (change) => {
+      changes.push(change);
+      onChange(change);
+    },
+  });
+  const state = async (id) => (await shelf.get(id))?.state;
+  /** Waits until every id has its state. */
+  const until = async (wanted) => {
+    for (let i = 0; i < 2000; i++) {
+      const now = Object.fromEntries(await Promise.all(Object.keys(wanted).map(async (id) => [id, await state(id)])));
+      if (Object.keys(wanted).every((id) => now[id] === wanted[id])) return;
+      await macrotask();
+    }
+    assert.fail(`the states never became ${JSON.stringify(wanted)}; log ${JSON.stringify(log)}`);
+  };
+  return { storage, shelf, queue, log, changes, active, open, state, until };
+}
+
+/** Lets the queue run until nothing moves any more: the loop has ended. */
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await macrotask();
+};
+
+test("books convert one after the other in the order they were added", async () => {
+  const { queue, log, changes, open, until } = await setup({ gated: true });
+  await queue.enqueueBook("B");
+  await queue.enqueueBook("A");
+  open();
+  await until({ A: "ready", B: "ready" });
+  assert.deepEqual(log, ["A:0", "A:1", "B:0", "B:1"]);
+  assert.ok(changes.some((c) => c.id === "A" && c.progress?.phase === "speech"), "a progress change of A");
+  assert.equal(queue.converting(), null);
+});
+
+test("a short job runs at the next run boundary of a book", async () => {
+  let short = null;
+  const { queue, log, until } = await setup({
+    runs: { A: 3 },
+    onRun: (id, run) => {
+      if (id === "A" && run === 0) short = queue.runShort(async () => { log.push("short"); return 7; });
+    },
+  });
+  await queue.enqueueBook("A");
+  await until({ A: "ready" });
+  assert.equal(await short, 7);
+  assert.deepEqual(log, ["A:0", "short", "A:1", "A:2"]);
+});
+
+test("a short job with no book runs at once", async () => {
+  const { queue, log } = await setup();
+  const signal = new AbortController().signal;
+  let seen = null;
+  assert.equal(await queue.runShort(async (s) => { seen = s; return "done"; }, { signal }), "done");
+  assert.equal(seen, signal);
+  assert.deepEqual(log, []);
+});
+
+test("only one job runs at a time", async () => {
+  const shorts = [];
+  const { queue, log, active, until } = await setup({
+    onRun: (id, run) => {
+      if (id !== "A" || run !== 0) return;
+      for (const name of ["s1", "s2"]) {
+        shorts.push(queue.runShort(async () => {
+          active.now++;
+          active.max = Math.max(active.max, active.now);
+          log.push(name);
+          await macrotask();
+          active.now--;
+        }));
+      }
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "ready", B: "ready" });
+  await Promise.all(shorts);
+  assert.deepEqual(log, ["A:0", "s1", "s2", "A:1", "B:0", "B:1"]);
+  assert.equal(active.max, 1);
+});
+
+test("a pause of a converting book takes effect at the next boundary", async () => {
+  let pausing = null;
+  const { queue, log, until } = await setup({
+    runs: { A: 3 },
+    onRun: (id, run) => {
+      if (id === "A" && run === 0) pausing = queue.pause("A");
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "paused", B: "ready" });
+  await pausing;
+  assert.deepEqual(log, ["A:0", "B:0", "B:1"]);
+});
+
+test("a pause of a waiting book takes it out at once", async () => {
+  let pausing = null;
+  let atPause = null;
+  const { queue, log, state, open, until } = await setup({
+    gated: true,
+    onRun: (id, run) => {
+      if (id === "A" && run === 0) pausing = queue.pause("B").then(async () => { atPause = await state("B"); });
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  open();
+  await until({ A: "ready" });
+  await pausing;
+  await settle();
+  assert.equal(atPause, "paused");
+  assert.equal(await state("B"), "paused");
+  assert.deepEqual(log, ["A:0", "A:1"]);
+});
+
+test("a continued book takes its old place among the waiting books", async () => {
+  let continuing = null;
+  const { queue, log, until } = await setup({
+    items: [itemOf("A", 0), itemOf("B", 1), itemOf("C", 2)],
+    onRun: (id, run) => {
+      if (id === "B" && run === 0) continuing = queue.enqueueBook("A");
+    },
+  });
+  await queue.enqueueBook("B");
+  await queue.enqueueBook("C");
+  await until({ A: "ready", B: "ready", C: "ready" });
+  await continuing;
+  assert.deepEqual(log, ["B:0", "B:1", "A:0", "A:1", "C:0", "C:1"]);
+});
+
+test("remove of a converting book aborts it and removes its files", async () => {
+  let removing = null;
+  const { queue, shelf, storage, log, until } = await setup({
+    onRun: (id, run) => {
+      if (id === "A" && run === 0) removing = queue.remove("A");
+    },
+  });
+  await shelf.saveFile("A", "parts/001/0001.bin", Uint8Array.of(1, 2, 3));
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ B: "ready" });
+  await removing;
+  assert.equal(await shelf.get("A"), null);
+  assert.deepEqual(await storage.list("shelf/A/"), []);
+  assert.deepEqual(log, ["A:0", "A:abort", "B:0", "B:1"]);
+});
+
+test("an aborted short job that has not started is taken out", async () => {
+  const controller = new AbortController();
+  let ran = false;
+  let short = null;
+  const { queue, until } = await setup({
+    onRun: (id, run) => {
+      if (id !== "A" || run !== 0) return;
+      short = assert.rejects(queue.runShort(async () => { ran = true; }, { signal: controller.signal }), { name: "AbortError" });
+      controller.abort();
+    },
+  });
+  await queue.enqueueBook("A");
+  await until({ A: "ready" });
+  await short;
+  assert.equal(ran, false);
+});
+
+test("a book error pauses that book and the next book goes on", async () => {
+  const error = new ModelStoreError("http", "x");
+  const { queue, shelf, changes, until } = await setup({ fail: { A: error } });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "paused", B: "ready" });
+  assert.ok(changes.some((c) => c.id === "A" && c.error === error), "the error reached onChange");
+  // The book and its converting chapter are set back in the same write, like recover.
+  assert.deepEqual((await shelf.get("A")).chapters.map((c) => c.state), ["waiting"]);
+});
+
+test("restart stops a converting book, resets it and queues it again", async () => {
+  let restarting = null;
+  const { queue, log, until } = await setup({
+    items: [itemOf("A", 0)],
+    onRun: (id, run) => {
+      if (id === "A" && run === 0 && !restarting) {
+        restarting = queue.restart("A", async () => { log.push("reset"); });
+      }
+    },
+  });
+  await queue.enqueueBook("A");
+  await until({ A: "ready" });
+  await restarting;
+  assert.deepEqual(log, ["A:0", "A:abort", "reset", "A:0", "A:1"]);
+});
+
+test("restart waits for the stopped job's last write before the reset", async () => {
+  let restarting = null;
+  const { queue, shelf, until } = await setup({
+    items: [itemOf("A", 0)],
+    lateCheckpoint: true,
+    onRun: (id, run) => {
+      if (id === "A" && run === 0 && !restarting) {
+        restarting = queue.restart("A", () => shelf.resetBook("A", { chunkCounts: [3] }).then(() => {}));
+      }
+    },
+  });
+  await queue.enqueueBook("A");
+  await until({ A: "ready" });
+  await restarting;
+  const { done, segments } = (await shelf.get("A")).chapters[0];
+  assert.deepEqual({ done, segments }, { done: 0, segments: 0 });
+});
+
+test("recover pauses unfinished books and fails unfinished narrations", async () => {
+  const items = [
+    itemOf("B1", 0, { state: "converting", chapterState: "converting" }),
+    itemOf("B2", 1, { state: "waiting" }),
+    itemOf("B3", 2, { state: "ready", chapterState: "ready" }),
+    itemOf("B4", 3, { state: "failed", chapterState: "failed" }),
+    itemOf("N1", 4, { kind: "narration", state: "converting" }),
+    itemOf("N2", 5, { kind: "narration", state: "waiting" }),
+    itemOf("N3", 6, { kind: "narration", state: "ready" }),
+  ];
+  const { queue, shelf, log } = await setup({ items });
+  await queue.recover();
+  const after = Object.fromEntries((await shelf.list()).map((i) => [i.id, [i.state, i.chapters?.map((c) => c.state)]]));
+  assert.deepEqual(after, {
+    B1: ["paused", ["waiting"]],
+    B2: ["paused", ["waiting"]],
+    B3: ["ready", ["ready"]],
+    B4: ["failed", ["failed"]],
+    N1: ["failed", undefined],
+    N2: ["failed", undefined],
+    N3: ["ready", undefined],
+  });
+  assert.deepEqual(await shelf.get("B3"), items[2]);
+  assert.deepEqual(await shelf.get("N3"), items[6]);
+  assert.deepEqual(log, []);
+});
+
+test("a job added while the loop ends still runs", async () => {
+  let added = null;
+  const { queue, log, state, until } = await setup({
+    onChange: ({ id, progress }) => {
+      // The change at the end of A's job, after its last run.
+      if (id === "A" && !progress && !added && log.includes("A:1")) added = queue.enqueueBook("B");
+    },
+  });
+  await queue.enqueueBook("A");
+  await until({ A: "ready" });
+  await added;
+  await until({ B: "ready" });
+  assert.equal(await state("B"), "ready");
+  assert.deepEqual(log, ["A:0", "A:1", "B:0", "B:1"]);
+});

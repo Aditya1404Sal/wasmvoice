@@ -24,7 +24,7 @@ function setup({ wallMs } = {}) {
   const deps = {
     shelf: createShelf(createFakeStorage()),
     async ensureModel(_entry, { onProgress }) {
-      onProgress?.({ file: "supertonic-3-f16.gguf", loadedBytes: 10, totalBytes: 10 });
+      onProgress?.({ file: "supertonic-3-f16.gguf", loadedBytes: 10, totalBytes: 10, entryLoadedBytes: 10, entryTotalBytes: 10 });
       return [{ mount: "/model.gguf", blob: new Blob([]) }];
     },
     runEngine,
@@ -153,6 +153,40 @@ test("an abort removes the item", async () => {
   const stopped = async () => { throw new ModelStoreError("aborted", "download aborted"); };
   await assert.rejects(narrate({ ...base, deps: { ...deps, ensureModel: stopped } }), { name: "AbortError" });
   assert.equal((await deps.shelf.list()).length, 0);
+});
+
+test("a failed model download leaves no item", async () => {
+  const { deps, base } = setup();
+  await assert.rejects(narrate({ ...base, deps: { ...deps, ensureModel: async () => { throw new ModelStoreError("http", "x"); } } }),
+    { code: "http" });
+  assert.equal((await deps.shelf.list()).length, 0);
+});
+
+test("the signal reaches the model store, the engine and the encoder", async () => {
+  const { deps, base, engineCalls } = setup();
+  const { signal } = new AbortController();
+  const seen = {};
+  const recorded = {
+    ...deps,
+    ensureModel: (model, options) => { seen.model = options.signal; return deps.ensureModel(model, options); },
+    encodeM4a: (options) => { seen.encoder = options.signal; return deps.encodeM4a(options); },
+  };
+  await narrate({ ...base, signal, deps: recorded });
+  assert.equal(seen.model, signal);
+  assert.ok(engineCalls.length > 0);
+  for (const call of engineCalls) assert.equal(call.signal, signal);
+  assert.equal(seen.encoder, signal);
+});
+
+test("the model progress counts all files of the model", async () => {
+  const { deps, base } = setup();
+  const ensureModel = async (_entry, { onProgress }) => {
+    onProgress?.({ file: "b.gguf", loadedBytes: 5, totalBytes: 10, entryLoadedBytes: 105, entryTotalBytes: 110 });
+    return [{ mount: "/model.gguf", blob: new Blob([]) }];
+  };
+  const events = [];
+  await narrate({ ...base, deps: { ...deps, ensureModel }, onProgress: (e) => events.push(e) });
+  assert.deepEqual(events.filter((e) => e.phase === "model"), [{ phase: "model", loadedBytes: 105, totalBytes: 110 }]);
 });
 
 test("the space for a conversion needs nothing for a stored model", () => {
