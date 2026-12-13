@@ -105,14 +105,41 @@ test("a voice removed during the preparation", async () => {
 });
 
 test("OmniVoice gets the clip and its transcript", async () => {
-  const { voiceStore, clip, bare } = await stored();
-  const base = { entry: omni, language: "en", files: MODEL, voiceStore };
-  const run = await voiceRun({ ...base, voiceId: `own:${clip.id}` });
+  const { voiceStore, clip } = await stored();
+  const run = await voiceRun({ entry: omni, language: "en", voiceId: `own:${clip.id}`, files: MODEL, voiceStore });
   assert.deepEqual(mounts(run.files), ["/model.gguf", "/ref.wav"]);
   assert.deepEqual(run.args.slice(-4), ["--voice-ref", "/ref.wav", "--request-option", "reference_text=Hello there."]);
-  const plain = await voiceRun({ ...base, voiceId: `own:${bare.id}` });
-  assert.deepEqual(plain.args.slice(-2), ["--voice-ref", "/ref.wav"]);
-  assert.ok(!plain.args.some((a) => a.startsWith("reference_text")));
+});
+
+test("OmniVoice refuses a clip voice without its words", async () => {
+  const { voiceStore, bare } = await stored();
+  const error = await voiceRun({ entry: omni, language: "en", voiceId: `own:${bare.id}`, files: MODEL, voiceStore }).catch((e) => e);
+  assert.ok(error instanceof VoiceError && error.code === "words", String(error));
+  assert.equal(error.message, "OmniVoice needs the words of the clip.");
+  assert.equal(messageFor(error), "OmniVoice needs the words of the clip.");
+});
+
+test("voiceRun checks the model's features and the voice's kind", async () => {
+  const { voiceStore, clip, text } = await stored();
+  let prepared = 0;
+  const prepare = async () => { prepared++; return new Uint8Array([1]); };
+  for (const [entry, voice] of [[pocket, text], [supertonic, clip], [supertonic, text], [kokoro, clip]]) {
+    await assert.rejects(voiceRun({ entry, language: "en", voiceId: `own:${voice.id}`, files: MODEL, voiceStore, prepare }),
+      (e) => e instanceof VoiceError && e.code === "model", `${entry.id} with a ${voice.kind} voice`);
+  }
+  assert.equal(prepared, 0);
+  assert.equal(messageFor(new VoiceError("model")), "This model cannot use this voice. Choose another voice.");
+});
+
+test("a voice removed just before its PocketTTS state is saved: the run says gone and leaves no file", async () => {
+  const storage = createFakeStorage();
+  const voiceStore = createVoiceStore({ storage });
+  const v = await voiceStore.add({ name: "Mine", kind: "clip", clipWav, consent: true });
+  const racing = { ...voiceStore, async saveState(id, entryId, bytes) { await voiceStore.remove(id); return voiceStore.saveState(id, entryId, bytes); } };
+  await assert.rejects(
+    voiceRun({ entry: pocket, language: "en", voiceId: `own:${v.id}`, files: MODEL, voiceStore: racing, prepare: async () => new Uint8Array(6_000) }),
+    (e) => e instanceof VoiceError && e.code === "gone");
+  assert.deepEqual(await storage.list(`voices/${v.id}/`), []);
 });
 
 test("a description voice gets --instruct", async () => {

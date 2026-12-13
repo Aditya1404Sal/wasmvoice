@@ -14,19 +14,31 @@ export const ownVoiceId = (voiceId) => voiceId.slice(OWN.length);
  */
 export const clipNeedsWords = (entry) => entry.family !== "pocket_tts";
 
+const MISFIT = {
+  model: "This model cannot use this voice.",
+  words: "OmniVoice needs the words of the clip.",
+};
+
+/**
+ * Why the entry cannot speak with the voice: "model" (the model takes no voice of this kind), "words" (a clip
+ * without its words, for OmniVoice), else null.
+ * @param {any} entry @param {{ kind: string, transcript?: string }} voice @returns {"model" | "words" | null}
+ */
+function misfit(entry, voice) {
+  const fits = voice.kind === "clip" ? !!entry.features?.clone : voice.kind === "description" && !!entry.features?.design;
+  if (!fits) return "model";
+  return voice.kind === "clip" && clipNeedsWords(entry) && !voice.transcript ? "words" : null;
+}
+
 /**
  * @param {any} entry @param {string} language
  * @param {{ id: string, name: string, kind: "clip" | "description", transcript?: string }[]} ownVoices
  * @returns {{ builtIn: any[], own: { id: string, label: string, kind: string }[] }}
  */
 export function voiceOptions(entry, language, ownVoices) {
-  const can = {
-    clip: (v) => !!entry.features?.clone && (!clipNeedsWords(entry) || !!v.transcript),
-    description: () => !!entry.features?.design,
-  };
   return {
     builtIn: voicesFor(entry, language),
-    own: ownVoices.filter((v) => can[v.kind]?.(v)).map((v) => ({ id: OWN + v.id, label: v.name, kind: v.kind })),
+    own: ownVoices.filter((v) => misfit(entry, v) === null).map((v) => ({ id: OWN + v.id, label: v.name, kind: v.kind })),
   };
 }
 
@@ -43,23 +55,23 @@ export async function voiceRun({ entry, language, voiceId, files, voiceStore, pr
   const id = ownVoiceId(voiceId);
   const voice = await voiceStore?.get(id);
   if (!voice) throw new VoiceError("gone", `No such voice: ${id}`);
+  const why = misfit(entry, voice);
+  if (why) throw new VoiceError(why, MISFIT[why]);
   const args = engineArgs(entry, { language, voice: OWN_NAME, own: true });
 
   if (entry.family === "pocket_tts") {
     if (!(await voiceStore.hasState(id, entry.id))) {
       const bytes = await prepare({ entry, files, clip: await voiceStore.clipOf(id), signal });
-      // The voice may have been removed (another tab) during the long run: do not recreate its folder.
-      if (!(await voiceStore.get(id))) throw new VoiceError("gone", `No such voice: ${id}`);
+      // saveState refuses a voice that was removed during the long run (another tab): no file is left.
       await voiceStore.saveState(id, entry.id, bytes);
     }
     const state = await voiceStore.readState(id, entry.id);
     return { files: [...files, { mount: `/${OWN_NAME}.safetensors`, blob: state }], args };
   }
   if (voice.kind === "description") return { files, args: [...args, "--instruct", voice.description] };
-  const transcript = voice.transcript ? ["--request-option", `reference_text=${voice.transcript}`] : [];
   return {
     files: [...files, { mount: "/ref.wav", blob: await voiceStore.clipOf(id) }],
-    args: [...args, "--voice-ref", "/ref.wav", ...transcript],
+    args: [...args, "--voice-ref", "/ref.wav", "--request-option", `reference_text=${voice.transcript}`],
   };
 }
 

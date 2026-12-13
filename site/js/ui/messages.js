@@ -7,6 +7,11 @@ import { VoiceError } from "../voices/voice-store.js";
 import { ClipError } from "../voices/clip.js";
 
 export const VOICE_GONE = "This voice is no longer available. Choose another voice.";
+const VOICE_MESSAGES = {
+  gone: VOICE_GONE,
+  words: "OmniVoice needs the words of the clip.",
+  model: "This model cannot use this voice. Choose another voice.",
+};
 
 const CLIP_MESSAGES = {
   short: "The clip is too short. Record at least 3 seconds.",
@@ -50,7 +55,7 @@ export function messageFor(error, { book = false } = {}) {
   if (book && error instanceof ModelStoreError && BOOK_DOWNLOAD_MESSAGES[error.code]) return BOOK_DOWNLOAD_MESSAGES[error.code];
   if (error instanceof BookError && BOOK_MESSAGES[error.code]) return BOOK_MESSAGES[error.code];
   if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
-  if (error instanceof VoiceError && error.code === "gone") return VOICE_GONE;
+  if (error instanceof VoiceError && VOICE_MESSAGES[error.code]) return VOICE_MESSAGES[error.code];
   if (error instanceof ClipError && CLIP_MESSAGES[error.code]) return CLIP_MESSAGES[error.code];
   if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
   return `Something went wrong: ${error?.message ?? error}`;

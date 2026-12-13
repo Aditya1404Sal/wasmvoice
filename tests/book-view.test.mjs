@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { findModel } from "../site/js/catalogue/catalogue.js";
-import { unusableReason } from "../site/js/ui/book-view.js";
+import * as bookView from "../site/js/ui/book-view.js";
+
+const { unusableReason } = bookView;
 
 const cat = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
 const book = (modelId, voice, language) => ({ modelId, voice, language });
@@ -27,4 +29,9 @@ test("a book with an own voice that exists is usable", () => {
   assert.equal(unusableReason(book("pocket-tts-en-q8", "own:v1", "en"), pocket, mine), null);
   assert.match(unusableReason(book("pocket-tts-en-q8", "own:v1", "en"), pocket), /no longer available/);
   assert.match(unusableReason(book("pocket-tts-en-q8", "own:v2", "en"), pocket, mine), /no longer available/);
+});
+
+test("a book whose voice file is made says so", () => {
+  const item = { state: "converting", chapters: [{ state: "converting", done: 0, chunks: 4 }] };
+  assert.equal(bookView.progressText?.(item, { phase: "voice" }), "Preparing your voice.");
 });

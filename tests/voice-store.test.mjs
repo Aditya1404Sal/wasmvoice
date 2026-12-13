@@ -104,6 +104,82 @@ test("a state file with a wrong size is not a state", async () => {
   assert.equal(await store.hasState(v.id, "e1"), false);
 });
 
+test("a voice removed just before its state is saved leaves no file", async () => {
+  const { store, storage } = setup();
+  const v = await store.add(clip);
+  await store.remove(v.id);
+  await assert.rejects(store.saveState(v.id, "e1", new Uint8Array(6)), (e) => e instanceof VoiceError && e.code === "gone");
+  assert.deepEqual(await storage.list(`voices/${v.id}/`), []);
+});
+
+test("a voice removed while its state is written leaves no file", async () => {
+  const fake = createFakeStorage();
+  let store;
+  let id;
+  // Another tab's Remove runs between the state file and its marker.
+  const storage = { ...fake, async flush(p) { await fake.flush(p); if (p.includes("state-")) await store.remove(id); } };
+  store = createVoiceStore({ storage });
+  ({ id } = await store.add(clip));
+  await assert.rejects(store.saveState(id, "e1", new Uint8Array(6)), (e) => e instanceof VoiceError && e.code === "gone");
+  assert.deepEqual(await fake.list(`voices/${id}/`), []);
+  assert.deepEqual(await store.list(), []);
+});
+
+test("a voice removed before its files are read is gone, not a storage error", async () => {
+  const { store } = setup();
+  const v = await store.add(clip);
+  await store.saveState(v.id, "e1", new Uint8Array(3));
+  await store.remove(v.id);
+  await assert.rejects(store.readState(v.id, "e1"), (e) => e instanceof VoiceError && e.code === "gone");
+  // The clip goes after its size was read and before the read itself.
+  const fake = createFakeStorage();
+  const racing = createVoiceStore({ storage: { ...fake, async read(p) {
+    if (p.endsWith("/clip.wav")) for (const f of await fake.list(p.slice(0, -"clip.wav".length))) await fake.remove(f.path);
+    return fake.read(p);
+  } } });
+  const w = await racing.add(clip);
+  await assert.rejects(racing.clipOf(w.id), (e) => e instanceof VoiceError && e.code === "gone");
+});
+
+test("list and remove use the folder's id, not the id inside meta.json", async () => {
+  const { store, storage } = setup();
+  const v = await store.add(clip);
+  const meta = await storage.readJson(`voices/${v.id}/meta.json`);
+  for (const id of [undefined, "", "someone-else"]) {
+    await storage.writeJson(`voices/${v.id}/meta.json`, { ...meta, id });
+    assert.deepEqual((await store.list()).map((x) => x.id), [v.id], JSON.stringify(id));
+    assert.equal((await store.get(v.id)).id, v.id);
+  }
+  const [listed] = await store.list();
+  await store.remove(listed.id);
+  assert.deepEqual(await store.list(), []);
+  assert.deepEqual(await storage.list(`voices/${v.id}/`), []);
+});
+
+test("an id with a slash or two dots is refused", async () => {
+  const { store, storage } = setup();
+  const v = await store.add(clip);
+  await storage.writeJson("shelf/book/meta.json", { title: "kept" });
+  for (const id of ["", ".", "..", "../shelf", "a/b", `${v.id}/..`]) {
+    assert.equal(await store.get(id), null, JSON.stringify(id));
+    await assert.rejects(store.remove(id), (e) => e instanceof VoiceError, JSON.stringify(id));
+    await assert.rejects(store.clipOf(id), (e) => e instanceof VoiceError, JSON.stringify(id));
+    assert.throws(() => store.statePath(v.id, id), VoiceError, JSON.stringify(id));
+  }
+  assert.deepEqual((await store.list()).map((x) => x.id), [v.id]);
+  assert.deepEqual(await storage.readJson("shelf/book/meta.json"), { title: "kept" });
+});
+
+test("remove takes meta.json first and leaves no empty folder", async () => {
+  const fake = createFakeStorage();
+  const removed = [];
+  const store = createVoiceStore({ storage: { ...fake, async remove(p) { removed.push(p); return fake.remove(p); } } });
+  const v = await store.add(clip);
+  await store.remove(v.id);
+  assert.equal(removed[0], `voices/${v.id}/meta.json`);
+  assert.equal(removed.at(-1), `voices/${v.id}`, "the folder itself is removed");
+});
+
 test("a failed state write leaves no state", async () => {
   const fake = createFakeStorage();
   let fail = false;

@@ -3,21 +3,34 @@
 import { setMicrophone } from "./stage-4-clip.mjs";
 import { POCKET, openForm, openPane, record, saveAndBack } from "./stage-4-form.mjs";
 import { clickBook, removeBook, storedBook, tmpFile, waitForBookView, waitForReady } from "./book-helpers.mjs";
-import { js, openTextTool, poll, storageMb } from "./helpers.mjs";
+import { js, openTextTool, poll, storageMb, waitForEnd } from "./helpers.mjs";
 import { row, visible } from "./stage-3-voices.mjs";
 
 const GONE = "This voice is no longer available. Choose another voice.";
+const IN_USE = "In use. You can remove it when the job is done.";
+// About 1800 characters: the narration is still at work while Manage is drawn.
+const LONG_TEXT = Array.from({ length: 24 }, (_, i) => `This is sentence number ${i + 1} of a long text that is read while Manage is open.`).join(" ");
 const BOOK = "gone-voice";
 const BOOK_TEXT = "The baker opened the shop before the sun was up. The first bread came out of the oven at six.\n\n" +
   "In the evening the shelves were empty again. He swept the floor and went home to sleep.\n";
 
-/** Page code: the rows of the Voices list as { name, kind, mb, label }. */
+/** Page code: the rows of the Voices list as { name, kind, size, mb, label, disabled, note }. */
 const voiceRows = `[...document.querySelectorAll("#manage-voices .manage-row")].map((li) => ({
   name: li.querySelector(".manage-name").textContent,
   kind: li.querySelector(".manage-kind").textContent,
-  mb: Number(/^(\\d+) MB$/.exec(li.querySelector(".manage-size").textContent)?.[1]),
+  size: li.querySelector(".manage-size").textContent,
+  mb: Number(/^(\\d+(?:\\.\\d)?) MB$/.exec(li.querySelector(".manage-size").textContent)?.[1]),
   label: li.querySelector(".manage-remove").textContent,
+  disabled: li.querySelector(".manage-remove").disabled,
+  note: li.querySelector(".manage-note")?.textContent ?? "",
 }))`;
+
+/** Clicks Remove on the voice's row in the open Manage, and waits until the row is gone. */
+async function removeVoiceRow(page, name) {
+  const rows = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === name && !x.disabled), `Remove of ${name}`);
+  await page.click(`#manage-voices .manage-row:nth-child(${rows.findIndex((x) => x.name === name) + 1}) .manage-remove`);
+  await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === name), `the row of ${name} to go away`);
+}
 
 /** Records a PocketTTS voice with the name in the Text tool's pane and chooses it there; answers its option id. */
 async function makeVoice(ctx, name) {
@@ -53,12 +66,22 @@ export const manageVoiceChecks = [
       log(`storage ${mbBefore} MB; voices ${js(rows)}`);
       const mine = rows.find((r) => r.name === "Manage voice");
       assert.deepEqual({ kind: mine.kind, label: mine.label }, { kind: "your recording", label: "Remove" });
-      assert.ok(Number.isFinite(mine.mb), "the voice shows no size in MB");
+      // A 4 s clip is about 0.2 MB: under 10 MB the size has one decimal.
+      assert.match(mine.size, /^\d\.\d MB$/, "a voice under 10 MB shows no decimal");
+      assert.ok(mine.mb > 0 && mine.mb < 1, `a 4 s clip is ${mine.size}`);
       const dialogs = page.dialogs.length;
       await page.click(`#manage-voices .manage-row:nth-child(${rows.indexOf(mine) + 1}) .manage-remove`);
       await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === "Manage voice"), "the voice row to go away");
       assert.deepEqual(page.dialogs.slice(dialogs), ['Remove the voice "Manage voice"? Books that use it can choose another voice.']);
       assert.deepEqual(await filesOf(`voices/${voiceId}/`), [], "files of the removed voice are left");
+      const folderLeft = await page.eval(`(async () => {
+        try {
+          const voices = await (await navigator.storage.getDirectory()).getDirectoryHandle("voices");
+          await voices.getDirectoryHandle(${js(voiceId)});
+          return true;
+        } catch { return false; }
+      })()`);
+      assert.equal(folderLeft, false, "the empty folder of the removed voice is left");
       const othersAfter = (await filesOf("voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
       assert.deepEqual(othersAfter.sort(), othersBefore.sort(), "Remove touched the files of other voices");
       log(`storage ${mbBefore} MB; ${othersAfter.length} files of other voices kept`);
@@ -104,6 +127,40 @@ export const manageVoiceChecks = [
       log(js(view));
       assert.equal(view.change, true, "Change voice is not offered");
       await removeBook(page, BOOK);
+    },
+  },
+  {
+    name: "Remove of a voice waits while a job speaks with it",
+    timeout: 5 * 60_000,
+    async run(ctx) {
+      const { page, assert, log } = ctx;
+      await makeVoice(ctx, "Idle voice");
+      const busy = await makeVoice(ctx, "Busy voice");
+      await openPane(page);
+      await page.choose(`${row(POCKET)} .voice-voice`, busy);
+      await page.click(`${row(POCKET)} .voice-use`);
+      await page.fill("#text", LONG_TEXT);
+      await page.click("#make");
+      await page.click("#manage");
+      const rows = await poll(() => page.eval(voiceRows), (r) => ["Idle voice", "Busy voice"].every((n) => r.some((x) => x.name === n)),
+        "both voices in the Voices list");
+      const working = await page.eval(`!document.getElementById("cancel").hidden`);
+      log(`while the narration works (${working}): ${js(rows)}`);
+      assert.equal(working, true, "the narration ended before Manage was drawn");
+      const of = (name) => { const r = rows.find((x) => x.name === name); return { disabled: r.disabled, note: r.note }; };
+      assert.deepEqual(of("Busy voice"), { disabled: true, note: IN_USE });
+      assert.deepEqual(of("Idle voice"), { disabled: false, note: "" });
+
+      await page.click("#manage-close");
+      await page.click("#cancel");
+      const end = await waitForEnd(page, 2 * 60_000);
+      log(`the narration: ${end.text}`);
+      await page.click("#manage");
+      const after = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Busy voice" && !x.disabled),
+        "Remove of Busy voice after the job");
+      assert.equal(after.find((x) => x.name === "Busy voice").note, "");
+      for (const name of ["Busy voice", "Idle voice"]) await removeVoiceRow(page, name);
+      await page.click("#manage-close");
     },
   },
 ];

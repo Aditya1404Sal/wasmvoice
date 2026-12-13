@@ -3,7 +3,7 @@ import { languagesFor, supportsLanguage } from "../catalogue/catalogue.js";
 import { deviceClass } from "../features.js";
 import { bookPercent } from "../jobs/convert-book.js";
 import { formatClock } from "../player/playback.js";
-import { fillLanguages, fillVoices, showLicence, modelLine } from "./text-tool.js";
+import { fillLanguages, fillVoices, showLicence, modelLine, PREPARING } from "./text-tool.js";
 import { formatLength, languageName } from "./shelf-view.js";
 import { messageFor, VOICE_GONE as GONE } from "./messages.js";
 import { voiceOptions } from "../voices/voice-options.js";
@@ -53,12 +53,13 @@ function facts(item) {
   return [item.author, `${n} ${n === 1 ? "chapter" : "chapters"}`, languageName(item.language), length].filter(Boolean).join(" · ");
 }
 
-/** @param {ShelfItem} item @param {BookProgress | null} live */
-function progressText(item, live) {
+/** The progress line of a book. @param {ShelfItem} item @param {BookProgress | null} live */
+export function progressText(item, live) {
   const n = item.chapters.length;
   switch (item.state) {
     case "converting":
       if (live?.phase === "model") return modelLine(live);
+      if (live?.phase === "voice") return PREPARING;
       if (live?.phase === "speech") return `Chapter ${live.chapter + 1} of ${n} · ${live.percent}%`;
       return `Chapter ${chapterInWork(item) + 1} of ${n} · ${bookPercent(item)}%`;
     case "waiting":

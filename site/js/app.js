@@ -115,6 +115,8 @@ async function start() {
   let busy = false;
   /** @type {AbortController | null} */
   let work = null;
+  /** @type {string | null} the voice of the short job in `work` (a narration or a sample) */
+  let workVoice = null;
   let rendered = 0;
 
   const queue = createJobQueue({
@@ -174,6 +176,7 @@ async function start() {
     shelf, storage, store, catalogue,
     jobRuns: () => queue.converting() !== null || work !== null,
     voices: voiceStore, removeVoice,
+    jobVoices: (items) => [items.find((i) => i.id === queue.converting())?.voice ?? null, workVoice],
     removeItem: (item) => (item.kind === "book" ? books.remove(item) : remove(item)),
     onOpen: () => { voicePane.hide(); hideTools(); },
     onClose: () => showTool(current),
@@ -233,6 +236,7 @@ async function start() {
     if (work !== null) throw new Error("A narration is working. Try again when it is done.");
     busy = true;
     work = new AbortController();
+    workVoice = voice;
     intro.refresh();
     const stop = () => work?.abort();
     signal.addEventListener("abort", stop);
@@ -247,6 +251,7 @@ async function start() {
       signal.removeEventListener("abort", stop);
       busy = false;
       work = null;
+      workVoice = null;
       intro.refresh();
       refreshLater();
     }
@@ -264,6 +269,7 @@ async function start() {
     }
     busy = true;
     work = new AbortController();
+    workVoice = voice;
     intro.refresh();
     const { signal } = work;
     tool.setBusy(true);
@@ -298,6 +304,7 @@ async function start() {
     } finally {
       busy = false;
       work = null;
+      workVoice = null;
       intro.refresh();
       tool.setBusy(false);
       refreshLater();

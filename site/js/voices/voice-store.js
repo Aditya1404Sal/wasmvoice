@@ -14,7 +14,7 @@ export const DESCRIPTION_MAX = 300;
 const DEFAULT_NAME = "My voice";
 
 export class VoiceError extends Error {
-  /** @param {"consent" | "clip" | "description" | "gone"} code */
+  /** @param {"consent" | "clip" | "description" | "gone" | "words" | "model"} code */
   constructor(code, message = code) {
     super(message);
     this.name = "VoiceError";
@@ -22,23 +22,47 @@ export class VoiceError extends Error {
   }
 }
 
+/** A voice id or an entry id is one folder or file name part: not empty, no "/" and no "..". */
+const isName = (id) => typeof id === "string" && id !== "" && id !== "." && !id.includes("/") && !id.includes("..");
+
 /** @param {any} storage the Storage interface (see model-store.js) */
 export function createVoiceStore({ storage }) {
-  const dir = (id) => `voices/${id}/`;
-  const metaPath = (id) => `voices/${id}/meta.json`;
-  const statePath = (id, entryId) => `voices/${id}/state-${entryId}.safetensors`;
-  const markerPath = (id, entryId) => `voices/${id}/state-${entryId}.json`;
+  const gone = (id) => new VoiceError("gone", `No such voice: ${JSON.stringify(id)}`);
+  /** No path outside `voices/<id>/`: an id that is not one name part is no voice. */
+  const checked = (id) => {
+    if (!isName(id)) throw gone(id);
+    return id;
+  };
+  const dir = (id) => `voices/${checked(id)}/`;
+  const metaPath = (id) => `${dir(id)}meta.json`;
+  const statePath = (id, entryId) => `${dir(id)}state-${checked(entryId)}.safetensors`;
+  const markerPath = (id, entryId) => `${dir(id)}state-${checked(entryId)}.json`;
 
+  /** The voice in the folder `id`; the folder's name is its id, whatever meta.json says. */
   const get = async (id) => {
     try {
-      return (await storage.readJson(metaPath(id))) ?? null;
+      const meta = await storage.readJson(metaPath(id));
+      return meta && typeof meta === "object" ? { ...meta, id } : null;
     } catch {
       return null;
     }
   };
 
+  /** meta.json first (from then on the voice is gone), then every other file, then the folder (OPFS has folders). */
   const removeAll = async (id) => {
+    await storage.remove(metaPath(id));
     for (const { path } of await storage.list(dir(id))) await storage.remove(path);
+    await storage.remove(`voices/${id}`);
+  };
+
+  /** A file of the voice; a file that is missing (the voice was removed) is VoiceError("gone"). */
+  const readFile = async (id, path) => {
+    try {
+      return await storage.read(path);
+    } catch (error) {
+      if ((await storage.size(path).catch(() => null)) !== null) throw error;
+      throw gone(id);
+    }
   };
 
   return {
@@ -86,15 +110,14 @@ export function createVoiceStore({ storage }) {
     async list() {
       const ids = new Set();
       for (const { path } of await storage.list("voices/")) ids.add(path.split("/")[1]);
-      const voices = (await Promise.all([...ids].map(get))).filter(Boolean);
+      const voices = (await Promise.all([...ids].filter(isName).map(get))).filter(Boolean);
       return voices.sort((a, b) =>
         a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     },
 
     /** @returns {Promise<Blob>} */
     async clipOf(id) {
-      if ((await storage.size(`${dir(id)}clip.wav`)) === null) throw new VoiceError("gone", `No such voice: ${id}`);
-      return storage.read(`${dir(id)}clip.wav`);
+      return readFile(id, `${dir(id)}clip.wav`);
     },
 
     remove: removeAll,
@@ -111,12 +134,18 @@ export function createVoiceStore({ storage }) {
     },
 
     /** @returns {Promise<Blob>} the PocketTTS state file; the caller checked `hasState` */
-    readState: (id, entryId) => storage.read(statePath(id, entryId)),
+    async readState(id, entryId) {
+      return readFile(id, statePath(id, entryId));
+    },
 
-    /** The state file first, the marker last; a failed write removes both. */
+    /**
+     * The state file first, the marker last; a failed write removes both. A voice that is removed before or
+     * during the write (in another tab) gets no files: VoiceError("gone").
+     */
     async saveState(id, entryId, bytes) {
       const path = statePath(id, entryId);
       const marker = markerPath(id, entryId);
+      if (!(await get(id))) throw gone(id);
       try {
         await storage.remove(marker);
         await storage.remove(path);
@@ -127,6 +156,11 @@ export function createVoiceStore({ storage }) {
         await storage.remove(marker).catch(() => {});
         await storage.remove(path).catch(() => {});
         throw error;
+      }
+      // remove() takes meta.json first: without it, a Remove ran during the write and may have missed these files.
+      if (!(await get(id))) {
+        await removeAll(id);
+        throw gone(id);
       }
     },
   };

@@ -5,6 +5,7 @@ import { NarrationError } from "../site/js/text/narration.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
 import { messageFor } from "../site/js/ui/messages.js";
 import { ClipError } from "../site/js/voices/clip.js";
+import { VoiceError } from "../site/js/voices/voice-store.js";
 
 test("every BookError code is one plain sentence, without the technical text", () => {
   const codes = ["type", "pdf", "zip", "epub", "drm", "empty", "language", "space"];
@@ -43,6 +44,15 @@ test("a clip that cannot be used and a microphone that cannot be used get plain 
     microphone: "The page cannot use the microphone. You can drop a clip instead.",
   };
   for (const [code, message] of Object.entries(cases)) assert.equal(messageFor(new ClipError(code, "technical")), message, code);
+});
+
+test("a voice that is gone or that the model cannot use gets a plain sentence", () => {
+  const cases = {
+    gone: "This voice is no longer available. Choose another voice.",
+    words: "OmniVoice needs the words of the clip.",
+    model: "This model cannot use this voice. Choose another voice.",
+  };
+  for (const [code, message] of Object.entries(cases)) assert.equal(messageFor(new VoiceError(code, "technical")), message, code);
 });
 
 test("the too-long text message points to a .txt file on the shelf", () => {

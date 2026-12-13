@@ -16,6 +16,7 @@ export const CHAPTER_END_SECONDS = 1;
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
  * @typedef {{ phase: "model", loadedBytes: number, totalBytes: number }
+ *   | { phase: "voice" }
  *   | { phase: "speech", chapter: number, doneChunks: number, totalChunks: number, percent: number }
  *   | { phase: "chapter", chapter: number }} BookProgress
  *   `doneChunks` and `totalChunks` count the chapter's chunks; `percent` is the book's.
