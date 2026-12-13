@@ -11,10 +11,10 @@ const LABEL_LANGUAGE = "en";
  * @param {{
  *   catalogue: { models: any[] }, deviceClass: "computer" | "phone",
  *   device: { key: string, score: number | null, measured: () => Record<string, number> },
- *   storage: Storage, jobRuns: () => boolean,
+ *   storage: Storage, jobRuns: () => boolean, runExclusive: <T>(fn: () => Promise<T>) => Promise<T>,
  * }} options `device.score` is set here, from the stored result or from the test
  */
-export function createIntro({ catalogue, deviceClass, device, storage, jobRuns }) {
+export function createIntro({ catalogue, deviceClass, device, storage, jobRuns, runExclusive }) {
   const $ = (id) => document.getElementById(id);
   const word = deviceClass === "phone" ? "phone" : "computer";
   let testing = false;
@@ -40,7 +40,8 @@ export function createIntro({ catalogue, deviceClass, device, storage, jobRuns }
     $("device-note").textContent = "";
     refresh();
     try {
-      device.score = await measureGpuScore();
+      // Inside the engine lock: no job of this tab or another tab shares the GPU with the test.
+      device.score = await runExclusive(() => measureGpuScore());
       saveDeviceResult(storage, { key: device.key, score: device.score, at: new Date().toISOString() });
       return "";
     } catch (e) {

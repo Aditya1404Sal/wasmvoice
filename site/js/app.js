@@ -82,6 +82,7 @@ async function start() {
   const intro = createIntro({
     catalogue, deviceClass: deviceClass(), device: speeds, storage: localStorage,
     jobRuns: () => queue.converting() !== null || work !== null,
+    runExclusive: (fn) => navigator.locks.request(LOCK, fn),
   });
   const bookDeps = {
     shelf, entryFor, ensureModel, runEngine, openSegmentEncoder, joinSegments,
