@@ -1,7 +1,7 @@
 // What this browser and device must have to run the site.
 import { aacBitrate } from "./audio/bitrate.js";
 
-// No "aac": the site brings its own AAC encoder; probeFeatures still reports the browser's, for the lab.
+// No "aac": the site brings its own AAC encoder. The lab calls probeAac itself.
 export const FEATURES = ["webgpu", "shader-f16", "jspi", "isolation", "opfs"];
 
 /**
@@ -25,13 +25,11 @@ export function deviceClass(nav = globalThis.navigator) {
 /** Browser only. @returns {Promise<Record<string, boolean>>} */
 export async function probeFeatures() {
   const adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
-  const aac = (await probeAac(44100)) && (await probeAac(24000));
   return {
     webgpu: !!adapter,
     "shader-f16": !!adapter?.features.has("shader-f16"),
     jspi: typeof WebAssembly.Suspending === "function",
     isolation: self.crossOriginIsolated === true,
-    aac,
     opfs: await hasOpfs(),
   };
 }

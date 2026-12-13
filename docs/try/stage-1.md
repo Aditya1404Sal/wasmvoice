@@ -4,7 +4,8 @@ Each numbered line is one step and its expected result. Part A tests the new pag
 
 ## Before you start
 
-- In Terminal, run `cd ~/Desktop/wasmvoice && node tools/serve.mjs --mirror ~/Desktop/audiobook-spike/models`. Expected: it prints `wasmvoice: http://127.0.0.1:8590/` and keeps running. (If it says the address is already in use, a server already runs: keep that one.)
+- In Terminal, run `cd ~/Desktop/wasmvoice && node tools/serve.mjs --mirror ~/Desktop/audiobook-spike/models`. Expected: it prints `wasmvoice: http://127.0.0.1:8590/` and keeps running. If it says the address is already in use, an old server runs (it may have been started without `--mirror`): stop it with `lsof -ti tcp:8590 | xargs kill`, then run the start command again.
+- Check for the local model copy: in a second Terminal window, run `curl -sI http://127.0.0.1:8590/hf-mirror/Supertonic-3-GGUF/supertonic-3-f16.gguf | head -1`. Expected: `HTTP/1.1 200 OK`. If it prints `404`, the server runs without `--mirror`: stop it and start it again as above.
 - The local model copy: open `http://127.0.0.1:8590/lab/` and tick `Use the local copy of the models`. Then the Text tool copies the voice model from the Mac in a few seconds. For the real download from Hugging Face, untick it.
 - The lab and the Text tool share the stored models. If the lab already stored Supertonic 3, step 1 shows no download; to see the download, click `Remove the stored models` on the lab page first.
 - Use `http://127.0.0.1:8590/` for every step on the Mac, not `localhost`: the browser keeps the storage and the tick for each address apart.
@@ -31,6 +32,7 @@ The lighthouse keeper climbed the narrow stairs each evening, counting every ste
 8. Click `Remove` on an item. Expected: it goes away, and the storage line (`… used in this browser`) becomes smaller.
 9. Open `http://127.0.0.1:8590/` in Safari. Expected: the page `wasmvoice cannot run in this browser`, a list of what is missing (at least `JavaScript Promise Integration`), and the line `It works in Google Chrome and Microsoft Edge on a computer, and in Chrome on many Android phones.`
 10. Back in Chrome, open `http://127.0.0.1:8590/lab/`, click `Speak with Supertonic 3`, then `Make an M4A`, then the link `Download lab-test.m4a`. Expected: the downloaded file plays.
+11. Resume a stopped download (the real download, so untick `Use the local copy of the models` on `http://127.0.0.1:8590/lab/` first, then click `Remove the stored models` there). Go back to `http://127.0.0.1:8590/`, click `Make the audio`, and click `Cancel` once `Getting the voice model: N of 298 MB (one time)` passes about 150 MB. Expected: `Stopped.` Click `Make the audio` again. Expected: the counter goes on from about the number where you cancelled, not from 0 (it may pause a second or two first while the stored part is checked), then `Making the audio: N of 3 parts` counts up and the narration plays. Use `Cancel`, not a page reload.
 
 ## Part B: checks skipped in stage 0
 
