@@ -1,5 +1,5 @@
 // Stage 3 browser checks of "Choose a voice" in the Text tool (site/js/ui/voice-pane.js, choice.js).
-import { READY, js, openTextTool, poll, shelfRows, waitForEnd, watchStatus } from "./helpers.mjs";
+import { READY, js, openTextTool, poll, shelfRows, waitForEnd, watchStatus, withoutClips } from "./helpers.mjs";
 import { TEST_TEXT } from "./texts.mjs";
 
 const KOKORO = "kokoro-82m-q8";
@@ -34,6 +34,8 @@ async function openPane(page) {
 
 /** The stored choice of a purpose. */
 export const storedChoice = (page, purpose) => page.eval(`JSON.parse(localStorage.getItem("wasmvoice.choice"))?.[${js(purpose)}] ?? null`);
+
+let restoreClips = async () => {};
 
 export const voiceChecks = [
   {
@@ -117,7 +119,10 @@ export const voiceChecks = [
   {
     name: "Listen plays a sample",
     timeout: 240_000,
-    async run({ page, assert, log }) {
+    async run({ page, site, assert, log }) {
+      // A voice with a ready clip has no Listen: this page has no clips, so Listen makes the sample on the device.
+      restoreClips = await withoutClips(page);
+      await openTextTool(page, site);
       const files = () => page.eval(`(async () => {
         const out = [];
         const walk = async (dir, path) => {
@@ -173,6 +178,7 @@ export const voiceChecks = [
       const end = await waitForEnd(page, 180_000);
       assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
       await poll(() => shelfRows(page), (r) => r.length === before.length + 1 && r[0].state.startsWith("ready"), "the new narration");
+      await restoreClips();
     },
   },
   {

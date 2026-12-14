@@ -95,3 +95,21 @@ export async function storageMb(page) {
   return Number(m[1]) * (m[2] === "GB" ? 1024 : 1);
 }
 
+
+/**
+ * Serves an empty clips manifest, so the voice pane has no ready samples (Listen shows for every voice).
+ * @returns {() => Promise<void>} puts the real manifest back
+ */
+export async function withoutClips(page) {
+  const body = Buffer.from(JSON.stringify({ version: 1, clips: {} })).toString("base64");
+  const off = page.on("Fetch.requestPaused", ({ requestId }) => {
+    page.send("Fetch.fulfillRequest", {
+      requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body,
+    }).catch(() => {});
+  });
+  await page.send("Fetch.enable", { patterns: [{ urlPattern: "*/clips/clips.json" }] });
+  return async () => {
+    off();
+    await page.send("Fetch.disable");
+  };
+}
