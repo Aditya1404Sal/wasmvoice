@@ -214,6 +214,8 @@ The catalogue is a JSON file in the repo. One entry describes one model variant:
 }
 ```
 
+- **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice. The site no longer reads `features.clone`.
+
 First entries:
 
 | Model | Languages | Voices | Own voice | Quality rank | Phones |
@@ -364,10 +366,12 @@ The owner checks these by hand, in Chrome on his Mac. The items with (phone) are
 ## 8. Build order (a proposal for the plan)
 
 - **Stage 0: checks before interface work.** The release engine files and their sizes (each below 25 MiB). A phone test page: features, one small model from end to end, AAC encoding. Voice cloning in the browser for both models. The conversion in a background tab. If a check fails, the builder stops and brings the choice to the owner.
+  - **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice.
 - **Stage 1: the smallest full path.** Engine worker, catalogue, model download and storage, Text tool with one voice.
 - **Stage 2: audiobooks.** TXT, then EPUB, the shelf, jobs with checkpoints, the player, the M4B file.
 - **Stage 3: device test,** recommendation and languages.
 - **Stage 4: your own voice.**
+  - **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice.
 - **Stage 5: PDF,** the phone layout, the notices and privacy pages, then one hardening pass.
 
 Each stage ends with automatic tests (Node built-ins, curl and the browser checks) and a short list of hand checks for the owner. **(2026-12-13, owner decision)** Stages 2 to 5 are built one after another without a stop; all hand checks come once, at the end of stage 5.
@@ -384,6 +388,8 @@ Each stage ends with automatic tests (Node built-ins, curl and the browser check
 | A model's files move or disappear on Hugging Face | URLs name a fixed commit, and files have hashes. A mirror is possible later. |
 | An engine file is above the host's 25 MiB limit | Measured in stage 0. The options (a smaller build, a different host for that file) go to the owner. |
 | Misuse of voice cloning | The consent step, local-only storage, and the licence text. This decreases the risk but does not remove it. |
+
+- **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice.
 
 ## 10. Left to the builder
 
@@ -410,6 +416,7 @@ Each stage ends with automatic tests (Node built-ins, curl and the browser check
 - A device test on the first visit, stored, with a recommendation for each purpose.
 - More than one language.
 - "Clone your own voice" is in the first version, with a consent step.
+  - **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice.
 - Desktop Chrome and Edge, and also Android phones.
 - Tested before the release: his Mac and his Android phone. Windows and Linux are not tested before the release.
 - The working name is wasmvoice.
