@@ -98,33 +98,13 @@
   </main>
 
   <main id="own-voice" class="tool" hidden>
-    <h2 id="own-title" class="pane-title">Add your voice</h2>
-    <section id="own-clip">
-      <p>Record yourself while you read this text aloud, or drop a clip of the voice.</p>
-      <p id="own-read" class="own-read"></p>
-      <div class="actions">
-        <button id="own-record" type="button">Record 15 seconds</button>
-      </div>
-      <div id="own-drop" class="drop">
-        <span>or drop a clip here</span>
-        <button id="own-choose" type="button">choose a file</button>
-        <input type="file" id="own-file" accept="audio/*" hidden>
-      </div>
-      <p id="own-clip-status" class="status" role="status"></p>
-      <label id="own-transcript-line" class="own-field" hidden>What the clip says <span id="own-transcript-optional">(optional)</span>
-        <span id="own-cut" class="own-cut small" hidden>Only the first 15 seconds of the clip are used. Type what those 15 seconds say.</span>
-        <textarea id="own-transcript" rows="3"></textarea></label>
-      <p id="own-words" class="own-words" role="status"></p>
-    </section>
-    <section id="own-describe" hidden>
-      <div id="own-describe-choices" class="choices"></div>
-      <p class="small">The description: <span id="own-description"></span></p>
-    </section>
+    <h2 id="own-title" class="pane-title">Describe a voice</h2>
+    <div id="own-describe-choices" class="choices"></div>
+    <p class="small">The description: <span id="own-description"></span></p>
     <label class="own-field">Name <input id="own-name" type="text"></label>
-    <label class="own-consent"><input id="own-consent" type="checkbox"> This is my own voice, or I have the permission of the speaker.</label>
     <p class="muted small">The voice stays on this device. It is never sent anywhere.</p>
     <div class="actions">
-      <button id="own-save" class="primary" type="button" disabled>Save the voice</button>
+      <button id="own-save" class="primary" type="button">Save the voice</button>
       <button id="own-cancel" type="button">Cancel</button>
     </div>
     <p id="own-status" class="status" role="status"></p>

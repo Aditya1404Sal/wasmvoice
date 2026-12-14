@@ -49,17 +49,22 @@ test("a choice whose voice is gone keeps the model with its default voice", () =
 const CLIP_VOICE = { id: "v1", name: "Test voice", kind: "clip" };
 const DESCRIBED = { id: "v2", name: "Low", kind: "description" };
 
-test("an own voice is kept", () => {
-  const pocket = { modelId: "pocket-tts-en-q8", voice: "own:v1" };
-  assert.deepEqual(pick({ choice: pocket, ownVoices: [CLIP_VOICE, DESCRIBED] }), pocket);
+test("a described voice is kept", () => {
   const omni = { modelId: "omnivoice-q8-16", voice: "own:v2" };
   assert.deepEqual(pick({ choice: omni, ownVoices: [CLIP_VOICE, DESCRIBED] }), omni);
 });
 
-test("a removed own voice gives the default voice", () => {
-  assert.deepEqual(pick({ choice: { modelId: "pocket-tts-en-q8", voice: "own:v1" }, ownVoices: [DESCRIBED] }),
+test("a voice made from a recording is not kept: the model's default voice", () => {
+  assert.deepEqual(pick({ choice: { modelId: "pocket-tts-en-q8", voice: "own:v1" }, ownVoices: [CLIP_VOICE, DESCRIBED] }),
     { modelId: "pocket-tts-en-q8", voice: "alba" });
-  assert.deepEqual(pick({ choice: { modelId: "pocket-tts-en-q8", voice: "own:v1" } }), { modelId: "pocket-tts-en-q8", voice: "alba" });
+  assert.deepEqual(pick({ choice: { modelId: "omnivoice-q8-16", voice: "own:v1" }, ownVoices: [CLIP_VOICE, DESCRIBED] }),
+    { modelId: "omnivoice-q8-16", voice: "auto" });
+});
+
+test("a removed own voice gives the default voice", () => {
+  assert.deepEqual(pick({ choice: { modelId: "omnivoice-q8-16", voice: "own:v2" }, ownVoices: [CLIP_VOICE] }),
+    { modelId: "omnivoice-q8-16", voice: "auto" });
+  assert.deepEqual(pick({ choice: { modelId: "omnivoice-q8-16", voice: "own:v2" } }), { modelId: "omnivoice-q8-16", voice: "auto" });
   // PocketTTS cannot use a description voice.
   assert.deepEqual(pick({ choice: { modelId: "pocket-tts-en-q8", voice: "own:v2" }, ownVoices: [DESCRIBED] }),
     { modelId: "pocket-tts-en-q8", voice: "alba" });

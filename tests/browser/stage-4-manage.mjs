@@ -1,29 +1,46 @@
-// Stage 4 browser checks of Voices in Manage (site/js/ui/manage-view.js): the list with its Remove, and a book
-// whose own voice was removed. The microphone is Chrome's fake one.
-import { setMicrophone } from "./stage-4-clip.mjs";
-import { POCKET, openForm, openPane, record, saveAndBack } from "./stage-4-form.mjs";
+// Stage 4 browser checks of Voices in Manage (site/js/ui/manage-view.js): the list with its Remove, a book whose own
+// voice was removed, and a voice made from a recording by an older version of the site.
+import { OMNI, openForm, openPane, ownLabels, saveAndBack } from "./stage-4-form.mjs";
 import { clickBook, removeBook, storedBook, tmpFile, waitForBookView, waitForReady } from "./book-helpers.mjs";
 import { js, openTextTool, poll, storageMb, waitForEnd } from "./helpers.mjs";
 import { row, visible } from "./stage-3-voices.mjs";
 
 const GONE = "This voice is no longer available. Choose another voice.";
 const IN_USE = "In use. You can remove it when the job is done.";
+const FROM_RECORDING = "Made from a recording. wasmvoice no longer speaks with voices made from recordings. Remove it to free the space.";
 // About 1800 characters: the narration is still at work while Manage is drawn.
 const LONG_TEXT = Array.from({ length: 24 }, (_, i) => `This is sentence number ${i + 1} of a long text that is read while Manage is open.`).join(" ");
 const BOOK = "gone-voice";
 const BOOK_TEXT = "The baker opened the shop before the sun was up. The first bread came out of the oven at six.\n\n" +
   "In the evening the shelves were empty again. He swept the floor and went home to sleep.\n";
+const OLD_VOICE = { id: "old-recorded-voice", name: "Recorded voice" };
+const OLD_BOOK = "Old Voice Book";
 
 /** Page code: the rows of the Voices list as { name, kind, size, mb, label, disabled, note }. */
 const voiceRows = `[...document.querySelectorAll("#manage-voices .manage-row")].map((li) => ({
   name: li.querySelector(".manage-name").textContent,
-  kind: li.querySelector(".manage-kind").textContent,
+  kind: li.querySelector(".manage-kind")?.textContent ?? "",
   size: li.querySelector(".manage-size").textContent,
   mb: Number(/^(\\d+(?:\\.\\d)?) MB$/.exec(li.querySelector(".manage-size").textContent)?.[1]),
   label: li.querySelector(".manage-remove").textContent,
   disabled: li.querySelector(".manage-remove").disabled,
   note: li.querySelector(".manage-note")?.textContent ?? "",
 }))`;
+
+/** The paths of the stored files under `prefix`. */
+const filesOf = (page, prefix) => page.eval(`(async () => {
+  const { createOpfsStorage } = await import("/js/store/opfs.js");
+  return (await (await createOpfsStorage()).list(${js(prefix)})).map((f) => f.path);
+})()`);
+
+/** True when the folder voices/<id> is still in OPFS. */
+const folderLeft = (page, id) => page.eval(`(async () => {
+  try {
+    const voices = await (await navigator.storage.getDirectory()).getDirectoryHandle("voices");
+    await voices.getDirectoryHandle(${js(id)});
+    return true;
+  } catch { return false; }
+})()`);
 
 /** Clicks Remove on the voice's row in the open Manage, and waits until the row is gone. */
 async function removeVoiceRow(page, name) {
@@ -32,17 +49,14 @@ async function removeVoiceRow(page, name) {
   await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === name), `the row of ${name} to go away`);
 }
 
-/** Records a PocketTTS voice with the name in the Text tool's pane and chooses it there; answers its option id. */
+/** Describes an OmniVoice voice with the name in the Text tool's pane; answers its option id. */
 async function makeVoice(ctx, name) {
   const { page, site } = ctx;
-  await setMicrophone(ctx, "granted");
   await openTextTool(page, site);
   await openPane(page);
-  await openForm(page, POCKET, ".voice-add");
-  await record(page, 4);
+  await openForm(page, OMNI);
   await page.fill("#own-name", name);
-  await page.click("#own-consent");
-  const chosen = await saveAndBack(page, POCKET);
+  const chosen = await saveAndBack(page, OMNI);
   await page.click("#voice-close");
   return chosen.value;
 }
@@ -54,37 +68,24 @@ export const manageVoiceChecks = [
     async run(ctx) {
       const { page, assert, log } = ctx;
       const voiceId = (await makeVoice(ctx, "Manage voice")).slice("own:".length);
-      const filesOf = (prefix) => page.eval(`(async () => {
-        const { createOpfsStorage } = await import("/js/store/opfs.js");
-        return (await (await createOpfsStorage()).list(${js(prefix)})).map((f) => f.path);
-      })()`);
-      assert.ok((await filesOf(`voices/${voiceId}/`)).length > 0, "the voice has no files before Remove");
-      const othersBefore = (await filesOf("voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
+      assert.ok((await filesOf(page, `voices/${voiceId}/`)).length > 0, "the voice has no files before Remove");
+      const othersBefore = (await filesOf(page, "voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
       const mbBefore = await storageMb(page);
       await page.click("#manage");
       const rows = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Manage voice"), "the voice in the Voices list");
       log(`storage ${mbBefore} MB; voices ${js(rows)}`);
       const mine = rows.find((r) => r.name === "Manage voice");
-      assert.deepEqual({ kind: mine.kind, label: mine.label }, { kind: "your recording", label: "Remove" });
-      // A 4 s clip is about 0.2 MB: under 10 MB the size has one decimal.
-      assert.match(mine.size, /^\d\.\d MB$/, "a voice under 10 MB shows no decimal");
-      assert.ok(mine.mb > 0 && mine.mb < 1, `a 4 s clip is ${mine.size}`);
+      // A description is a few bytes: under 10 MB the size has one decimal.
+      assert.deepEqual({ kind: mine.kind, size: mine.size, label: mine.label, note: mine.note },
+        { kind: "from a description", size: "0.0 MB", label: "Remove", note: "" });
       const dialogs = page.dialogs.length;
       await page.click(`#manage-voices .manage-row:nth-child(${rows.indexOf(mine) + 1}) .manage-remove`);
       await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === "Manage voice"), "the voice row to go away");
       assert.deepEqual(page.dialogs.slice(dialogs), ['Remove the voice "Manage voice"? Books that use it can choose another voice.']);
-      assert.deepEqual(await filesOf(`voices/${voiceId}/`), [], "files of the removed voice are left");
-      const folderLeft = await page.eval(`(async () => {
-        try {
-          const voices = await (await navigator.storage.getDirectory()).getDirectoryHandle("voices");
-          await voices.getDirectoryHandle(${js(voiceId)});
-          return true;
-        } catch { return false; }
-      })()`);
-      assert.equal(folderLeft, false, "the empty folder of the removed voice is left");
-      const othersAfter = (await filesOf("voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
+      assert.deepEqual(await filesOf(page, `voices/${voiceId}/`), [], "files of the removed voice are left");
+      assert.equal(await folderLeft(page, voiceId), false, "the empty folder of the removed voice is left");
+      const othersAfter = (await filesOf(page, "voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
       assert.deepEqual(othersAfter.sort(), othersBefore.sort(), "Remove touched the files of other voices");
-      log(`storage ${mbBefore} MB; ${othersAfter.length} files of other voices kept`);
       await page.click("#manage-close");
       // The app's list follows: the Text tool's voice list no longer offers it.
       await page.click("#tab-text");
@@ -100,12 +101,12 @@ export const manageVoiceChecks = [
       await page.click("#tab-books");
       await page.setFiles("#book-file", [await tmpFile(tmp, `${BOOK}.txt`, BOOK_TEXT)]);
       await waitForBookView(page, BOOK);
-      // The book's own voice: the PocketTTS row of Choose a voice, with the recorded voice.
+      // The book's own voice: the OmniVoice row of Choose a voice, with the described voice.
       await page.click("#book-change-voice");
-      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(row(POCKET))})`, { timeout: 10_000, what: "the PocketTTS row" });
-      await page.choose(`${row(POCKET)} .voice-voice`, voiceId);
-      await page.click(`${row(POCKET)} .voice-use`);
-      await poll(() => storedBook(page, BOOK), (b) => b?.modelId === POCKET && b.voice === voiceId, "the book with the own voice", 30_000);
+      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(row(OMNI))})`, { timeout: 10_000, what: "the OmniVoice row" });
+      await page.choose(`${row(OMNI)} .voice-voice`, voiceId);
+      await page.click(`${row(OMNI)} .voice-use`);
+      await poll(() => storedBook(page, BOOK), (b) => b?.modelId === OMNI && b.voice === voiceId, "the book with the own voice", 30_000);
       await waitForReady(page, BOOK, 10 * 60_000);
       const stored = await storedBook(page, BOOK);
       log(`ready with ${stored.modelId} ${stored.voice}`);
@@ -137,8 +138,8 @@ export const manageVoiceChecks = [
       await makeVoice(ctx, "Idle voice");
       const busy = await makeVoice(ctx, "Busy voice");
       await openPane(page);
-      await page.choose(`${row(POCKET)} .voice-voice`, busy);
-      await page.click(`${row(POCKET)} .voice-use`);
+      await page.choose(`${row(OMNI)} .voice-voice`, busy);
+      await page.click(`${row(OMNI)} .voice-use`);
       await page.fill("#text", LONG_TEXT);
       await page.click("#make");
       await page.click("#manage");
@@ -161,6 +162,75 @@ export const manageVoiceChecks = [
       assert.equal(after.find((x) => x.name === "Busy voice").note, "");
       for (const name of ["Busy voice", "Idle voice"]) await removeVoiceRow(page, name);
       await page.click("#manage-close");
+    },
+  },
+  {
+    name: "an old recorded voice is listed with its note and can be removed",
+    timeout: 120_000,
+    async run(ctx) {
+      const { page, site, assert, log } = ctx;
+      await openTextTool(page, site);
+      // As an older version of the site stored it (meta.json, clip.wav, a PocketTTS voice file and its marker), and a
+      // paused OmniVoice book that speaks with it; the page's own voice store reads it.
+      const listed = await page.eval(`(async () => {
+        const [{ createOpfsStorage }, { createVoiceStore }, { createShelf }, { findModel }, { chunkCounts }] = await Promise.all([
+          import("/js/store/opfs.js"), import("/js/voices/voice-store.js"), import("/js/store/shelf.js"),
+          import("/js/catalogue/catalogue.js"), import("/js/jobs/convert-book.js")]);
+        const storage = await createOpfsStorage();
+        const dir = "voices/${OLD_VOICE.id}/";
+        for (const [name, bytes] of [["clip.wav", 200_000], ["state-pocket-tts-en-q8.safetensors", 500_000]]) {
+          await storage.append(dir + name, new Uint8Array(bytes));
+          await storage.flush(dir + name);
+        }
+        await storage.writeJson(dir + "state-pocket-tts-en-q8.json", { bytes: 500_000 });
+        await storage.writeJson(dir + "meta.json", { id: ${js(OLD_VOICE.id)}, name: ${js(OLD_VOICE.name)}, kind: "clip",
+          transcript: "The lighthouse keeper climbed the narrow stairs at dusk.", clipSeconds: 4, createdAt: new Date().toISOString() });
+        const entry = findModel(await (await fetch("/catalogue.json")).json(), ${js(OMNI)});
+        const chapters = [{ title: "Only", text: "The lamp in the window burned all night. In the morning the street was white with snow." }];
+        const shelf = createShelf(storage);
+        const book = { title: ${js(OLD_BOOK)}, author: "", language: "en", cover: null, chapters };
+        const item = await shelf.addBook({ book, language: "en", modelId: entry.id, voice: ${js(`own:${OLD_VOICE.id}`)},
+          chunkCounts: chunkCounts({ chapters, entry, language: "en" }) });
+        await shelf.update(item.id, { state: "paused" });
+        return (await createVoiceStore({ storage }).list()).map((v) => [v.id, v.kind]);
+      })()`);
+      log(`the voice store lists ${js(listed)}`);
+      assert.ok(listed.some(([id, kind]) => id === OLD_VOICE.id && kind === "clip"), "the voice store does not list the old voice");
+
+      // The page reads the voices at start: the voice is in no voice list.
+      await openTextTool(page, site);
+      await openPane(page);
+      const offered = await page.eval(`[...document.querySelectorAll("#voice option, #voice-rows option")]
+        .filter((o) => o.textContent === ${js(OLD_VOICE.name)}).length`);
+      assert.equal(offered, 0, "a voice list offers the old voice");
+      assert.ok(!(await ownLabels(page, OMNI)).includes(OLD_VOICE.name));
+      await page.click("#voice-close");
+
+      // A book that speaks with it says that the voice is gone, as for a removed voice.
+      await page.click("#tab-books");
+      await clickBook(page, OLD_BOOK);
+      await waitForBookView(page, OLD_BOOK);
+      await page.waitFor(`document.getElementById("book-status").textContent === ${js(GONE)}`, { timeout: 10_000, what: "the gone message" });
+      assert.equal(await page.eval(`document.getElementById("book-continue").hidden`), true, "Continue is offered");
+      assert.equal(await page.eval(`[...document.querySelectorAll("#book-voice option")].some((o) => o.textContent === ${js(OLD_VOICE.name)})`), false);
+
+      await page.click("#manage");
+      const rows = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === OLD_VOICE.name), "the old voice in the Voices list");
+      const old = rows.find((r) => r.name === OLD_VOICE.name);
+      log(js(old));
+      // 200 000 + 500 000 bytes of files, and the two small JSON files.
+      assert.deepEqual({ kind: old.kind, note: old.note, size: old.size, label: old.label, disabled: old.disabled },
+        { kind: "", note: FROM_RECORDING, size: "0.7 MB", label: "Remove", disabled: false });
+      const dialogs = page.dialogs.length;
+      await removeVoiceRow(page, OLD_VOICE.name);
+      assert.deepEqual(page.dialogs.slice(dialogs), [`Remove the voice "${OLD_VOICE.name}"? Books that use it can choose another voice.`]);
+      assert.deepEqual(await filesOf(page, `voices/${OLD_VOICE.id}/`), [], "files of the old voice are left");
+      assert.equal(await folderLeft(page, OLD_VOICE.id), false, "the folder of the old voice is left");
+      await page.click("#manage-close");
+      await page.click("#tab-books");
+      await clickBook(page, OLD_BOOK);
+      await page.waitFor(`document.getElementById("book-status").textContent === ${js(GONE)}`, { timeout: 10_000, what: "the gone message after Remove" });
+      await removeBook(page, OLD_BOOK);
     },
   },
 ];

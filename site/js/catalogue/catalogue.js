@@ -123,7 +123,7 @@ export function modelsFor(catalogue, { language, deviceClass }) {
 }
 
 /**
- * The engine arguments of a tts run. With `own`, the voice is a person's own (its file is mounted by the caller):
+ * The engine arguments of a tts run. With `own`, the voice is a person's own (the caller adds its description):
  * the built-in voice list is not checked and `{voice}` gets the given name.
  */
 export function engineArgs(entry, { language, voice, own = false }) {

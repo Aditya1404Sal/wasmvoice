@@ -12,8 +12,6 @@ import { guessLanguage } from "../text/language-guess.js";
 const $ = (id) => document.getElementById(id);
 const GUESS_DELAY_MS = 500;
 const mb = (bytes) => Math.round(bytes / 1048576);
-/** The status while a PocketTTS voice file is made from the person's clip (its first use with that model). */
-export const PREPARING = "Preparing your voice.";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -181,7 +179,6 @@ export function createTextTool({ catalogue, storage, ownVoices = () => [], recom
     showProgress(progress) {
       const { phase, doneChunks, totalChunks } = progress;
       if (phase === "model") showStatus(modelLine(progress));
-      else if (phase === "voice") showStatus(PREPARING);
       else if (phase === "speech") showStatus(`Making the audio: ${doneChunks} of ${totalChunks} parts`);
       else showStatus("Making the audio files.");
     },

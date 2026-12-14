@@ -1,17 +1,18 @@
 // "Choose a voice" (spec 6.11, "Change voice"): a pane in the right column with the models that speak a language on
 // this device, the recommended one first; each row has its speed, size, languages, licence, a voice list and a button.
-// Models that can use the person's own voices list them and open "Add your voice" (own-voice-form.js) from the row.
+// A model that takes a described voice (OmniVoice) lists the person's voices and opens "Describe a voice"
+// (own-voice-form.js) from its row.
 import { defaultVoice, filesFor } from "../catalogue/catalogue.js";
 import { conversionSeconds } from "../device/speeds.js";
 import { deviceClass } from "../features.js";
-import { voiceOptions, clipNeedsWords } from "../voices/voice-options.js";
+import { voiceOptions } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
 import { messageFor } from "./messages.js";
-import { fillVoices, modelLine, PREPARING } from "./text-tool.js";
+import { fillVoices, modelLine } from "./text-tool.js";
 import { createOwnVoiceForm } from "./own-voice-form.js";
 
 const $ = (id) => document.getElementById(id);
-const NO_OWN_VOICE = "This model cannot use your own voice.";
+const NO_DESCRIBED_VOICE = "This model cannot use a described voice.";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -65,7 +66,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
   const form = createOwnVoiceForm({ save: saveVoice });
   // A newer opening (or a close) makes an older drawing that still reads come to nothing.
   let seq = 0;
-  /** @type {any} the options of the pane that is open, for the way back from "Add your voice" */
+  /** @type {any} the options of the pane that is open, for the way back from "Describe a voice" */
   let shown = null;
 
   /** @type {{ controller: AbortController, url: string | null } | null} the sample that works or plays */
@@ -93,15 +94,14 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
   $("voice-close").onclick = close;
 
   /**
-   * "Add your voice" or "Describe a voice" in place of the pane; the pane comes back after Save or Cancel, and a
-   * saved voice is selected in the row it came from.
+   * "Describe a voice" in place of the pane; the pane comes back after Save or Cancel, and a saved voice is selected
+   * in the row it came from.
    */
-  function addVoice(entry, language, kind) {
+  function openDescribeForm(entry, language) {
     seq++;
     stopSample();
     pane.hidden = true;
     form.open({
-      language, kind, needsWords: kind === "clip" && clipNeedsWords(entry),
       onDone: (voice) => {
         const added = voice && { modelId: entry.id, voice: voiceOptions(entry, language, [voice]).own[0]?.id };
         const mine = ++seq;
@@ -118,13 +118,11 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
     return b;
   }
 
-  /** The row's way to the person's own voices, or the sentence that the model cannot use them. */
+  /** The row's way to a described voice, or the sentence that the model cannot use one. */
   function ownLine(entry, language) {
-    const { clone, design } = entry.features ?? {};
-    if (!clone && !design) return el("p", "voice-no-own muted small", NO_OWN_VOICE);
+    if (!entry.features?.design) return el("p", "voice-no-own muted small", NO_DESCRIBED_VOICE);
     const p = el("p", "voice-own");
-    if (clone) p.append(button("voice-add", "Add your voice", () => addVoice(entry, language, "clip")));
-    if (design) p.append(button("voice-describe", "Describe a voice", () => addVoice(entry, language, "description")));
+    p.append(button("voice-describe", "Describe a voice", () => openDescribeForm(entry, language)));
     return p;
   }
 
@@ -208,7 +206,6 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
         onProgress: (progress) => {
           if (sample !== mine) return;
           if (progress.phase === "model") line.textContent = modelLine(progress);
-          else if (progress.phase === "voice") line.textContent = PREPARING;
           else if (progress.phase === "speech") line.textContent = "Making the sample.";
         },
       });

@@ -1,5 +1,4 @@
-// One plain sentence for each language that Supertonic 3, Kokoro and PocketTTS speak, for the speak check and
-// Listen; and the texts to read aloud when a person records their voice.
+// One plain sentence for each language that Supertonic 3, Kokoro and PocketTTS speak, for the speak check and Listen.
 /** @type {Record<string, string>} */
 export const SAMPLES = {
   en: "The lighthouse keeper climbed the narrow stairs each evening and lit the great lamp.",
@@ -40,28 +39,3 @@ const primaryTag = (language) => String(language).toLowerCase().split(/[-_]/)[0]
 
 /** @param {string} language @returns {string} the sample of the language; the English one when there is none */
 export const sampleFor = (language) => SAMPLES[primaryTag(language)] ?? SAMPLES.en;
-
-/**
- * A text of three sentences to read aloud for "Add your voice", in PocketTTS's languages: about 25 words, about
- * 10 seconds at a normal pace, so a 15 second recording holds all of it.
- * @type {Record<string, string>}
- */
-export const READ_ALOUD = {
-  en: "The lighthouse keeper climbed the narrow stairs at dusk. He lit the great lamp above the sea. " +
-    "Its warm light guided the fishing boats safely home.",
-  fr: "Le gardien du phare montait l'étroit escalier au crépuscule. Il allumait la grande lampe au-dessus de la mer. " +
-    "Sa lumière guidait les bateaux jusqu'au port.",
-  de: "Der Leuchtturmwärter stieg in der Dämmerung die schmale Treppe hinauf. Er zündete die große Lampe über dem Meer an. " +
-    "Ihr Licht führte die Fischerboote nach Hause.",
-  el: "Ο φαροφύλακας ανέβαινε τα στενά σκαλιά το σούρουπο. Άναβε τον μεγάλο λύχνο πάνω από τη θάλασσα. " +
-    "Το ζεστό φως του οδηγούσε τις βάρκες στο λιμάνι.",
-  it: "Il guardiano del faro saliva la stretta scala al tramonto. Accendeva la grande lampada sopra il mare. " +
-    "La sua luce guidava le barche verso il porto.",
-  pt: "O faroleiro subia a escada estreita ao entardecer. Acendia a grande lâmpada sobre o mar. " +
-    "A sua luz guiava os barcos de pesca até ao porto.",
-  es: "El farero subía por la estrecha escalera al atardecer. Encendía la gran lámpara sobre el mar. " +
-    "Su luz guiaba a los barcos de pesca hasta el puerto.",
-};
-
-/** @param {string} language @returns {string} the text to read aloud in the language; the English one when there is none */
-export const readAloudFor = (language) => READ_ALOUD[primaryTag(language)] ?? READ_ALOUD.en;

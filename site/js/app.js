@@ -5,9 +5,9 @@ import { findModel } from "./catalogue/catalogue.js";
 import { createModelStore, ModelStoreError } from "./store/model-store.js";
 import { createOpfsStorage } from "./store/opfs.js";
 import { createShelf } from "./store/shelf.js";
-import { runEngine, runEngineSingle } from "./engine/engine-client.js";
+import { runEngine } from "./engine/engine-client.js";
 import { encodeM4a, openSegmentEncoder, joinSegments } from "./audio/encoder-client.js";
-import { rewriteModelUrl, engineUrlFor } from "./config.js";
+import { rewriteModelUrl } from "./config.js";
 import { probeFeatures, checkFeatures } from "./features.js";
 import { narrate, makeSample, checkText, spaceNeeded, NarrationError } from "./text/narration.js";
 import { sampleFor } from "./text/samples.js";
@@ -26,7 +26,6 @@ import { deviceKey, browserVersion } from "./device/device-result.js";
 import { createSpeedStore, speedOf } from "./device/speeds.js";
 import { recommend } from "./device/recommend.js";
 import { createVoiceStore } from "./voices/voice-store.js";
-import { createPrepareVoice } from "./voices/voice-options.js";
 
 /** A book in a language that no model on this device speaks gets this model, paused, until its language changes. */
 const BOOK_FALLBACK = { modelId: "supertonic-3-f16", voice: "M1" };
@@ -83,15 +82,14 @@ async function start() {
   navigator.storage.persist().catch(() => {});
 
   const ensureModel = (model, options) => store.ensure(model, options);
-  // The person's own voices (voices/ in OPFS); a PocketTTS voice file is made by an engine run inside the job.
+  // The person's own voices (voices/ in OPFS): voices described in words.
   const voiceStore = createVoiceStore({ storage });
-  const prepareVoice = createPrepareVoice({ runEngineSingle, engineUrlFor });
   /** @type {import("./ui/choice.js").OwnVoice[]} the store's list, read at start and after a change */
   let ownVoices = await voiceStore.list().catch((e) => {
     console.error(e);
     return [];
   });
-  const deps = { ensureModel, runEngine, encodeM4a, shelf, voiceStore, prepareVoice };
+  const deps = { ensureModel, runEngine, encodeM4a, shelf, voiceStore };
   // The speeds of this device; until the score is known every speed is the reference speed.
   const speeds = await createSpeeds();
   const intro = createIntro({
@@ -103,7 +101,7 @@ async function start() {
   const recommendFor = ({ purpose, language }) =>
     recommend(catalogue, { purpose, language, deviceClass: deviceClass(), score: speeds.score, measured: speeds.measured() });
   const bookDeps = {
-    shelf, entryFor, ensureModel, runEngine, openSegmentEncoder, joinSegments, voiceStore, prepareVoice,
+    shelf, entryFor, ensureModel, runEngine, openSegmentEncoder, joinSegments, voiceStore,
     speedFor: (model) => speeds.speedOf(model).speed,
     recordSpeed: (modelId, measure) => { speeds.record(modelId, measure); intro.showLine(); },
   };
@@ -199,7 +197,7 @@ async function start() {
     refreshShelf().catch((e) => console.error(e));
   }
 
-  /** "Add your voice": the voice store refuses a voice without the consent tick; the lists show the new voice. */
+  /** "Describe a voice": the voice store saves the description; the lists show the new voice. */
   async function saveVoice(input) {
     const voice = await voiceStore.add(input);
     await refreshVoices();

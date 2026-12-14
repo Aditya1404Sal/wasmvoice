@@ -71,17 +71,23 @@ test("a stored Kokoro choice stays across Chinese and English", () => {
   assert.equal(tool.byHand("en"), "kokoro-82m-q8 af_heart");
 });
 
-test("a stored own voice stays, under Your voices", () => {
-  const tool = start({ modelId: "pocket-tts-en-q8", voice: "own:v1" }, [{ id: "v1", name: "Test voice", kind: "clip" }]);
-  assert.equal(tool.byHand("en"), "pocket-tts-en-q8 own:v1");
+test("a stored described voice stays, under Your voices", () => {
+  const tool = start({ modelId: "omnivoice-q8-16", voice: "own:v1" }, [{ id: "v1", name: "Test voice", kind: "description" }]);
+  assert.equal(tool.byHand("en"), "omnivoice-q8-16 own:v1");
   const group = $("voice").children.at(-1);
   assert.equal(group.label, "Your voices");
   assert.deepEqual(group.children.map((o) => [o.value, o.textContent]), [["own:v1", "Test voice"]]);
 });
 
 test("a stored own voice that is gone gives the model's default voice", () => {
-  const tool = start({ modelId: "pocket-tts-en-q8", voice: "own:v1" });
+  const tool = start({ modelId: "omnivoice-q8-16", voice: "own:v1" });
+  assert.equal(tool.byHand("en"), "omnivoice-q8-16 auto");
+});
+
+test("a stored voice made from a recording is not offered: the model's default voice", () => {
+  const tool = start({ modelId: "pocket-tts-en-q8", voice: "own:v1" }, [{ id: "v1", name: "Recorded", kind: "clip", transcript: "Hello." }]);
   assert.equal(tool.byHand("en"), "pocket-tts-en-q8 alba");
+  assert.ok(!$("voice").children.some((c) => c.label === "Your voices"), "the list has Your voices");
 });
 
 test("the language lists have no bare code and no name twice", () => {

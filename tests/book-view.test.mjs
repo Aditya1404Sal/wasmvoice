@@ -23,15 +23,17 @@ test("a model that speaks the book's language has no reason", () => {
   assert.equal(unusableReason(book("supertonic-3-f16", "M1", "en"), findModel(cat, "supertonic-3-f16")), null);
 });
 
-test("a book with an own voice that exists is usable", () => {
-  const pocket = findModel(cat, "pocket-tts-en-q8");
-  const mine = [{ id: "v1", name: "Test voice", kind: "clip" }];
-  assert.equal(unusableReason(book("pocket-tts-en-q8", "own:v1", "en"), pocket, mine), null);
-  assert.match(unusableReason(book("pocket-tts-en-q8", "own:v1", "en"), pocket), /no longer available/);
-  assert.match(unusableReason(book("pocket-tts-en-q8", "own:v2", "en"), pocket, mine), /no longer available/);
+test("a book with a described voice that exists is usable", () => {
+  const omni = findModel(cat, "omnivoice-q8-16");
+  const mine = [{ id: "v1", name: "Test voice", kind: "description", description: "female" }];
+  assert.equal(unusableReason(book("omnivoice-q8-16", "own:v1", "en"), omni, mine), null);
+  assert.match(unusableReason(book("omnivoice-q8-16", "own:v1", "en"), omni), /no longer available/);
+  assert.match(unusableReason(book("omnivoice-q8-16", "own:v2", "en"), omni, mine), /no longer available/);
 });
 
-test("a book whose voice file is made says so", () => {
-  const item = { state: "converting", chapters: [{ state: "converting", done: 0, chunks: 4 }] };
-  assert.equal(bookView.progressText?.(item, { phase: "voice" }), "Preparing your voice.");
+test("a book whose voice was made from a recording says the voice is no longer available", () => {
+  const mine = [{ id: "v1", name: "Recorded", kind: "clip", transcript: "Hello." }];
+  for (const id of ["pocket-tts-en-q8", "omnivoice-q8-16"]) {
+    assert.match(unusableReason(book(id, "own:v1", "en"), findModel(cat, id), mine), /no longer available/, id);
+  }
 });

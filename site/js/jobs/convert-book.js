@@ -7,7 +7,8 @@ import { EngineRunError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
 import { wavSeconds } from "../audio/wav.js";
 import { BookError } from "../books/book.js";
-import { GAP_SECONDS, loadModel, prepareVoice, throwIfAborted, knownWorkMs } from "../text/narration.js";
+import { GAP_SECONDS, loadModel, throwIfAborted, knownWorkMs } from "../text/narration.js";
+import { voiceRun } from "../voices/voice-options.js";
 
 /** Silence at the end of each chapter, so the M4B pauses between chapters. */
 export const CHAPTER_END_SECONDS = 1;
@@ -16,7 +17,6 @@ export const CHAPTER_END_SECONDS = 1;
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
  * @typedef {{ phase: "model", loadedBytes: number, totalBytes: number }
- *   | { phase: "voice" }
  *   | { phase: "speech", chapter: number, doneChunks: number, totalChunks: number, percent: number }
  *   | { phase: "chapter", chapter: number }} BookProgress
  *   `doneChunks` and `totalChunks` count the chapter's chunks; `percent` is the book's.
@@ -29,7 +29,6 @@ export const CHAPTER_END_SECONDS = 1;
  *   joinSegments: typeof import("../audio/encoder-client.js").joinSegments,
  *   speedFor?: (entry: ModelEntry) => number,
  *   voiceStore?: ReturnType<typeof import("../voices/voice-store.js").createVoiceStore>,
- *   prepareVoice?: ReturnType<typeof import("../voices/voice-options.js").createPrepareVoice>,
  *   recordSpeed?: (modelId: string, measure: { audioSeconds: number, workSeconds: number }) => void,
  * }} BookDeps
  */
@@ -85,7 +84,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
   if (!supportsLanguage(entry, language)) throw new BookError("language", `${entry.id} cannot speak ${language}`);
 
   const loaded = await loadModel({ deps, entry, voice, signal, onProgress });
-  const { files, args } = await prepareVoice({ entry, language, voice, files: loaded, deps, onProgress, signal });
+  const { files, args } = await voiceRun({ entry, language, voiceId: voice, files: loaded, voiceStore: deps.voiceStore });
 
   const texts = await shelf.readBookText(id);
   const { sampleRate } = entry;

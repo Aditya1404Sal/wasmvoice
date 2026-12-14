@@ -7,12 +7,14 @@ const $ = (id) => document.getElementById(id);
 
 const megabytes = (bytes) => `${Math.round(bytes / 1048576)} MB`;
 const sum = (files) => files.reduce((n, f) => n + f.bytes, 0);
-/** A voice's size: one decimal under 10 MB (a clip is under 1 MB), else whole MB. @param {number} bytes */
+/** A voice's size: one decimal under 10 MB (a description is a few bytes), else whole MB. @param {number} bytes */
 export const voiceSize = (bytes) => {
   const tenths = Math.round(bytes / 104857.6);
   return tenths < 100 ? `${(tenths / 10).toFixed(1)} MB` : megabytes(bytes);
 };
 const IN_USE = "In use. You can remove it when the job is done.";
+/** A voice made from a recording by an older version of the site: it is listed only to be removed. */
+const FROM_RECORDING = "Made from a recording. wasmvoice no longer speaks with voices made from recordings. Remove it to free the space.";
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
@@ -102,9 +104,11 @@ export function createManageView({
     fill(lists.narrations, itemRows("narration"));
     // The engine reads a voice's files while a job speaks with it, like the model files below.
     const speaking = new Set(jobVoices(items).filter(isOwnVoice).map(ownVoiceId));
-    fill(lists.voices, own.map((v, i) => row(
-      v.name, voiceSize(ownSizes[i]), "Remove", speaking.has(v.id), () => removeVoice(v),
-      v.kind === "clip" ? "your recording" : "from a description", speaking.has(v.id) ? IN_USE : "")));
+    // No job speaks with a voice made from a recording: its Remove is always on.
+    fill(lists.voices, own.map((v, i) => v.kind === "clip"
+      ? row(v.name, voiceSize(ownSizes[i]), "Remove", false, () => removeVoice(v), undefined, FROM_RECORDING)
+      : row(v.name, voiceSize(ownSizes[i]), "Remove", speaking.has(v.id), () => removeVoice(v),
+        "from a description", speaking.has(v.id) ? IN_USE : "")));
     // The engine reads the model files while a job runs.
     fill(lists.models, stored.filter((s) => s.files.length > 0).map(({ entry, files }) =>
       row(listName(catalogue, entry, languageName), megabytes(sum(files)), "Remove the files", jobRuns(), () => store.remove(entry))));

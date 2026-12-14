@@ -4,11 +4,10 @@ import { createModelStore } from "../js/store/model-store.js";
 import { createOpfsStorage } from "../js/store/opfs.js";
 import { splitIntoChunks } from "../js/text/chunker.js";
 import { planRuns } from "../js/engine/run-plan.js";
-import { runEngine, runEngineSingle } from "../js/engine/engine-client.js";
+import { runEngine } from "../js/engine/engine-client.js";
 import { parseWav, encodeWav, concatPcm } from "../js/audio/wav.js";
 import { encodeM4a } from "../js/audio/encoder-client.js";
 import { FEATURES, probeFeatures, probeAac, deviceClass } from "../js/features.js";
-import { clipFromBytes } from "../js/voices/clip.js";
 import { rewriteModelUrl, engineUrlFor } from "../js/config.js";
 
 const PARAGRAPH = "The lighthouse keeper climbed the narrow stairs each evening, counting every step out of habit. " +
@@ -38,8 +37,6 @@ let busy = false;
 
 const catalogue = await (await fetch("/catalogue.json")).json();
 const models = modelsFor(catalogue, { language: "en", deviceClass: report.deviceClass });
-const pocket = models.find((m) => m.family === "pocket_tts");
-const omni = models.find((m) => m.family === "omnivoice");
 
 $("mirror").checked = localStorage.getItem(MIRROR_KEY) === "1";
 $("mirror").onchange = () => {
@@ -54,12 +51,8 @@ for (const entry of models) {
   $("speak").append(button, " ");
   $("background-model").add(new Option(entry.name, entry.id));
 }
-$("own-pocket").hidden = !pocket;
-$("own-omni").hidden = !omni;
 
 $("check").onclick = () => guarded("Check this device", checkDevice);
-$("own-pocket").onclick = () => guarded("Own voice with PocketTTS", (check) => ownVoicePocket(check, pocket));
-$("own-omni").onclick = () => guarded("Own voice with OmniVoice", (check) => ownVoiceOmni(check, omni));
 $("background").onclick = () => {
   const entry = findModel(catalogue, $("background-model").value);
   guarded(`Background test with ${entry.name} (${testText().label})`, (check) => backgroundTest(check, entry));
@@ -194,52 +187,7 @@ async function speakButton(check, entry) {
   lastSpeech = await speak(check, entry, { files, args: engineArgs(entry, { language: "en", voice: defaultVoice(entry) }) });
 }
 
-/** The voice clip as 24000 Hz mono WAV, at most 15 seconds: the chosen file, or the last Speak run. */
-async function clipWav(check) {
-  const file = $("clip").files[0];
-  let bytes;
-  if (file) bytes = await file.arrayBuffer();
-  else if (lastSpeech) bytes = encodeWav(lastSpeech).buffer;
-  else throw new Error("Choose a voice clip, or click a Speak button first.");
-  const { wav, seconds } = await clipFromBytes(bytes);
-  row(check, "clip", file ? file.name : "the last Speak run");
-  row(check, "clip seconds", seconds);
-  return wav;
-}
-
-// Button 3: run A prepares the voice file, run B speaks with it.
-async function ownVoicePocket(check, entry) {
-  const files = await download(check, entry);
-  const ref = await clipWav(check);
-  const model = files.filter((f) => f.mount === "/model.gguf");
-  status(`${check}: preparing the voice`);
-  const started = performance.now();
-  const prepared = await runEngineSingle({
-    engineUrl: engineUrlFor(entry), env: entry.env,
-    files: [...model, { mount: "/ref.wav", blob: new Blob([ref]) }],
-    args: ["--task", "clon", "--family", "pocket_tts", "--model", "/model.gguf", "--backend", "webgpu", "--threads", "1",
-      "--voice-ref", "/ref.wav", "--voice-state-out", "/voice.safetensors"],
-    collect: ["/voice.safetensors"],
-  });
-  const voice = prepared.files[0].bytes;
-  row(check, "voice preparation seconds", (performance.now() - started) / 1000);
-  row(check, "voice file bytes", voice.length);
-  const args = engineArgs(entry, { language: "en", voice: "alba" })
-    .map((arg) => (arg === "voice_embedding_file=/alba.safetensors" ? "voice_embedding_file=/voice.safetensors" : arg));
-  await speak(check, entry, { files: [...model, { mount: "/voice.safetensors", blob: new Blob([voice]) }], args });
-}
-
-// Button 4
-async function ownVoiceOmni(check, entry) {
-  const files = await download(check, entry);
-  const ref = await clipWav(check);
-  await speak(check, entry, {
-    files: [...files, { mount: "/ref.wav", blob: new Blob([ref]) }],
-    args: [...engineArgs(entry, { language: "en", voice: defaultVoice(entry) }), "--voice-ref", "/ref.wav"],
-  });
-}
-
-// Button 5: runs of one chunk, one after the other, while the tab may be in the background.
+// Button 3: runs of one chunk, one after the other, while the tab may be in the background.
 async function backgroundTest(check, entry) {
   const files = await download(check, entry);
   const [chunk] = splitIntoChunks(testText().text, { maxChars: chunkCharsFor(entry, "en"), locale: "en" });
@@ -282,7 +230,7 @@ function median(values) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-// Button 6: encodes the audio of the last Speak run
+// Button 4: encodes the audio of the last Speak run
 async function makeM4a(check) {
   if (!lastSpeech) throw new Error("Click a Speak button first.");
   const started = performance.now();
@@ -298,7 +246,7 @@ async function makeM4a(check) {
   $("player").prepend(link);
 }
 
-// Button 7
+// Button 5
 async function removeModels(check) {
   const modelFiles = await modelStore();
   for (const entry of catalogue.models) await modelFiles.remove(entry);
@@ -307,7 +255,7 @@ async function removeModels(check) {
   row(check, "storage in use afterwards (MiB)", usage / 1048576);
 }
 
-// Button 8
+// Button 6
 async function copyResults() {
   const json = JSON.stringify(report, null, 2);
   try {

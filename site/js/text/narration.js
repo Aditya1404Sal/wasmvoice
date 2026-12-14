@@ -36,7 +36,7 @@ export function spaceNeeded({ textLength, entry, voice, modelStored }) {
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
- * @typedef {{ phase: "model" | "voice" | "speech" | "file", loadedBytes?: number, totalBytes?: number,
+ * @typedef {{ phase: "model" | "speech" | "file", loadedBytes?: number, totalBytes?: number,
  *   doneChunks?: number, totalChunks?: number }} NarrationProgress
  * @typedef {{
  *   ensureModel: (entry: ModelEntry, options: { voice?: string, onProgress?: Function, signal?: AbortSignal }) => Promise<{ mount: string, blob: Blob }[]>,
@@ -44,7 +44,6 @@ export function spaceNeeded({ textLength, entry, voice, modelStored }) {
  *   encodeM4a: (input: { sampleRate: number, pcm: Int16Array, title?: string, signal?: AbortSignal }) => Promise<{ m4a: Uint8Array, seconds: number }>,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   voiceStore?: ReturnType<typeof import("../voices/voice-store.js").createVoiceStore>,
- *   prepareVoice?: ReturnType<typeof import("../voices/voice-options.js").createPrepareVoice>,
  * }} NarrationDeps
  */
 
@@ -141,20 +140,6 @@ async function speak({ text, entry, language, speed, files, args, runEngine, onP
 }
 
 /**
- * The files and arguments of a run with the voice; a person's own voice may first need an engine run.
- * @returns {Promise<{ files: { mount: string, blob: Blob }[], args: string[] }>}
- */
-export async function prepareVoice({ entry, language, voice, files, deps, onProgress, signal }) {
-  const prepare = deps.prepareVoice && (async (input) => {
-    onProgress?.({ phase: "voice" });
-    return deps.prepareVoice(input);
-  });
-  const run = await voiceRun({ entry, language, voiceId: voice, files, voiceStore: deps.voiceStore, prepare, signal });
-  throwIfAborted(signal);
-  return run;
-}
-
-/**
  * Makes a sample of a voice: the same checks, model and engine path as a narration, with no shelf item and no file.
  * Its speed is not measured (a sample is far under 10 seconds of audio).
  * @param {{ text: string, entry: ModelEntry, language: string, voice: string, speed: number,
@@ -164,7 +149,7 @@ export async function prepareVoice({ entry, language, voice, files, deps, onProg
 export async function makeSample({ text, entry, language, voice, speed, deps, onProgress, signal }) {
   checkText({ text, entry, language });
   const loaded = await loadModel({ deps, entry, voice, signal, onProgress });
-  const { files, args } = await prepareVoice({ entry, language, voice, files: loaded, deps, onProgress, signal });
+  const { files, args } = await voiceRun({ entry, language, voiceId: voice, files: loaded, voiceStore: deps.voiceStore });
   const { sampleRate, channels, pcm, seconds } = await speak({ text, entry, language, speed, files, args, runEngine: deps.runEngine, onProgress, signal });
   return { wav: encodeWav({ sampleRate, channels, pcm }), seconds };
 }
@@ -181,7 +166,8 @@ export async function makeSample({ text, entry, language, voice, speed, deps, on
 export async function narrate({ text, entry, language, voice, speed, onMeasured, deps, onProgress, signal }) {
   checkText({ text, entry, language });
   const loaded = await loadModel({ deps, entry, voice, signal, onProgress });
-  const { files, args } = await prepareVoice({ entry, language, voice, files: loaded, deps, onProgress, signal });
+  const { files, args } = await voiceRun({ entry, language, voiceId: voice, files: loaded, voiceStore: deps.voiceStore });
+  throwIfAborted(signal);
 
   const { shelf } = deps;
   const added = await shelf.add({ kind: "narration", language, modelId: entry.id, voice, text });
