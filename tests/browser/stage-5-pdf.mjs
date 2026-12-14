@@ -91,9 +91,13 @@ export const pdfChecks = [
     async run({ page, tmp, assert }) {
       const pages = Array.from({ length: 4 }, (_, i) => runsPage([sentence(2 * i), sentence(2 * i + 1)],
         i === 2 ? ["Dear Sir,", "I write to you about the house."] : []));
+      // A table found by layout reads as plain rows in a book that is not a programming book.
+      const rows = [["Room", "Window"], ["Hall", "North"], ["Study", "East"]];
+      pages[1].push(...rows.flatMap((cells, r) => cells.map((text, c) => ({ text, x: 50 + 150 * c, y: 690 - 14 * r }))));
       const speech = await importedSpeech({ page, tmp }, NOVEL_TITLE, pages);
       assert.ok(speech.includes("Dear Sir, I write to you about the house."), speech);
-      assert.ok(!speech.includes("Code."), speech);
+      assert.ok(speech.includes("Room Window. Hall North. Study East."), speech);
+      assert.ok(!speech.includes("Code.") && !speech.includes("Table."), speech);
     },
   },
 ];

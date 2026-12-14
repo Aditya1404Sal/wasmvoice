@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageLines, pdfPageTexts } from "../site/js/books/pdf-layout.js";
-import { markInline as I, markListing, markTable } from "../site/js/text/marks.js";
+import { codeOnlyInProgrammingBooks, markInline as I, markListing, markTable } from "../site/js/text/marks.js";
 import { textContent } from "./helpers/pdf.mjs";
 
 const read = (contents) => pdfPageTexts(contents.map(pageLines));
@@ -14,6 +14,16 @@ const pageBody = (i) => [`Text of page ${tag(i)} begins.`, `The middle of page $
 // A page of prose, so that a short code fixture is not a book set in a mono font.
 const PROSE = ["This page of prose has more words than the code.", "So the body font of the book is not mono."];
 const withProse = (runs) => read([textContent(runs), textContent(body(PROSE))])[0];
+// A page with a sentence and a listing that looks like code; 3 of them make a programming book.
+const CODE = ["val sample = Seq(4,5,6)", "val total = sample.sum", "println(total)"];
+const codePage = (i) => textContent([
+  { str: `Example ${tag(i)} sums a list.`, x: 50, y: 740 },
+  ...CODE.map((str, j) => ({ str, x: 50, y: 712 - 12 * j, size: 10, mono: true })),
+]);
+const CODE_PAGES = [0, 1, 2].map(codePage);
+// The chapter texts of a PDF book as parsePdf gates them, one chapter per page.
+const pdfBook = (contents) =>
+  codeOnlyInProgrammingBooks(read(contents).map((text, i) => ({ title: tag(i), text })), { plainTables: true }).map((c) => c.text);
 
 test("inline code in its sentence", () => {
   const runs = [
@@ -175,12 +185,8 @@ test("a book set in a mono font reads as prose", () => {
 
 test("a code-heavy book keeps its code", () => {
   // More than half of the characters are mono, but they are full of code symbols.
-  const code = ["val sample = Seq(4,5,6)", "val total = sample.sum", "println(total)"];
-  const contents = Array.from({ length: 10 }, (_, i) => textContent([
-    { str: `Example ${tag(i)} sums a list.`, x: 50, y: 740 },
-    ...code.map((str, j) => ({ str, x: 50, y: 712 - 12 * j, size: 10, mono: true })),
-  ]));
-  assert.deepEqual(read(contents), contents.map((_, i) => `Example ${tag(i)} sums a list.\n\n${markListing(code)}`));
+  const contents = Array.from({ length: 10 }, (_, i) => codePage(i));
+  assert.deepEqual(read(contents), contents.map((_, i) => `Example ${tag(i)} sums a list.\n\n${markListing(CODE)}`));
 });
 
 test("footnote markers go", () => {
@@ -302,20 +308,52 @@ test("a footnote with a hanging indent stays one block", () => {
 // A table line: its cells at x 50, 200 and 350.
 const row = (y, cells) => cells.map((str, i) => ({ str, x: 50 + 150 * i, y }));
 
+// A table with a sentence directly above and below it.
+const ROUTES = [
+  { str: "The routes of the service are these.", x: 50, y: 726 },
+  ...row(712, ["Path", "Method", "Use"]),
+  ...row(698, ["/items", "GET", "List the items"]),
+  ...row(684, ["/items", "POST", "Add an item"]),
+  ...row(670, ["/items/{id}", "DELETE", "Remove an item"]),
+  { str: "Each route answers with a page.", x: 50, y: 656 },
+];
+const ROUTES_TEXT = `The routes of the service are these.\n\n${markTable({
+  header: ["Path", "Method", "Use"],
+  rows: [["/items", "GET", "List the items"], ["/items", "POST", "Add an item"], ["/items/{id}", "DELETE", "Remove an item"]],
+})}\n\nEach route answers with a page.`;
+
 test("a table", () => {
-  const runs = [
-    { str: "The routes of the service are these.", x: 50, y: 726 },
-    ...row(712, ["Path", "Method", "Use"]),
-    ...row(698, ["/items", "GET", "List the items"]),
-    ...row(684, ["/items", "POST", "Add an item"]),
-    ...row(670, ["/items/{id}", "DELETE", "Remove an item"]),
-    { str: "Each route answers with a page.", x: 50, y: 656 },
-  ];
-  const table = markTable({
-    header: ["Path", "Method", "Use"],
-    rows: [["/items", "GET", "List the items"], ["/items", "POST", "Add an item"], ["/items/{id}", "DELETE", "Remove an item"]],
-  });
-  assert.equal(withProse(runs), `The routes of the service are these.\n\n${table}\n\nEach route answers with a page.`);
+  assert.equal(withProse(ROUTES), ROUTES_TEXT);
+});
+
+test("a table in a PDF book that is not a programming book reads as its rows", () => {
+  assert.equal(pdfBook([textContent(ROUTES), textContent(body(PROSE))])[0], "The routes of the service are these.\n\n"
+    + "Path Method Use. /items GET List the items. /items POST Add an item. /items/{id} DELETE Remove an item."
+    + "\n\nEach route answers with a page.");
+});
+
+test("a table in a PDF programming book stays a table", () => {
+  assert.equal(pdfBook([textContent(ROUTES), ...CODE_PAGES])[0], ROUTES_TEXT);
+});
+
+test("a contents page is not a table", () => {
+  // Right-aligned page numbers, an arabic or a lower-case roman one, end every line.
+  const entry = (y, title, page) => [{ str: title, x: 50, y }, { str: page, x: 500 - 6 * page.length, y }];
+  const contents = textContent([
+    { str: "Contents", x: 50, y: 760, size: 16 },
+    ...entry(730, "Preface", "ix"),
+    ...entry(716, "Lists and their folds", "1"),
+    ...entry(702, "Trees from the ground up", "23"),
+    ...entry(688, "Parsing small languages", "141"),
+  ]);
+  assert.equal(pdfBook([...CODE_PAGES, contents])[3],
+    "Contents\n\nPreface ix Lists and their folds 1 Trees from the ground up 23 Parsing small languages 141");
+});
+
+test("a table whose last column is numbers stays a table", () => {
+  const runs = [...row(712, ["Town", "Sales"]), ...row(698, ["Leeds", "40"]), ...row(684, ["York", "52"]), ...row(670, ["Bath", "7"])];
+  assert.equal(pdfBook([textContent(runs), ...CODE_PAGES])[0],
+    markTable({ header: ["Town", "Sales"], rows: [["Leeds", "40"], ["York", "52"], ["Bath", "7"]] }));
 });
 
 test("a table cell keeps its inline code and its column", () => {

@@ -41,6 +41,16 @@ test("a listing with no code symbols does not count", () => {
   assert.ok(!MARKS.test(codeOnlyInProgrammingBooks(book(text))[0].text));
 });
 
+test("plain tables: a table reads as its rows unless the book is a programming book", () => {
+  const rows = [[markInline("size"), "Int", "The count."], ["tags", "", "May be empty"]];
+  const table = markTable({ header: ["Name", "Type", "Note"], rows });
+  const text = `Intro.\n\n${table}\n\nEnd.`;
+  assert.equal(codeOnlyInProgrammingBooks(book(text), { plainTables: true })[0].text,
+    "Intro.\n\nName Type Note. size Int The count. tags May be empty.\n\nEnd.");
+  const programming = `${code(3)}\n\n${table}`;
+  assert.deepEqual(codeOnlyInProgrammingBooks(book(programming), { plainTables: true }), book(programming));
+});
+
 test("tables stay in every book", () => {
   const table = markTable({ header: ["A", "B"], rows: [["1", "2"]] });
   const out = codeOnlyInProgrammingBooks(book(`${markListing(["x"])}\n\n${table}`));

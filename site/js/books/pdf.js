@@ -63,7 +63,8 @@ export async function parsePdf(bytes, { fileName }) {
       title: String(info.Title ?? "").trim() || fileName.replace(/\.[^./\\]*$/, ""),
       author: String(info.Author ?? "").trim(),
       language: /^[a-z]{2,3}$/.test(lang) ? lang : null,
-      chapters: codeOnlyInProgrammingBooks(pdfChapters({ pageTexts, outline: await topLevelOutline(pdf) })),
+      // A table found by layout alone is read as a table only in a programming book.
+      chapters: codeOnlyInProgrammingBooks(pdfChapters({ pageTexts, outline: await topLevelOutline(pdf) }), { plainTables: true }),
       cover: null,
     };
   } catch (error) {

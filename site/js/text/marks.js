@@ -14,6 +14,7 @@ export const PROGRAMMING_BOOK_LISTINGS = 3;
 const CODE_SYMBOLS = new Set("(){}[]<>=;/\\|&*+_$#@^~%");
 const LISTING = new RegExp(`${LISTING_START}([^${LISTING_END}]*)(?:${LISTING_END}|$)`, "g");
 const INLINE = new RegExp(`${INLINE_START}([^${INLINE_END}]*)(?:${INLINE_END}|$)`, "g");
+const TABLE = new RegExp(`${TABLE_START}([^${TABLE_END}]*)(?:${TABLE_END}|$)`, "g");
 
 /** @param {string[]} lines @returns {string} */
 export const markListing = (lines) => LISTING_START + lines.join("\n") + LISTING_END;
@@ -42,20 +43,25 @@ export function looksLikeCode(lines) {
 export const plainSentences = (lines) =>
   lines.map((l) => l.trim()).filter(Boolean).map((l) => (/[.!?:;,]$/.test(l) ? l : `${l}.`)).join(" ");
 
+/** A table's rows as plain sentences: each row's non-empty cells joined by spaces. */
+const plainRows = (body) =>
+  plainSentences(body.split("\n").map((row) => row.replace(HEADER, "").split(CELL).filter((cell) => cell.trim()).join(" ")));
+
 /**
  * A book with fewer than 3 code-like listings is not a programming book: its listings become plain text
- * and its inline code plain words. Tables stay.
+ * and its inline code plain words. Tables stay, unless `plainTables` (tables found by layout) makes them plain rows.
  * @param {{ title: string, text: string }[]} chapters
+ * @param {{ plainTables?: boolean }} [options]
  * @returns {{ title: string, text: string }[]}
  */
-export function codeOnlyInProgrammingBooks(chapters) {
+export function codeOnlyInProgrammingBooks(chapters, { plainTables = false } = {}) {
   let listings = 0;
   for (const { text } of chapters) {
     for (const m of text.matchAll(LISTING)) if (looksLikeCode(m[1].split("\n"))) listings++;
   }
   if (listings >= PROGRAMMING_BOOK_LISTINGS) return chapters;
-  return chapters.map((c) => ({
-    ...c,
-    text: c.text.replace(LISTING, (_, body) => plainSentences(body.split("\n"))).replace(INLINE, "$1"),
-  }));
+  return chapters.map((c) => {
+    const text = c.text.replace(LISTING, (_, body) => plainSentences(body.split("\n"))).replace(INLINE, "$1");
+    return { ...c, text: plainTables ? text.replace(TABLE, (_, body) => plainRows(body)) : text };
+  });
 }

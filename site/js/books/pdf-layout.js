@@ -189,7 +189,7 @@ function startsBlock(line, kind, last) {
 
 /**
  * Rule 12: the number of lines from `i` on that are a table, else 0. A row is a non-code line with 2 or more cells,
- * of which 2 or more start near a cell start of the first line.
+ * of which 2 or more start near a cell start of the first line. Rows that all end with a page number are contents.
  */
 function tableLength(lines, i) {
   const starts = lines[i].cells.map((c) => c.x);
@@ -197,7 +197,8 @@ function tableLength(lines, i) {
     && line.cells.filter((c) => starts.some((x) => Math.abs(x - c.x) <= CELL_ALIGN * line.size)).length > 1;
   let n = 0;
   while (i + n < lines.length && isRow(lines[i + n])) n++;
-  return n >= TABLE_LINES ? n : 0;
+  if (n < TABLE_LINES || lines.slice(i, i + n).every((l) => PAGE_NUMBER.test(plainOf(l.cells.at(-1))))) return 0;
+  return n;
 }
 
 function blocksOf(lines, kindOfLine) {
