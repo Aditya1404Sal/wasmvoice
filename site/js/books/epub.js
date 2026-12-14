@@ -2,14 +2,20 @@ import { primary } from "../catalogue/catalogue.js";
 import { BookError, cleanChapters } from "./book.js";
 import { readZip, unzip } from "./zip.js";
 import { gutenbergBounds } from "./txt.js";
-import { codeClasses, isSkipped, isCodeElement, isListingElement, isInlineCode, listingLines, codeTableLines, tableOf } from "./epub-code.js";
-import { markListing, markInline, markTable, codeOnlyInProgrammingBooks } from "../text/marks.js";
+import {
+  cssClasses, isSkipped, isListingElement, isInlineCode, inlineCodeText, listingLines, codeTableLines, tableOf,
+} from "./epub-code.js";
+import {
+  markListing, markTable, codeOnlyInProgrammingBooks, isListing, stripMarks,
+  LISTING_START, LISTING_END, TABLE_START, TABLE_END, CELL, HEADER,
+} from "../text/marks.js";
 import { parseXml, children, descendants, first, attr, textOf, localName } from "./xml.js";
 
 const FONT_OBFUSCATION = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
 const BLOCKS = new Set("p div h1 h2 h3 h4 h5 h6 li blockquote section article dd dt figcaption pre tr br".split(" "));
 const HTML_TYPES = ["application/xhtml+xml", "text/html"];
 const NCX_TYPE = "application/x-dtbncx+xml";
+const CELL_MARKS = new RegExp(`[${CELL}${HEADER}]`, "g");
 
 /**
  * Read an EPUB as a book: chapters from the table of contents, else the NCX, else the files.
@@ -27,7 +33,8 @@ export async function parseEpub(bytes, { fileName, inflate }) {
     const data = await readEntry(path);
     if (!data) return null;
     try {
-      return parseXml(new TextDecoder("utf-8").decode(data));
+      // The book's own private-use characters go before any marker is added.
+      return parseXml(stripMarks(new TextDecoder("utf-8").decode(data)));
     } catch {
       throw new BookError(code, `cannot read ${path}`);
     }
@@ -58,13 +65,13 @@ export async function parseEpub(bytes, { fileName, inflate }) {
     const data = item.mediaType === "text/css" ? await readEntry(item.path).catch(skipUnlessDrm) : null;
     if (data) sheets.push(new TextDecoder("utf-8").decode(data));
   }
-  const sheetClasses = codeClasses(sheets);
+  const sheetCss = cssClasses(sheets);
 
   const docs = [];
   for (const item of spine) {
     const root = await readXml(item.path).catch(skipUnlessDrm);
-    const classes = root ? new Set([...sheetClasses, ...codeClasses(descendants(root, "style").map(textOf))]) : sheetClasses;
-    docs.push({ path: item.path, ...(root ? extractBlocks(root, classes) : { blocks: [], ids: new Map(), heading: "" }) });
+    const css = root ? cssClasses(descendants(root, "style").map(textOf), sheetCss) : sheetCss;
+    docs.push({ path: item.path, ...(root ? extractBlocks(root, css) : { blocks: [], ids: new Map(), heading: "" }) });
   }
 
   const tocEntries = (await navEntries(items, readXml)) ?? (await ncxEntries(items, spineEl, readXml)) ?? [];
@@ -78,15 +85,30 @@ export async function parseEpub(bytes, { fileName, inflate }) {
   return book;
 }
 
-/** Keeps only the text between the Project Gutenberg markers (the TXT reader's rule); a chapter left empty is dropped. */
+/**
+ * Keeps only the text between the Project Gutenberg markers (the TXT reader's rule), tested on lines without
+ * markers; a chapter left empty is dropped.
+ */
 function trimGutenberg(chapters) {
   const flat = chapters.flatMap((c, chapter) => c.text.split("\n").map((line) => ({ chapter, line })));
-  const { start, end } = gutenbergBounds(flat.map((l) => l.line));
+  const { start, end } = gutenbergBounds(flat.map((l) => stripMarks(l.line)));
   if (start < 0) return chapters;
   const kept = flat.slice(start + 1, end);
   return chapters
-    .map((c, i) => ({ ...c, text: kept.filter((l) => l.chapter === i).map((l) => l.line).join("\n").trim() }))
+    .map((c, i) => ({ ...c, text: dropOrphanMarks(kept.filter((l) => l.chapter === i).map((l) => l.line).join("\n")).trim() }))
     .filter((c) => c.text);
+}
+
+/** A listing or table marker whose partner a cut removed goes; cells left outside a table become spaces. */
+function dropOrphanMarks(text) {
+  for (const [open, close] of [[LISTING_START, LISTING_END], [TABLE_START, TABLE_END]]) {
+    const cells = (part) => (open === TABLE_START ? part.replace(CELL_MARKS, " ") : part);
+    const end = text.indexOf(close);
+    if (end >= 0 && text.lastIndexOf(open, end) < 0) text = cells(text.slice(0, end)) + text.slice(end + 1);
+    const start = text.lastIndexOf(open);
+    if (start >= 0 && text.indexOf(close, start) < 0) text = text.slice(0, start) + cells(text.slice(start + 1));
+  }
+  return text;
 }
 
 /** A damaged file is skipped on purpose (the book still opens); an encrypted one is DRM and stops the import. */
@@ -175,9 +197,9 @@ async function readCover(opf, items, readEntry) {
  * The text blocks of a document, the block each id starts in, and its first heading.
  * Code listings, inline code and tables become marked blocks.
  * @param {import("./xml.js").XmlElement} root
- * @param {Set<string>} [classes] CSS classes with a monospace font
+ * @param {import("./epub-code.js").CssClasses} css the classes of its CSS rules
  */
-function extractBlocks(root, classes = new Set()) {
+function extractBlocks(root, css) {
   const blocks = [];
   const ids = new Map();
   let heading = "";
@@ -192,15 +214,15 @@ function extractBlocks(root, classes = new Set()) {
     for (const c of el.children) if (typeof c !== "string") registerIds(c);
   };
   const listingOf = (el) => {
-    if (localName(el.name).toLowerCase() === "table") return codeTableLines(el, classes);
-    return isListingElement(el, classes) ? listingLines(el) : null;
+    if (localName(el.name).toLowerCase() === "table") return codeTableLines(el, css);
+    return isListingElement(el, css) ? listingLines(el, css) : null;
   };
   const tableBlock = (el) => {
-    const table = tableOf(el, classes);
+    const table = tableOf(el, css);
     if (!table) return false;
     registerIds(el);
     const caption = el.children.find((c) => typeof c !== "string" && localName(c.name).toLowerCase() === "caption");
-    const text = caption ? collapse(listingLines(caption).join(" ")) : "";
+    const text = caption ? collapse(listingLines(caption, css).join(" ")) : "";
     if (text) blocks.push(text);
     blocks.push(markTable(table));
     return true;
@@ -213,9 +235,21 @@ function extractBlocks(root, classes = new Set()) {
     const isBlock = BLOCKS.has(local);
     if (isBlock) flush();
     const before = blocks.length;
-    let run = null; // lines of the code blocks one after the other
+    const read = (child) => {
+      const name = localName(child.name).toLowerCase();
+      if (name === "table") {
+        flush();
+        if (!tableBlock(child)) walk(child);
+      } else if (!BLOCKS.has(name) && isInlineCode(child, css)) {
+        buffer += inlineCodeText(child, css);
+        registerIds(child);
+      } else walk(child);
+    };
+    // The code blocks one after the other; too little to be a listing, they are read as text.
+    let run = null;
     const endRun = () => {
-      if (run) blocks.push(markListing(run));
+      if (run && isListing(run.lines)) blocks.push(markListing(run.lines));
+      else if (run) run.els.forEach(read);
       run = null;
     };
     for (const child of el.children) {
@@ -233,22 +267,15 @@ function extractBlocks(root, classes = new Set()) {
       if (lines) {
         if (!run) {
           flush();
-          run = [];
+          run = { lines: [], els: [] };
         }
         registerIds(child);
-        run.push(...lines);
+        run.lines.push(...lines);
+        run.els.push(child);
         continue;
       }
       endRun();
-      const name = localName(child.name).toLowerCase();
-      if (name === "table") {
-        flush();
-        if (!tableBlock(child)) walk(child);
-      } else if (!BLOCKS.has(name) && isInlineCode(child, classes)) {
-        const code = collapse(listingLines(child).join(" "));
-        if (code) buffer += markInline(code);
-        registerIds(child);
-      } else walk(child);
+      read(child);
     }
     endRun();
     if (isBlock) flush();

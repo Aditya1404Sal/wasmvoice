@@ -283,3 +283,65 @@ test("a chapter title from a heading with inline code has no markers", async () 
   const book = await read(makeEpub({ toc: "none", chapters: [{ title: "", html: "<h1>Using <code>map</code></h1><p>Text here.</p>" }] }));
   assert.equal(book.chapters[0].title, "Using map");
 });
+
+test("inline code keeps the spaces at its edges, in a novel and in a programming book", async () => {
+  const html = '<p>He typed <tt>hello </tt>and waited.</p><p>The label read<span class="postcode"> SW1A </span>in ink.</p><p>A<tt> </tt>gap.</p>';
+  const novel = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html }] }));
+  assert.equal(chapterText(novel), "He typed hello and waited.\n\nThe label read SW1A in ink.\n\nA gap.");
+  const text = chapterText(await codeBook("<p>Call <code>f(x) </code>now, then<code> g(y)</code>.</p>"));
+  assert.ok(text.startsWith(`Call ${markInline("f(x)")} now, then ${markInline("g(y)")}.`), text);
+});
+
+test("a newline in the source breaks a listing line only in pre or in a class with white-space pre", async () => {
+  const letter = '<p>She read the letter.</p><p class="letter">Dear Sir, I write to you about the house which\nstands empty at the end of the lane, and I ask\nwhether it is for sale.</p><p>She put it down.</p>';
+  const novel = await read(makeEpub({ toc: "nav", css: '.letter { font-family: "Courier New", monospace }', chapters: [{ title: "One", html: letter }] }));
+  assert.equal(chapterText(novel), "She read the letter.\n\n"
+    + "Dear Sir, I write to you about the house which stands empty at the end of the lane, and I ask whether it is for sale.\n\nShe put it down.");
+  const css = ".codeline { font-family: UbuntuMono; white-space: pre-wrap } .code { font-family: monospace }";
+  const html = '<div class="codeline">a = f(1)\nb = g(a)</div><p>Then.</p><div class="code">val total = items\n    .map(price)\n    .sum()</div>';
+  const text = chapterText(await codeBook(html, css));
+  assert.ok(text.startsWith(`${markListing(["a = f(1)", "b = g(a)"])}\n\nThen.\n\n${markListing(["val total = items .map(price) .sum()"])}`), text);
+});
+
+test("the Gutenberg trim sees a marked line and leaves no marker behind", async () => {
+  const html = "<pre>*** START OF THE PROJECT GUTENBERG EBOOK SAMPLE ***\nProduced by a volunteer.</pre><p>The story starts here and goes on.</p>"
+    + "<pre>End of the sample\n*** END OF THE PROJECT GUTENBERG EBOOK SAMPLE ***\nLicence terms.</pre>";
+  const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html }] }));
+  assert.equal(book.chapters[0].text, "Produced by a volunteer.\n\nThe story starts here and goes on.\n\nEnd of the sample");
+});
+
+test("private-use characters in the book's text are removed", async () => {
+  const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html: "<p>An ornament \uE000 sits here.</p><p>Then more (prose) follows.</p>" }] }));
+  assert.equal(chapterText(book), "An ornament sits here.\n\nThen more (prose) follows.");
+});
+
+test("inline code in a table cell is marked, and plain in a novel", async () => {
+  const html = "<table><tr><th>Call</th><th>Type</th></tr><tr><td><code>f(x)</code></td><td><code>Int =&gt; Int</code></td></tr>"
+    + "<tr><td><code>g()</code></td><td>Unit</td></tr></table>";
+  const text = chapterText(await codeBook(html));
+  const rows = [[markInline("f(x)"), markInline("Int => Int")], [markInline("g()"), "Unit"]];
+  assert.ok(text.startsWith(markTable({ header: ["Call", "Type"], rows })), text);
+  assert.equal(await table("<tr><td><code>a</code> b</td><td>c</td></tr><tr><td>d</td><td>e</td></tr>"),
+    markTable({ header: null, rows: [["a b", "c"], ["d", "e"]] }));
+});
+
+test("a listing with nothing to read is no listing", async () => {
+  const text = chapterText(await codeBook('<p>See this.</p><div class="code"><img src="a.png" alt=""/></div><pre></pre><p>After.</p>'));
+  assert.ok(text.startsWith("See this.\n\nAfter.\n\nNext."), text);
+});
+
+test("a novel with scene breaks in pre and a word in tt reads as before", async () => {
+  const html = "<p>One.</p><pre>* * *</pre><p>Two.</p><pre>* * *</pre><p>Three.</p><pre>* * *</pre><p>He typed <tt>stop.</tt> and left.</p>";
+  const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html }] }));
+  assert.equal(chapterText(book), "One.\n\n* * *\n\nTwo.\n\n* * *\n\nThree.\n\n* * *\n\nHe typed stop. and left.");
+});
+
+test("a heading made of code stays a heading", async () => {
+  const text = chapterText(await codeBook("<h3><code>flatMap</code></h3><p>It maps and flattens.</p>"));
+  assert.ok(text.startsWith(`${markInline("flatMap")}\n\nIt maps and flattens.`), text);
+});
+
+test("nested table cells keep a space between them", async () => {
+  const text = await table("<tr><td>a</td><td><table><tr><td>p</td><td>q</td></tr></table></td></tr><tr><td>c</td><td>d</td></tr>");
+  assert.equal(text, markTable({ header: null, rows: [["a", "p q"], ["c", "d"]] }));
+});
