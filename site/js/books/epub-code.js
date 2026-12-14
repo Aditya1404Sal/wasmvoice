@@ -1,4 +1,4 @@
-import { localName } from "./xml.js";
+import { localName, textOf } from "./xml.js";
 import { markInline } from "../text/marks.js";
 
 const MONO_FAMILY = /mono|courier|consol|menlo|monaco|code/i;
@@ -8,6 +8,9 @@ const BLOCK_TAGS = new Set("p div h1 h2 h3 h4 h5 h6 li blockquote section articl
 const CONTAINER_TAGS = new Set([...BLOCK_TAGS, "td", "th", "tr", "tbody", "thead", "tfoot", "caption"]);
 const SKIPPED = new Set(["head", "script", "style", "rt", "rp"]);
 const SKIPPED_TYPES = ["pagebreak", "noteref", "footnote", "endnote", "rearnote"];
+const SKIPPED_ROLES = ["doc-pagebreak", "doc-noteref", "doc-footnote", "doc-endnote"];
+// The text of a note reference: up to 4 digits or note signs, in brackets or not.
+const NOTE_MARK = /^[[(]?[\p{N}*†‡§¶]{1,4}[\])]?$/u;
 const NOT_CODE_CELL = /^[\s\d•●○◦◉①-⑳❶-❿➀-➉]*$/u;
 const PRE_SPACE = /white-space\s*:\s*pre(?:-wrap|-line)?\b/i;
 
@@ -45,10 +48,23 @@ export const codeClasses = (cssTexts) => cssClasses(cssTexts).mono;
 /** @param {import("./xml.js").XmlElement} el @param {CssClasses} css */
 export const isCodeElement = (el, css) => classOf(el).some((c) => css.mono.has(c) || CODE_CLASS.test(c));
 
-/** Elements the importer never reads: page breaks, note references, footnotes, ruby text, scripts and styles. */
+/** A `sup` that holds only a link to a note, with a note mark as its text: `<sup><a href="#n1">1</a></sup>`. */
+function isNoteLink(el) {
+  if (tag(el) !== "sup") return false;
+  const [a, ...more] = elements(el);
+  return a && !more.length && tag(a) === "a" && (a.attrs.href ?? "").includes("#")
+    && el.children.every((c) => typeof c !== "string" || !c.trim()) && NOTE_MARK.test(textOf(a).trim());
+}
+
+/**
+ * Elements the importer never reads: page breaks, note references, footnotes and endnotes (by `epub:type` or `role`),
+ * ruby text, scripts and styles.
+ */
 export function isSkipped(el) {
   const type = el.attrs["epub:type"] ?? Object.entries(el.attrs).find(([k]) => k.endsWith(":type"))?.[1];
-  return SKIPPED.has(tag(el)) || (type ?? "").split(/\s+/).some((t) => SKIPPED_TYPES.includes(t));
+  return SKIPPED.has(tag(el)) || isNoteLink(el)
+    || (type ?? "").split(/\s+/).some((t) => SKIPPED_TYPES.includes(t))
+    || (el.attrs.role ?? "").split(/\s+/).some((r) => SKIPPED_ROLES.includes(r));
 }
 
 /**

@@ -1,4 +1,5 @@
 import { HTML_ENTITIES } from "./html-entities.js";
+import { stripMarks } from "../text/marks.js";
 
 /** @typedef {{ name: string, attrs: Record<string, string>, children: (XmlElement | string)[] }} XmlElement */
 
@@ -10,7 +11,8 @@ function decode(s) {
       const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
       // NUL, a lone surrogate or a number past U+10FFFF is no character.
       const bad = !(code > 0 && code <= 0x10ffff) || (code >= 0xd800 && code <= 0xdfff);
-      return bad ? "\uFFFD" : String.fromCodePoint(code);
+      // A character the markers use is no text, as when the book writes it raw.
+      return bad ? "\uFFFD" : stripMarks(String.fromCodePoint(code));
     }
     return Object.hasOwn(HTML_ENTITIES, body) ? HTML_ENTITIES[body] : whole;
   });

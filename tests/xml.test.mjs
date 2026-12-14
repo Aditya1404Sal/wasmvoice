@@ -53,6 +53,9 @@ test("void elements never nest the siblings that follow", () => {
 test("a reference to NUL, a lone surrogate or no character at all reads as U+FFFD", () =>
   assert.equal(textOf(parseXml("<p>a&#0;b&#xD800;c&#56320;d&#x110000;e</p>")), "a\uFFFDb\uFFFDc\uFFFDd\uFFFDe"));
 
+test("a reference to a private-use character the markers use reads as nothing", () =>
+  assert.equal(textOf(parseXml("<p>a&#xE000;b&#57351;c&#xe003;d&#xE008;e</p>")), "abcd\uE008e"));
+
 test("an attribute that is only \"=value\" skips no character after it", () => {
   const el = parseXml('<body><p ="x">Hello</p><p>World</p></body>');
   assert.deepEqual(descendants(el, "p").map(textOf), ["Hello", "World"]);

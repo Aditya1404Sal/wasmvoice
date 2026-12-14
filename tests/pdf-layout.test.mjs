@@ -425,6 +425,23 @@ test("a listing with aligned comments stays a listing", () => {
   assert.equal(withProse(runs), markListing(["val a = 1 // one", "val bb = 22 // two", "val ccc = 333 // three"]));
 });
 
+test("a page of a listing with its comments or line numbers in a column of their own is a listing", () => {
+  const code = Array.from({ length: 12 }, (_, j) => `val v${j} = compute(${j})`);
+  const page = (runs) => textContent([{ str: "The listing below runs each step.", x: 50, y: 740 }, ...runs]);
+  const comments = code.flatMap((str, j) => [
+    { str, x: 50, y: 700 - 12 * j, size: 10, mono: true },
+    { str: `// step ${j}`, x: 260, y: 700 - 12 * j, size: 10, mono: true },
+  ]);
+  assert.equal(pdfBook([...CODE_PAGES, page(comments)])[3],
+    `The listing below runs each step.\n\n${markListing(code.map((str, j) => `${str} // step ${j}`))}`);
+  const numbered = code.flatMap((str, j) => [
+    { str: String(j + 1), x: 30, y: 700 - 12 * j, size: 10, mono: true },
+    { str, x: 60, y: 700 - 12 * j, size: 10, mono: true },
+  ]);
+  assert.equal(pdfBook([...CODE_PAGES, page(numbered)])[3],
+    `The listing below runs each step.\n\n${markListing(code.map((str, j) => `${j + 1} ${str}`))}`);
+});
+
 test("a table in a book set in a mono font has no inline code", () => {
   const runs = [
     ...body(["The clerk files the report under its date", "and writes the totals in the ledger."], { width: 300 }),
@@ -504,9 +521,10 @@ test("the words of one run keep their spaces when the run has no width", () => {
   assert.deepEqual(read([textContent([{ str: "three plain words", x: 50, y: 700, width: 0 }])]), ["three plain words"]);
 });
 
-// A column of lines at x, 12 units apart; each run ends a line.
-const column = (name, x, n = 6) =>
-  Array.from({ length: n }, (_, j) => ({ str: `${name}${j + 1} words of this column line`, x, y: 700 - 12 * j, size: 10, width: 220, eol: true }));
+// A column of lines at x, 12 units apart from 700 - dy; each run ends a line.
+const column = (name, x, n = 6, dy = 0) => Array.from({ length: n }, (_, j) =>
+  ({ str: `${name}${j + 1} words of this column line`, x, y: 700 - 12 * j - dy, size: 10, width: 220, eol: true }));
+const columnOrder = (runs) => runs.map((r) => r.str).join("\n");
 
 test("a page in two columns keeps the content order", () => {
   const left = column("L", 50);
@@ -518,6 +536,56 @@ test("a page in two columns keeps the content order", () => {
     `${first} and it carries on over the`,
     [...left, ...right].map((r) => r.str).join("\n").replace("exam-\nple", "example"),
   ]);
+});
+
+test("two columns whose lines do not line up keep the content order", () => {
+  for (const n of [6, 12, 30]) {
+    const runs = [...column("L", 50, n), ...column("R", 320, n, 6)];
+    assert.deepEqual(read([textContent(runs)]), [columnOrder(runs)], `${n} lines`);
+  }
+});
+
+test("two columns where one ends early keep the content order, also in a programming book", () => {
+  const runs = [...column("L", 50, 30), ...column("R", 320, 10)];
+  assert.deepEqual(read([textContent(runs)]), [columnOrder(runs)]);
+  assert.equal(pdfBook([...CODE_PAGES, textContent(runs)])[3], columnOrder(runs));
+});
+
+test("a page in two columns of a book set in a mono font keeps the content order", () => {
+  const mono = (runs) => runs.map((run) => ({ ...run, mono: true }));
+  const prose = (i) => textContent(mono(body(Array.from({ length: 20 }, (_, j) => `The clerk reads letter ${tag(i)}${tag(j)} at the desk`))));
+  const aligned = [...column("L", 50, 12), ...column("R", 320, 12)];
+  const offset = [...column("L", 50, 12), ...column("R", 320, 12, 6)];
+  // Runs in row order, with a space run between the columns.
+  const rows = column("R", 320, 12).flatMap((r, j) => [{ ...aligned[j], eol: false }, { str: " ", x: 280, y: r.y, size: 10 }, r]);
+  const texts = read([...[0, 1, 2, 3, 4].map(prose), ...[aligned, offset, rows].map((runs) => textContent(mono(runs)))]);
+  assert.deepEqual(texts.slice(5), [columnOrder(aligned), columnOrder(offset), columnOrder(rows).replace(/\n \n/g, " ")]);
+});
+
+test("a one-column page reads as before whatever the order of its content stream", () => {
+  const full = "Each full line of body text is as wide as the others";
+  const lines = (i, n, top = 740) => body(Array.from({ length: n }, (_, j) => `${full} ${tag(i)}${tag(j)}.`), { top, width: 300 });
+  // Each page as [runs in reading order, the same runs in stream order].
+  const pages = [];
+  // A running title at the left edge or centred and a page number come last: ten full pages and a page of 2 lines.
+  [...Array(10).fill(20), 2].forEach((n, i) => {
+    const edges = [
+      { str: "The Book of Trees", x: i % 2 ? 160 : 50, y: 770, size: 9, width: 80 },
+      { str: String(i + 1), x: 195, y: 40, size: 9, width: 10 },
+    ];
+    pages.push([[...edges, ...lines(i, n)], [...lines(i, n), ...edges]]);
+  });
+  // The lower half first, then the upper half at the same left edge.
+  const halves = lines(11, 20);
+  pages.push([halves, [...halves.slice(10), ...halves.slice(0, 10)]]);
+  // A centred heading of three short lines after a full page; a right-aligned epigraph of two lines after 3 lines.
+  const heading = ["Chapter Three", "The Pool", "of Tears"].map((str, j) => ({ str, x: 200 - 3.5 * str.length, y: 760 - 16 * j, size: 14 }));
+  pages.push([[...heading, ...lines(12, 20, 700)], [...lines(12, 20, 700), ...heading]]);
+  const epigraph = ["Not all those who wander", "are lost, the old song says."].map((str, j) => ({ str, x: 230, y: 760 - 14 * j, width: 120 }));
+  pages.push([[...epigraph, ...lines(13, 3, 720)], [...lines(13, 3, 720), ...epigraph]]);
+  const texts = read(pages.map(([ordered]) => textContent(ordered)));
+  assert.deepEqual(read(pages.map(([, stream]) => textContent(stream))), texts);
+  for (const text of texts.slice(0, 12)) assert.doesNotMatch(text, /Trees|\n/);
 });
 
 test("vertical text keeps the content order", () => {

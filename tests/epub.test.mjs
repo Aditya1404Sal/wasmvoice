@@ -273,6 +273,29 @@ test("a note reference in a table cell is not cell text", async () => {
   assert.equal(text, markTable({ header: null, rows: [["a", "b"], ["c", "d"]] }));
 });
 
+// Page breaks and notes given by role, and a note reference that is a link alone in sup.
+const NOT_READ = [
+  ["a page break with role doc-pagebreak", '<span role="doc-pagebreak" id="p12" aria-label="12">12</span>'],
+  ["a note reference with role doc-noteref", '<a role="doc-noteref" href="#n1">1</a>'],
+  ["a footnote with role doc-footnote", '<aside role="doc-footnote" id="n1">The note.</aside>'],
+  ["an endnote with role doc-endnote", '<span role="doc-endnote" id="e1">The note.</span>'],
+  ["a note reference written as a link in sup", '<sup><a href="notes.xhtml#n1" id="r1">[12]</a></sup>'],
+];
+for (const [name, html] of NOT_READ) {
+  test(`${name} is not read, in a paragraph and in a table cell`, async () => {
+    const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html: `<p>Hello${html} world.</p>` }] }));
+    assert.equal(chapterText(book), "Hello world.");
+    const text = await table(`<tr><td>a${html}</td><td>b</td></tr><tr><td>c</td><td>d</td></tr>`);
+    assert.equal(text, markTable({ header: null, rows: [["a", "b"], ["c", "d"]] }));
+  });
+}
+
+test("a superscript that is no note reference is read", async () => {
+  const html = '<p>Area m<sup>2</sup>, see <sup><a href="#s1">the side note</a></sup> and page <sup><a href="http://x.y/">3</a></sup>.</p>';
+  const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html }] }));
+  assert.equal(chapterText(book), "Area m2, see the side note and page 3.");
+});
+
 test("a page break in a pre is not code", async () => {
   const html = `<pre>a = 1\n<span epub:type="pagebreak" id="p4">45</span>b = 2</pre>`;
   const text = chapterText(await codeBook(html));
@@ -313,6 +336,15 @@ test("the Gutenberg trim sees a marked line and leaves no marker behind", async 
 test("private-use characters in the book's text are removed", async () => {
   const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html: "<p>An ornament \uE000 sits here.</p><p>Then more (prose) follows.</p>" }] }));
   assert.equal(chapterText(book), "An ornament sits here.\n\nThen more (prose) follows.");
+});
+
+test("private-use characters written as character references are removed, in a novel and in a programming book", async () => {
+  const html = "<p>An icon &#57344; here.</p><p>A glyph &#xE000; there, (in brackets).</p><p>The end.</p>";
+  const plain = "An icon here.\n\nA glyph there, (in brackets).\n\nThe end.";
+  const novel = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html }] }));
+  assert.equal(chapterText(novel), plain);
+  const text = chapterText(await codeBook(html));
+  assert.ok(text.startsWith(`${plain}\n\nNext.\n\n${markListing(["def f0(x) = {", "  x + 1", "}"])}`), text);
 });
 
 test("inline code in a table cell is marked, and plain in a novel", async () => {
