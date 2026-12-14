@@ -1,14 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PAGES_PER_CHAPTER, joinPageText, pdfChapters } from "../site/js/books/pdf-chapters.js";
+import { PAGES_PER_CHAPTER, pdfChapters } from "../site/js/books/pdf-chapters.js";
 
 const pages = (n) => Array.from({ length: n }, (_, i) => `Page ${i + 1} text.`);
-
-test("joins lines and hyphens", () => {
-  assert.equal(joinPageText([{ str: "exam-", hasEOL: true }, { str: "ple text" }]), "example text");
-  assert.equal(joinPageText([{ str: "One  line", hasEOL: true }, { str: "Two", hasEOL: true }]), "One line\nTwo");
-  assert.equal(joinPageText([{ str: "well-", hasEOL: true }, { str: "Known" }]), "well-\nKnown");
-});
 
 test("outline chapters", () => {
   const out = pdfChapters({ pageTexts: pages(8), outline: [{ title: "One", pageIndex: 0 }, { title: "Two", pageIndex: 3 }] });

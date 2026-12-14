@@ -1,5 +1,7 @@
+import { codeOnlyInProgrammingBooks } from "../text/marks.js";
 import { BookError } from "./book.js";
-import { joinPageText, pdfChapters } from "./pdf-chapters.js";
+import { pdfChapters } from "./pdf-chapters.js";
+import { pageLines, pdfPageTexts } from "./pdf-layout.js";
 
 const VENDOR = "/vendor/pdfjs/";
 const MIN_CHARS = 20;
@@ -34,7 +36,8 @@ async function topLevelOutline(pdf) {
 }
 
 /**
- * Read a text PDF as a book: chapters from its outline, else every 10 pages.
+ * Read a text PDF as a book: its text rebuilt from the page layout, chapters from its outline, else every 10 pages.
+ * Code stays marked only in a programming book.
  * @param {Uint8Array} bytes
  * @param {{ fileName: string }} options
  * @returns {Promise<import("./book.js").Book>}
@@ -45,13 +48,14 @@ export async function parsePdf(bytes, { fileName }) {
   const task = pdfjs.getDocument({ data: bytes, cMapUrl: `${VENDOR}cmaps/`, cMapPacked: true, isEvalSupported: false, disableFontFace: true });
   try {
     const pdf = await task.promise;
-    const pageTexts = [];
+    // Only each page's lines are kept, not its text items.
+    const pages = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
-      const content = await page.getTextContent();
-      pageTexts.push(joinPageText(content.items.filter((i) => typeof i.str === "string")));
+      pages.push(pageLines(await page.getTextContent()));
       page.cleanup();
     }
+    const pageTexts = pdfPageTexts(pages);
     if (pageTexts.join("").replace(/\s/g, "").length < MIN_CHARS) throw new BookError("pdf", "the PDF has no text");
     const info = (await pdf.getMetadata()).info ?? {};
     const lang = String(info.Language ?? "").split(/[-_]/)[0].toLowerCase();
@@ -59,7 +63,7 @@ export async function parsePdf(bytes, { fileName }) {
       title: String(info.Title ?? "").trim() || fileName.replace(/\.[^./\\]*$/, ""),
       author: String(info.Author ?? "").trim(),
       language: /^[a-z]{2,3}$/.test(lang) ? lang : null,
-      chapters: pdfChapters({ pageTexts, outline: await topLevelOutline(pdf) }),
+      chapters: codeOnlyInProgrammingBooks(pdfChapters({ pageTexts, outline: await topLevelOutline(pdf) })),
       cover: null,
     };
   } catch (error) {

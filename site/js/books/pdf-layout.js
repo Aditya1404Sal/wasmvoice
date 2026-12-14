@@ -1,5 +1,5 @@
-// Page texts rebuilt from the positions and fonts of pdf.js text content (lines, headings, listings, inline code).
-import { markInline, markListing } from "../text/marks.js";
+// Page texts rebuilt from the positions and fonts of pdf.js text content (lines, headings, listings, inline code, tables).
+import { looksLikeCode, markInline, markListing, markTable } from "../text/marks.js";
 
 const SAME_LINE = 0.45;
 const SPACE_GAP = 0.12;
@@ -19,6 +19,9 @@ const PARAGRAPH_INDENT = 0.8;
 const SHORT_LINE = 0.6;
 // Advance of a standard fixed-pitch font (Courier), for a listing with no word of 3 or more characters.
 const MONO_ADVANCE = 0.6;
+const CELL_GAP = 1.5;
+const CELL_ALIGN = 0.6;
+const TABLE_LINES = 3;
 
 const MARKER = /^[\d*†‡,]+$/;
 // 1 to 4 digits, or a lower-case roman numeral up to 39.
@@ -30,15 +33,18 @@ const FOOTNOTE = /^Footnote (\d+)m(?=\p{Lu})/u;
 
 /**
  * One text line of a page. Pieces are runs of prose or of mono words, with their spaces; spaces sit in prose pieces.
+ * `cells` are the line's parts between wide gaps (rule 12), only when there are 2 or more.
  * `proseChars` and `monoChars` count the characters of non-mono and mono words by size (rule 5).
+ * @typedef {{ text: string, mono: boolean }} Piece
  * @typedef {{ x: number, y: number, end: number, size: number, mono: boolean, oneFont: boolean, charWidth: number,
- *   pieces: { text: string, mono: boolean }[], proseChars: [number, number][], monoChars: [number, number][] }} Line
+ *   pieces: Piece[], cells: { x: number, pieces: Piece[] }[], proseChars: [number, number][], monoChars: [number, number][] }} Line
  */
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const add = (map, key, n) => map.set(key, (map.get(key) ?? 0) + n);
 const mostCommon = (map) => [...map].reduce((best, e) => (e[1] > best[1] ? e : best), [0, 0])[0];
 const plainOf = (line) => line.pieces.map((p) => p.text).join("");
+const marked = (pieces) => pieces.map((p) => (p.mono ? markInline(p.text) : p.text)).join("");
 
 /** Rule 1: each run split into words; a word's x is its share of the run's width. */
 function wordsOf({ items, styles }) {
@@ -56,24 +62,35 @@ function wordsOf({ items, styles }) {
   return words;
 }
 
-/** Rules 3 and 4: one line from its words, without footnote markers; mono words next to each other are one piece. */
-function lineOf({ y, size, words }) {
-  const kept = words
-    .filter((w) => !(w.size < MARKER_SIZE * size && w.y > y + MARKER_RAISE * size && MARKER.test(w.str)))
-    .sort((a, b) => a.x - b.x);
+/** Words as pieces: mono words next to each other are one piece. */
+function piecesOf(words) {
   const pieces = [];
-  const prose = new Map();
-  const mono = new Map();
-  kept.forEach((w, i) => {
-    const space = i > 0 && w.x - kept[i - 1].end > SPACE_GAP * w.size ? " " : "";
+  words.forEach((w, i) => {
+    const space = i > 0 && w.x - words[i - 1].end > SPACE_GAP * w.size ? " " : "";
     const last = pieces.at(-1);
     if (last?.mono === w.mono) last.text += space + w.str;
     else if (w.mono) {
       if (last) last.text += space;
       pieces.push({ text: w.str, mono: true });
     } else pieces.push({ text: space + w.str, mono: false });
-    add(w.mono ? mono : prose, round1(w.size), w.str.length);
   });
+  return pieces;
+}
+
+/** Rules 3, 4 and 12: one line from its words, without footnote markers, and its cells. */
+function lineOf({ y, size, words }) {
+  const kept = words
+    .filter((w) => !(w.size < MARKER_SIZE * size && w.y > y + MARKER_RAISE * size && MARKER.test(w.str)))
+    .sort((a, b) => a.x - b.x);
+  const prose = new Map();
+  const mono = new Map();
+  const cells = [];
+  kept.forEach((w, i) => {
+    add(w.mono ? mono : prose, round1(w.size), w.str.length);
+    if (i > 0 && w.x - kept[i - 1].end <= CELL_GAP * size) cells.at(-1).push(w);
+    else cells.push([w]);
+  });
+  const pieces = piecesOf(kept);
   const wide = kept.find((w) => w.str.length >= 3 && w.end > w.x);
   return {
     x: kept[0].x, y, end: kept.at(-1).end, size,
@@ -81,13 +98,14 @@ function lineOf({ y, size, words }) {
     oneFont: kept.every((w) => w.font === kept[0].font),
     charWidth: wide ? (wide.end - wide.x) / wide.str.length : 0,
     pieces,
+    cells: cells.length > 1 ? cells.map((c) => ({ x: c[0].x, pieces: piecesOf(c) })) : [],
     proseChars: [...prose],
     monoChars: [...mono],
   };
 }
 
 /**
- * Rules 1-4 for one page: its lines, top to bottom. Plain data, so the caller can drop the page's items.
+ * Rules 1-4 for one page: its lines, top to bottom, with their cells. Plain data, so the caller can drop the page's items.
  * @param {{ items: object[], styles: Record<string, { fontFamily?: string }> }} content from `page.getTextContent()`
  * @returns {Line[]}
  */
@@ -169,12 +187,31 @@ function startsBlock(line, kind, last) {
   return kind === "small" && FOOTNOTE.test(plainOf(line));
 }
 
+/**
+ * Rule 12: the number of lines from `i` on that are a table, else 0. A row is a non-code line with 2 or more cells,
+ * of which 2 or more start near a cell start of the first line.
+ */
+function tableLength(lines, i) {
+  const starts = lines[i].cells.map((c) => c.x);
+  const isRow = (line) => !line.mono
+    && line.cells.filter((c) => starts.some((x) => Math.abs(x - c.x) <= CELL_ALIGN * line.size)).length > 1;
+  let n = 0;
+  while (i + n < lines.length && isRow(lines[i + n])) n++;
+  return n >= TABLE_LINES ? n : 0;
+}
+
 function blocksOf(lines, kindOfLine) {
   const blocks = [];
-  for (const line of lines) {
-    const kind = kindOfLine(line);
-    if (startsBlock(line, kind, blocks.at(-1))) blocks.push({ kind, lines: [line] });
-    else blocks.at(-1).lines.push(line);
+  for (let i = 0; i < lines.length; i++) {
+    const rows = tableLength(lines, i);
+    if (rows) {
+      blocks.push({ kind: "table", lines: lines.slice(i, i + rows) });
+      i += rows - 1;
+      continue;
+    }
+    const kind = kindOfLine(lines[i]);
+    if (startsBlock(lines[i], kind, blocks.at(-1))) blocks.push({ kind, lines: [lines[i]] });
+    else blocks.at(-1).lines.push(lines[i]);
   }
   return blocks;
 }
@@ -230,11 +267,26 @@ function prose({ kind, lines }, bodyWidth) {
     }
     out.push(...rest);
   }
-  const text = out.map((p) => (p.mono ? markInline(p.text) : p.text)).join("");
+  const text = marked(out);
   return kind === "small" ? text.replace(FOOTNOTE, "Footnote $1: ") : text;
 }
 
-/** A book set in a mono font (a manuscript, a screenplay): more than half of its characters are mono. */
+/** Rule 12: the first line is the header; each cell goes to the column whose start is nearest. */
+function table(lines) {
+  const starts = lines[0].cells.map((c) => c.x);
+  const nearest = (x) => starts.reduce((best, s, i) => (Math.abs(s - x) < Math.abs(starts[best] - x) ? i : best), 0);
+  const [header, ...rows] = lines.map((line) => {
+    const row = starts.map(() => []);
+    for (const cell of line.cells) row[nearest(cell.x)].push(marked(cell.pieces));
+    return row.map((texts) => texts.join(" "));
+  });
+  return markTable({ header, rows });
+}
+
+/**
+ * A book set in a mono font (a manuscript, a screenplay): more than half of its characters are mono,
+ * and all its mono text together does not look like code.
+ */
 function monoIsBody(pages) {
   let mono = 0;
   let all = 0;
@@ -244,7 +296,8 @@ function monoIsBody(pages) {
       for (const [, n] of line.proseChars) all += n;
     }
   }
-  return mono > (mono + all) / 2;
+  if (mono <= (mono + all) / 2) return false;
+  return !looksLikeCode(pages.flatMap((lines) => lines.flatMap((l) => l.pieces.filter((p) => p.mono).map((p) => p.text))));
 }
 
 // Mono is the body font: no line is code by its font and no word is inline code.
@@ -252,12 +305,13 @@ const asProse = (line) => ({
   ...line,
   mono: false,
   pieces: [{ text: plainOf(line), mono: false }],
+  cells: line.cells.map((c) => ({ x: c.x, pieces: [{ text: plainOf(c), mono: false }] })),
   proseChars: [...line.proseChars, ...line.monoChars],
   monoChars: [],
 });
 
 /**
- * Rules 5-11 over the whole book: one marked text per page, blocks separated by blank lines.
+ * Rules 5-12 over the whole book: one marked text per page, blocks separated by blank lines.
  * A paragraph that goes on over a page break belongs to the earlier page.
  * @param {Line[][]} pages each page's lines from `pageLines`
  * @returns {string[]}
@@ -275,5 +329,6 @@ export function pdfPageTexts(pages) {
   const bodyWidth = mostCommon(widths);
   const blocks = kept.map((lines) => blocksOf(lines, kindOfLine));
   joinPages(blocks);
-  return blocks.map((page) => page.map((b) => (b.kind === "code" ? listing(b.lines) : prose(b, bodyWidth))).join("\n\n"));
+  const render = (b) => (b.kind === "code" ? listing(b.lines) : b.kind === "table" ? table(b.lines) : prose(b, bodyWidth));
+  return blocks.map((page) => page.map(render).join("\n\n"));
 }

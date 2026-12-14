@@ -1,11 +1,40 @@
 // Stage 5 browser checks of PDF books (site/js/books/pdf.js with the vendored pdf.js).
 import { closeIntro, js, poll } from "./helpers.mjs";
-import { bookRows, removeBook, stateOf, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
+import { bookRows, closeChoosePane, removeBook, stateOf, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { makePdf } from "../helpers/pdf.mjs";
 
 const TITLE = "Pdf Book";
+const CODE_TITLE = "Pdf Code Book";
+const NOVEL_TITLE = "Pdf Novel";
 const status = `document.getElementById("book-status").textContent`;
-const sentence = (n) => `This is sentence number ${n} of the page, and it is long enough to count.`;
+// A letter tag (a, b, ..., z, aa, ...): page texts that differ only in digits are taken as repeated footers.
+const tag = (n) => (n >= 26 ? tag(Math.floor(n / 26) - 1) : "") + String.fromCharCode(97 + (n % 26));
+const sentence = (n) => `This is sentence ${tag(n)} of the page, and it is long enough to count.`;
+const LISTING = ["val sample = Seq(4,5,6)", "val total = sample.sum", "println(total)"];
+
+/** A page of runs: Helvetica lines from the top, then Courier lines. */
+const runsPage = (prose, mono = []) => [
+  ...prose.map((text, i) => ({ text, x: 50, y: 740 - 14 * i })),
+  ...mono.map((text, i) => ({ text, x: 50, y: 700 - 14 * prose.length - 12 * i, size: 10, mono: true })),
+];
+
+/** The speech text of a stored book's chapters, read in the page. */
+const speechOf = (page, id) => page.eval(`(async () => {
+  const [{ createShelf }, { createOpfsStorage }, { speechText }] = await Promise.all([
+    import("/js/store/shelf.js"), import("/js/store/opfs.js"), import("/js/text/speech-text.js")]);
+  const chapters = await createShelf(await createOpfsStorage()).readBookText(${js(id)});
+  return chapters.map((c) => speechText(c.text, "en")).join("\\n\\n");
+})()`);
+
+/** Imports a generated PDF and returns its speech text; the book is removed again. */
+async function importedSpeech({ page, tmp }, title, pages) {
+  await page.setFiles("#book-file", [await tmpFile(tmp, `${title.toLowerCase().replaceAll(" ", "-")}.pdf`, makePdf({ title, pages }))]);
+  await closeChoosePane(page, title);
+  const stored = await poll(() => storedBook(page, title), Boolean, "the stored book");
+  const speech = await speechOf(page, stored.id);
+  await removeBook(page, title);
+  return speech;
+}
 
 export const pdfChecks = [
   {
@@ -45,6 +74,26 @@ export const pdfChecks = [
       await page.waitFor(`${status} === "This PDF file is damaged. The site cannot read it."`, { timeout: 30_000, what: "the damaged message" });
       assert.equal((await bookRows(page)).length, before);
       await removeBook(page, TITLE);
+    },
+  },
+  {
+    name: "a PDF listing is read as code",
+    timeout: 120_000,
+    async run({ page, tmp, assert }) {
+      const intros = ["The first example sums a short list.", "The second example sums it again.", "The third example sums it once more."];
+      const speech = await importedSpeech({ page, tmp }, CODE_TITLE, intros.map((intro) => runsPage([intro], LISTING)));
+      assert.ok(speech.includes("Code. val sample equals Seq open paren 4 comma 5 comma 6 close paren."), speech);
+    },
+  },
+  {
+    name: "a PDF novel keeps its letter as text",
+    timeout: 120_000,
+    async run({ page, tmp, assert }) {
+      const pages = Array.from({ length: 4 }, (_, i) => runsPage([sentence(2 * i), sentence(2 * i + 1)],
+        i === 2 ? ["Dear Sir,", "I write to you about the house."] : []));
+      const speech = await importedSpeech({ page, tmp }, NOVEL_TITLE, pages);
+      assert.ok(speech.includes("Dear Sir, I write to you about the house."), speech);
+      assert.ok(!speech.includes("Code."), speech);
     },
   },
 ];

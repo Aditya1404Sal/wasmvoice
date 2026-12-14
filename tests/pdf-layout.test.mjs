@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pageLines, pdfPageTexts } from "../site/js/books/pdf-layout.js";
-import { markInline as I, markListing } from "../site/js/text/marks.js";
+import { markInline as I, markListing, markTable } from "../site/js/text/marks.js";
 import { textContent } from "./helpers/pdf.mjs";
 
 const read = (contents) => pdfPageTexts(contents.map(pageLines));
@@ -52,7 +52,7 @@ test("page lines are plain data", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(lines)), lines);
   assert.deepEqual(
     Object.keys(lines[0]).sort(),
-    ["charWidth", "end", "mono", "monoChars", "oneFont", "pieces", "proseChars", "size", "x", "y"],
+    ["cells", "charWidth", "end", "mono", "monoChars", "oneFont", "pieces", "proseChars", "size", "x", "y"],
   );
   assert.deepEqual(lines[0].pieces, [{ text: "Call ", mono: false }, { text: "foo(x)", mono: true }]);
 });
@@ -173,6 +173,16 @@ test("a book set in a mono font reads as prose", () => {
   for (const text of texts) assert.doesNotMatch(text, /\p{Co}/u);
 });
 
+test("a code-heavy book keeps its code", () => {
+  // More than half of the characters are mono, but they are full of code symbols.
+  const code = ["val sample = Seq(4,5,6)", "val total = sample.sum", "println(total)"];
+  const contents = Array.from({ length: 10 }, (_, i) => textContent([
+    { str: `Example ${tag(i)} sums a list.`, x: 50, y: 740 },
+    ...code.map((str, j) => ({ str, x: 50, y: 712 - 12 * j, size: 10, mono: true })),
+  ]));
+  assert.deepEqual(read(contents), contents.map((_, i) => `Example ${tag(i)} sums a list.\n\n${markListing(code)}`));
+});
+
 test("footnote markers go", () => {
   const line = (raise) => textContent([
     { str: "Read about", x: 50, y: 700 },
@@ -289,6 +299,70 @@ test("a footnote with a hanging indent stays one block", () => {
   assert.deepEqual(read([textContent(runs)]), [`${text}\n\nFootnote 7: A note that runs on to its second line.`]);
 });
 
+// A table line: its cells at x 50, 200 and 350.
+const row = (y, cells) => cells.map((str, i) => ({ str, x: 50 + 150 * i, y }));
+
+test("a table", () => {
+  const runs = [
+    { str: "The routes of the service are these.", x: 50, y: 726 },
+    ...row(712, ["Path", "Method", "Use"]),
+    ...row(698, ["/items", "GET", "List the items"]),
+    ...row(684, ["/items", "POST", "Add an item"]),
+    ...row(670, ["/items/{id}", "DELETE", "Remove an item"]),
+    { str: "Each route answers with a page.", x: 50, y: 656 },
+  ];
+  const table = markTable({
+    header: ["Path", "Method", "Use"],
+    rows: [["/items", "GET", "List the items"], ["/items", "POST", "Add an item"], ["/items/{id}", "DELETE", "Remove an item"]],
+  });
+  assert.equal(withProse(runs), `The routes of the service are these.\n\n${table}\n\nEach route answers with a page.`);
+});
+
+test("a table cell keeps its inline code and its column", () => {
+  const runs = [
+    ...row(712, ["Name", "Type", "Note"]),
+    { str: "size", x: 50, y: 698, mono: true }, { str: "Int", x: 200, y: 698, mono: true }, { str: "The count.", x: 350, y: 698 },
+    { str: "name", x: 50, y: 684, mono: true }, { str: "Always set.", x: 350, y: 684 },
+    { str: "tags", x: 50, y: 670, mono: true }, { str: "List", x: 200, y: 670, mono: true }, { str: "May be empty.", x: 350, y: 670 },
+  ];
+  const rows = [[I("size"), I("Int"), "The count."], [I("name"), "", "Always set."], [I("tags"), I("List"), "May be empty."]];
+  assert.equal(withProse(runs), markTable({ header: ["Name", "Type", "Note"], rows }));
+});
+
+test("a list of words is not a table", () => {
+  // Two cells on each line, but only the first cell start lines up.
+  const runs = [
+    { str: "Oak", x: 50, y: 700 }, { str: "a tall tree,", x: 120, y: 700 },
+    { str: "Elm", x: 50, y: 686 }, { str: "a wide one,", x: 160, y: 686 },
+    { str: "Fir", x: 50, y: 672 }, { str: "green all year,", x: 100, y: 672 },
+    { str: "Ash", x: 50, y: 658 }, { str: "pale in winter.", x: 200, y: 658 },
+  ];
+  assert.equal(withProse(runs), "Oak a tall tree, Elm a wide one, Fir green all year, Ash pale in winter.");
+});
+
+test("two lines with cells are not a table", () => {
+  const runs = [...row(700, ["Path", "Method", "Use"]), ...row(686, ["/items", "GET", "List the items."])];
+  assert.equal(withProse(runs), "Path Method Use /items GET List the items.");
+});
+
+test("a listing with aligned comments stays a listing", () => {
+  const code = ["val a = 1       // one", "val bb = 22     // two", "val ccc = 333   // three"];
+  const runs = code.map((str, j) => ({ str, x: 50, y: 700 - 12 * j, size: 10, mono: true }));
+  assert.equal(withProse(runs), markListing(["val a = 1 // one", "val bb = 22 // two", "val ccc = 333 // three"]));
+});
+
+test("a table in a book set in a mono font has no inline code", () => {
+  const runs = [
+    ...body(["The clerk files the report under its date", "and writes the totals in the ledger."], { width: 300 }),
+    ...row(690, ["Month", "Total"]), ...row(676, ["May", "40"]), ...row(662, ["June", "52"]),
+  ];
+  assert.deepEqual(read([textContent(runs.map((run) => ({ ...run, mono: true })))]), [
+    `The clerk files the report under its date and writes the totals in the ledger.\n\n${markTable({
+      header: ["Month", "Total"], rows: [["May", "40"], ["June", "52"]],
+    })}`,
+  ]);
+});
+
 test("missing font style", () => {
   const content = textContent([{ str: "foo(x) reads as prose.", x: 50, y: 700, mono: true }]);
   content.items[0].fontName = "f_gone";
@@ -304,4 +378,21 @@ test("rotated text is kept", () => {
 test("a page with no text is empty", () => {
   assert.deepEqual(read([]), []);
   assert.deepEqual(read([textContent([]), textContent([{ str: "  ", x: 50, y: 700 }])]), ["", ""]);
+});
+
+test("1000 pages in under 3 s", () => {
+  // 40 lines a page: 30 body lines, a table of 4 lines and a listing of 6.
+  const cells = [["Key", "Value"], ["a", "one"], ["b", "two"], ["c", "three"]];
+  const code = Array.from({ length: 6 }, (_, j) => `val ${tag(j)} = f(${j})`);
+  const contents = Array.from({ length: 1000 }, (_, i) => textContent([
+    ...body(Array.from({ length: 30 }, (_, j) => `Line ${tag(j)} of page ${tag(i)} has a few words in it.`)),
+    ...cells.flatMap(([key, value], j) => [{ str: key, x: 50, y: 310 - 14 * j }, { str: value, x: 200, y: 310 - 14 * j }]),
+    ...code.map((str, j) => ({ str, x: 50, y: 240 - 12 * j, size: 10, mono: true })),
+  ]));
+  const start = performance.now();
+  const texts = pdfPageTexts(contents.map(pageLines));
+  const ms = performance.now() - start;
+  assert.equal(texts.length, 1000);
+  assert.ok(ms < 3000, `${Math.round(ms)} ms`);
+  assert.ok(texts[500].endsWith(`${markTable({ header: cells[0], rows: cells.slice(1) })}\n\n${markListing(code)}`));
 });
