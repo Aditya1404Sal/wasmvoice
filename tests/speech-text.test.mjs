@@ -4,7 +4,7 @@ import { speechText } from "../site/js/text/speech-text.js";
 import { markListing, markInline, markTable } from "../site/js/text/marks.js";
 
 const MARKS = /[-]/;
-const table = markTable({ header: ["Route", "Verb"], rows: [["/applications", "POST"]] });
+const table = markTable({ header: ["Path", "Method"], rows: [["/items", "GET"]] });
 
 test("text without markers is unchanged", () => assert.equal(speechText("One.\n\nTwo.", "en"), "One.\n\nTwo."));
 
@@ -21,7 +21,7 @@ test("inline code", () => {
 });
 
 test("a table with a header", () => {
-  assert.equal(speechText(table, "en"), "Table. Row 1. Route: /applications. Verb: POST. End of table.");
+  assert.equal(speechText(table, "en"), "Table. Row 1. Path: /items. Method: GET. End of table.");
   assert.equal(
     speechText(markTable({ header: ["A", "B"], rows: [["end.", ""]] }), "en"),
     "Table. Row 1. A: end. End of table.",
@@ -43,7 +43,7 @@ test("inline code in a table cell is read as words", () => {
 test("another language", () => {
   assert.equal(speechText(markListing(["def f(x) = {", "  x + 1", "}"]), "de"), "def f(x) = {. x + 1. }.");
   assert.equal(speechText(`ein ${markInline("a => b")} hier`, "de"), "ein a => b hier");
-  assert.equal(speechText(table, "de"), "Route: /applications. Verb: POST.");
+  assert.equal(speechText(table, "de"), "Path: /items. Method: GET.");
 });
 
 test("an unclosed listing", () => {

@@ -30,9 +30,9 @@ const FOOTNOTE = /^Footnote (\d+)m(?=\p{Lu})/u;
 
 /**
  * One text line of a page. Pieces are runs of prose or of mono words, with their spaces; spaces sit in prose pieces.
- * `proseChars` counts the characters of non-mono words by size (rule 5).
+ * `proseChars` and `monoChars` count the characters of non-mono and mono words by size (rule 5).
  * @typedef {{ x: number, y: number, end: number, size: number, mono: boolean, oneFont: boolean, charWidth: number,
- *   pieces: { text: string, mono: boolean }[], proseChars: [number, number][] }} Line
+ *   pieces: { text: string, mono: boolean }[], proseChars: [number, number][], monoChars: [number, number][] }} Line
  */
 
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -62,7 +62,8 @@ function lineOf({ y, size, words }) {
     .filter((w) => !(w.size < MARKER_SIZE * size && w.y > y + MARKER_RAISE * size && MARKER.test(w.str)))
     .sort((a, b) => a.x - b.x);
   const pieces = [];
-  const chars = new Map();
+  const prose = new Map();
+  const mono = new Map();
   kept.forEach((w, i) => {
     const space = i > 0 && w.x - kept[i - 1].end > SPACE_GAP * w.size ? " " : "";
     const last = pieces.at(-1);
@@ -71,7 +72,7 @@ function lineOf({ y, size, words }) {
       if (last) last.text += space;
       pieces.push({ text: w.str, mono: true });
     } else pieces.push({ text: space + w.str, mono: false });
-    if (!w.mono) add(chars, round1(w.size), w.str.length);
+    add(w.mono ? mono : prose, round1(w.size), w.str.length);
   });
   const wide = kept.find((w) => w.str.length >= 3 && w.end > w.x);
   return {
@@ -80,7 +81,8 @@ function lineOf({ y, size, words }) {
     oneFont: kept.every((w) => w.font === kept[0].font),
     charWidth: wide ? (wide.end - wide.x) / wide.str.length : 0,
     pieces,
-    proseChars: [...chars],
+    proseChars: [...prose],
+    monoChars: [...mono],
   };
 }
 
@@ -102,8 +104,11 @@ export function pageLines(content) {
   return groups.map(lineOf);
 }
 
-/** Rule 6: headers, footers, page numbers and running titles at the page edges go; code lines stay. */
-function dropRepeated(pages) {
+/**
+ * Rule 6: headers, footers, page numbers and running titles at the page edges go; code lines stay.
+ * The running-title test only acts outside the body band, so a label at the top of the body stays.
+ */
+function dropRepeated(pages, isBodyLine) {
   const edges = pages.map((lines) => lines
     .filter((l, i) => !l.mono && (i < 2 || i >= lines.length - 2))
     .map((line) => {
@@ -120,10 +125,26 @@ function dropRepeated(pages) {
     }
     return near >= TITLE_PAGES_MIN;
   };
+  edges.forEach((page, p) => page.forEach((e) => {
+    e.repeated = pagesWith.get(e.key) >= min || PAGE_NUMBER.test(e.plain);
+    e.title = runningTitle(e, p);
+  }));
+  // The band runs from the most common top to the most common bottom height of body lines, without repeated lines,
+  // so that titles on every page do not become the band's edge.
+  const tops = new Map();
+  const bottoms = new Map();
+  pages.forEach((lines, p) => {
+    const flagged = new Set(edges[p].filter((e) => e.repeated || e.title).map((e) => e.line));
+    const bodyLines = lines.filter((l) => isBodyLine(l) && !flagged.has(l));
+    if (!bodyLines.length) return;
+    add(tops, Math.round(bodyLines[0].y), 1);
+    add(bottoms, Math.round(bodyLines.at(-1).y), 1);
+  });
+  const top = mostCommon(tops);
+  const bottom = mostCommon(bottoms);
+  const outsideBand = (line) => line.y > top + TITLE_HEIGHT || line.y < bottom - TITLE_HEIGHT;
   return pages.map((lines, p) => {
-    const drop = new Set(edges[p]
-      .filter((e) => pagesWith.get(e.key) >= min || PAGE_NUMBER.test(e.plain) || runningTitle(e, p))
-      .map((e) => e.line));
+    const drop = new Set(edges[p].filter((e) => e.repeated || (e.title && outsideBand(e.line))).map((e) => e.line));
     return lines.filter((l) => !drop.has(l));
   });
 }
@@ -213,6 +234,28 @@ function prose({ kind, lines }, bodyWidth) {
   return kind === "small" ? text.replace(FOOTNOTE, "Footnote $1: ") : text;
 }
 
+/** A book set in a mono font (a manuscript, a screenplay): more than half of its characters are mono. */
+function monoIsBody(pages) {
+  let mono = 0;
+  let all = 0;
+  for (const lines of pages) {
+    for (const line of lines) {
+      for (const [, n] of line.monoChars) mono += n;
+      for (const [, n] of line.proseChars) all += n;
+    }
+  }
+  return mono > (mono + all) / 2;
+}
+
+// Mono is the body font: no line is code by its font and no word is inline code.
+const asProse = (line) => ({
+  ...line,
+  mono: false,
+  pieces: [{ text: plainOf(line), mono: false }],
+  proseChars: [...line.proseChars, ...line.monoChars],
+  monoChars: [],
+});
+
 /**
  * Rules 5-11 over the whole book: one marked text per page, blocks separated by blank lines.
  * A paragraph that goes on over a page break belongs to the earlier page.
@@ -220,17 +263,15 @@ function prose({ kind, lines }, bodyWidth) {
  * @returns {string[]}
  */
 export function pdfPageTexts(pages) {
+  const book = monoIsBody(pages) ? pages.map((lines) => lines.map(asProse)) : pages;
   const sizes = new Map();
-  for (const lines of pages) for (const line of lines) for (const [size, n] of line.proseChars) add(sizes, size, n);
+  for (const lines of book) for (const line of lines) for (const [size, n] of line.proseChars) add(sizes, size, n);
   const body = mostCommon(sizes);
   const kindOfLine = (line) => kindOf(line, body);
-  const kept = dropRepeated(pages);
+  const isBodyLine = (line) => kindOfLine(line) === "paragraph" && round1(line.size) === body;
+  const kept = dropRepeated(book, isBodyLine);
   const widths = new Map();
-  for (const lines of kept) {
-    for (const line of lines) {
-      if (kindOfLine(line) === "paragraph" && round1(line.size) === body) add(widths, Math.round(line.end - line.x), 1);
-    }
-  }
+  for (const lines of kept) for (const line of lines) if (isBodyLine(line)) add(widths, Math.round(line.end - line.x), 1);
   const bodyWidth = mostCommon(widths);
   const blocks = kept.map((lines) => blocksOf(lines, kindOfLine));
   joinPages(blocks);

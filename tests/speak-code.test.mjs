@@ -39,13 +39,13 @@ test("every symbol has its words", () => {
 
 test("the example line", () => {
   assert.equal(
-    speakCodeLine("case Cons(x,xs) => x + sum(xs)"),
-    "case Cons open paren x comma xs close paren arrow x plus sum open paren xs close paren",
+    speakCodeLine("case Node(l,r) => l + size(r)"),
+    "case Node open paren l comma r close paren arrow l plus size open paren r close paren",
   );
 });
 
 test("names", () => {
-  assert.equal(speakCodeLine("formatResult"), "format Result");
+  assert.equal(speakCodeLine("parseHeader"), "parse Header");
   assert.equal(speakCodeLine("HTTPServer"), "HTTP Server");
   assert.equal(speakCodeLine("is_empty"), "is underscore empty");
   assert.equal(speakCodeLine("_"), "underscore");
