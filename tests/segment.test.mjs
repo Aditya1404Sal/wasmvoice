@@ -122,3 +122,9 @@ test("macOS decodes a chapter joined from two segments to its length", { skip: !
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a join at a sample rate that the encoder config does not have is refused", () => {
+  const a = packSegment({ audioSpecificConfig: asc, frames: fake(1, 1), samples: 10, priming: 1024 }); // 24000 Hz
+  assert.throws(() => joinSegmentBytes([a], { sampleRate: 44100 }), RangeError);
+  assert.equal(joinSegmentBytes([a], { sampleRate: 24000 }).m4a.length > 0, true);
+});

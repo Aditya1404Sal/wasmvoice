@@ -28,10 +28,18 @@ export async function createAacEncoder({ sampleRate, bitrate, loadModule = () =>
   const config = m._aac_extradata(handle);
   const audioSpecificConfig = m.HEAPU8.slice(config, config + m._aac_extradata_size(handle));
   const input = m._malloc(FRAME_SAMPLES * 2);
+  if (!input) {
+    m._aac_close(handle);
+    throw new Error("the AAC encoder could not get memory for its input");
+  }
   let held = 0; // samples waiting in `input`
 
   const check = (ret, what) => {
     if (ret < 0) throw new Error(`AAC ${what} failed (${ret})`);
+  };
+  // After close the handle is 0 and `input` is freed: nothing may write there.
+  const checkOpen = () => {
+    if (!handle) throw new Error("the encoder is closed");
   };
 
   /** Moves the ready packets to `out`; returns 0 when the encoder needs input, END after the last packet. */
@@ -56,6 +64,7 @@ export async function createAacEncoder({ sampleRate, bitrate, loadModule = () =>
     audioSpecificConfig,
     priming: 1024, // FFmpeg's AAC encoder always sets initial_padding to 1024
     encode(pcm) {
+      checkOpen();
       const out = [];
       for (let at = 0; at < pcm.length; ) {
         const n = Math.min(FRAME_SAMPLES - held, pcm.length - at);
@@ -70,6 +79,7 @@ export async function createAacEncoder({ sampleRate, bitrate, loadModule = () =>
       return out;
     },
     flush() {
+      checkOpen();
       const out = [];
       if (held > 0) send(held, out);
       held = 0;

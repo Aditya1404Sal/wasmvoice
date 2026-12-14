@@ -88,6 +88,8 @@ export function readM4aHead(bytes) {
   const sizes = new Array(count);
   for (let i = 0; i < count; i++) sizes[i] = fixed || view.getUint32(stsz.start + 12 + 4 * i);
 
+  // The M4B writer takes one frame length for each chapter (m4b.js): one stts entry.
+  if (view.getUint32(get(stbl, "stts").start + 4) !== 1) throw new TypeError("the frames of the file differ in length");
   const stco = get(stbl, "stco");
   if (view.getUint32(stco.start + 4) !== 1) throw new TypeError("the file has more than one chunk");
   const dataStart = view.getUint32(stco.start + 8);

@@ -80,7 +80,8 @@ export function mdhd(timescale, duration) {
 
 /** An edit list of one entry: play `duration` samples from media time `mediaTime`. */
 function edts(duration, mediaTime) {
-  const long = duration >= LIMIT || mediaTime >= LIMIT;
+  // media_time is signed (version 0 holds it below 2^31), segment_duration is not.
+  const long = duration >= LIMIT || mediaTime >= LIMIT / 2;
   return box("edts", versionBox("elst", long ? 1 : 0, 0, u32s(1), time(long, duration), time(long, mediaTime), u32s(0x00010000)));
 }
 

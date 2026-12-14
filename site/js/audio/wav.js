@@ -6,6 +6,7 @@ const LITTLE_ENDIAN = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
 /**
  * @param {Uint8Array} bytes
  * @returns {{ sampleRate: number, channels: number, pcm: Int16Array }}
+ * @throws {TypeError} for anything but a whole 16-bit PCM WAV
  */
 export function parseWav(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -18,11 +19,17 @@ export function parseWav(bytes) {
     const size = view.getUint32(offset + 4, true);
     const body = offset + 8;
     if (id === "fmt ") {
+      if (size < 16 || body + 16 > bytes.length) throw new TypeError("the WAV fmt chunk is cut short");
+      // PCM: format tag 1, or the extensible tag 0xFFFE with the PCM sub-format (macOS afconvert writes that).
+      const format = view.getUint16(body, true);
+      const extensiblePcm = format === 0xfffe && size >= 40 && body + 26 <= bytes.length && view.getUint16(body + 24, true) === 1;
+      if (format !== 1 && !extensiblePcm) throw new TypeError("only PCM WAV is supported");
       if (view.getUint16(body + 14, true) !== 16) throw new TypeError("only 16-bit PCM is supported");
       fmt = { channels: view.getUint16(body + 2, true), sampleRate: view.getUint32(body + 4, true) };
     } else if (id === "data") {
       if (!fmt) throw new TypeError("WAV data before fmt chunk");
-      const length = Math.min(size, bytes.length - body) & ~1;
+      if (size > bytes.length - body) throw new TypeError("the WAV data chunk is longer than the file");
+      const length = size & ~1;
       const pcm = new Int16Array(length / 2);
       for (let i = 0; i < pcm.length; i++) pcm[i] = view.getInt16(body + i * 2, true);
       return { ...fmt, pcm };

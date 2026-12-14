@@ -37,7 +37,8 @@ function startWorker(signal, onData, onError) {
   };
   worker.onerror = (event) => fail(new Error(event.message || "the encoder worker failed"));
   worker.onmessageerror = () => fail(new Error("the encoder worker sent a message that could not be read"));
-  if (signal?.aborted) queueMicrotask(onAbort);
+  // A signal that is already aborted ends the worker before any post, so no buffer is transferred.
+  if (signal?.aborted) onAbort();
   else signal?.addEventListener("abort", onAbort, { once: true });
   /** Posts a message; a post that throws ends the worker and rejects. */
   const post = (message, transfer = []) => {
@@ -102,8 +103,8 @@ function oneAnswer(signal, send) {
 }
 
 /**
- * One run of a chapter: push speech and silence, then finish for the packed segment.
- * `close()` ends the worker; a pending or later `finish()` then rejects with an AbortError.
+ * One run of a chapter: push speech and silence, then finish for the packed segment. A push after a failure throws
+ * it at once. `close()` ends the worker; a pending or later `finish()` then rejects with an AbortError.
  * @param {{ sampleRate: number, signal?: AbortSignal }} input
  * @returns {{ pushWav: (wav: Uint8Array) => void, pushSilence: (samples: number) => void, finish: () => Promise<Uint8Array>, close: () => void }}
  */
@@ -124,10 +125,12 @@ export function openSegmentEncoder({ sampleRate, signal }) {
   worker.post({ type: "segment", sampleRate });
   return {
     pushWav(wav) {
+      if (failure) throw failure;
       const own = owned(wav);
       worker.post({ type: "wav", wav: own }, [own.buffer]);
     },
     pushSilence(samples) {
+      if (failure) throw failure;
       worker.post({ type: "silence", samples });
     },
     finish() {

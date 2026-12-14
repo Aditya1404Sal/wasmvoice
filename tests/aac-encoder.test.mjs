@@ -114,3 +114,22 @@ test("the encoder reports its priming", async () => {
   assert.equal(enc.priming, 1024);
   enc.close();
 });
+
+test("encode and flush after close are refused", async () => {
+  const enc = await createAacEncoder({ sampleRate: 24000, bitrate: 48000, loadModule });
+  enc.encode(tone(24000, 0.01));
+  enc.close();
+  assert.throws(() => enc.encode(tone(24000, 0.01)), /the encoder is closed/);
+  assert.throws(() => enc.flush(), /the encoder is closed/);
+});
+
+test("an input buffer that cannot be allocated is refused, and the encoder is closed", async () => {
+  const closed = [];
+  const module = {
+    HEAPU8: new Uint8Array(16), _aac_open: () => 7, _aac_extradata: () => 0, _aac_extradata_size: () => 2,
+    _malloc: () => 0, _free() {}, _aac_close: (handle) => closed.push(handle),
+  };
+  const loadFake = async () => ({ default: async () => module });
+  await assert.rejects(createAacEncoder({ sampleRate: 24000, bitrate: 48000, loadModule: loadFake }), /memory/);
+  assert.deepEqual(closed, [7]);
+});

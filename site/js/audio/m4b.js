@@ -109,7 +109,7 @@ export function buildM4b({ sampleRate, audioSpecificConfig, chapters, priming, t
   const chapterBytes = chapters.map((c) => c.sizes.reduce((n, s) => n + s, 0));
   const audioBytes = chapterBytes.reduce((n, b) => n + b, 0);
 
-  // The frame duration of each chapter, as stts runs.
+  // The frame duration of each chapter, as stts runs. All frames of a chapter have one length (readM4aHead checks it).
   const runs = [];
   for (const c of chapters) {
     if (c.sizes.length === 0) continue;

@@ -64,6 +64,16 @@ export function unpackSegment(bytes) {
 
 const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
+/** The sampling frequencies of the 4-bit index in an AudioSpecificConfig. */
+const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+
+/** The sample rate in an AAC-LC AudioSpecificConfig: 5 bits object type, then the index (15: a 24-bit rate). */
+function configRate(config) {
+  const index = ((config[0] & 0x07) << 1) | (config[1] >> 7);
+  if (index !== 15) return AAC_RATES[index];
+  return ((config[1] & 0x7f) << 17) | (config[2] << 9) | (config[3] << 1) | (config[4] >> 7);
+}
+
 /**
  * Joins the segments of one chapter, in order, into an M4A. The primings and paddings of the inner segments
  * stay in the audio as silence, inside the pause between two chunks.
@@ -79,6 +89,8 @@ export function joinSegmentBytes(segments, { sampleRate, title }) {
   if (parts.some((p) => !sameBytes(p.audioSpecificConfig, first.audioSpecificConfig))) {
     throw new RangeError("the segments have different encoder configs");
   }
+  const encoded = configRate(first.audioSpecificConfig);
+  if (encoded !== sampleRate) throw new RangeError(`the segments are ${encoded} Hz, not ${sampleRate} Hz`);
   const frames = parts.flatMap((p) => p.frames);
   const tail = last.frames.length * FRAME_SAMPLES - last.priming - last.samples;
   const sampleCount = frames.length * FRAME_SAMPLES - first.priming - tail;

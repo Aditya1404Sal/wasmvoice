@@ -276,3 +276,9 @@ test("AVFoundation shows the chapter titles and times", { skip: !hasSwift }, asy
   assert.ok(Math.abs(list[0].start) < 0.01, `chapter 1 starts at ${list[0].start} s`);
   assert.ok(Math.abs(list[1].start - s1 / 24000) < 0.01, `chapter 2 starts at ${list[1].start} s, s1 is ${s1 / 24000} s`);
 });
+
+test("a chapter whose frames differ in length is refused", () => {
+  const frames = [{ data: Uint8Array.of(1), duration: 1024 }, { data: Uint8Array.of(2), duration: 512 }];
+  const file = buildM4a({ sampleRate: 24000, channels: 1, audioSpecificConfig: asc, frames });
+  assert.throws(() => readM4aHead(file.subarray(0, moovEnd(file))), TypeError);
+});

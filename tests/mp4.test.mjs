@@ -8,7 +8,7 @@ import { buildM4a } from "../site/js/audio/mp4.js";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
 import { encodeWav, parseWav } from "../site/js/audio/wav.js";
 import { splitAdts } from "./helpers/adts.mjs";
-import { boxes, find, fourcc, u32 } from "./helpers/mp4-boxes.mjs";
+import { boxes, find, fourcc, u32, u64 } from "./helpers/mp4-boxes.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
 const hasAfconvert = existsSync("/usr/bin/afconvert") && existsSync("/usr/bin/afinfo");
@@ -224,4 +224,11 @@ test("the gapless remainder is never below 0", () => {
   const at = text.indexOf(" 00000000 00000400 ");
   assert.ok(at >= 0, "the iTunSMPB text is missing");
   assert.equal(text.slice(at + 19, at + 27), "00000000", "the remainder field");
+});
+
+test("an edit list whose media time does not fit a signed 32-bit field is version 1", () => {
+  const file = build({ priming: 2 ** 31, sampleCount: 3000 });
+  const elst = find(file, ["moov", "trak", "edts", "elst"]);
+  assert.equal(file[elst.start + 8], 1, "version 1");
+  assert.equal(u64(file, elst.start + 24), 2 ** 31, "media time");
 });

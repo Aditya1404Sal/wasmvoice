@@ -73,3 +73,26 @@ test("encodeM4a posts the given bitrate to the worker", withWorker(async () => {
   worker.answer({ m4a: new Uint8Array(1), seconds: 0 });
   await done;
 }));
+
+test("a push after the worker failed throws at once", withWorker(async () => {
+  const encoder = openSegmentEncoder({ sampleRate: 24000 });
+  FakeWorker.made[0].answer({ error: "the encoder broke" });
+  assert.throws(() => encoder.pushSilence(10), /the encoder broke/);
+  assert.throws(() => encoder.pushWav(new Uint8Array(4)), /the encoder broke/);
+}));
+
+test("encodeM4a with a signal that is already aborted rejects and keeps the PCM", withWorker(async () => {
+  const { encodeM4a } = await import("../site/js/audio/encoder-client.js");
+  // Like a real worker, a post moves the transferred buffers away.
+  globalThis.Worker = class extends FakeWorker {
+    postMessage(message, transfer) {
+      structuredClone(message, { transfer });
+      super.postMessage(message);
+    }
+  };
+  const stopped = new AbortController();
+  stopped.abort();
+  const pcm = new Int16Array(10);
+  await assert.rejects(encodeM4a({ sampleRate: 24000, pcm, signal: stopped.signal }), { name: "AbortError" });
+  assert.equal(pcm.length, 10);
+}));
