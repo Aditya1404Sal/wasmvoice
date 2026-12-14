@@ -111,6 +111,22 @@ export const paneChecks = [
     },
   },
   {
+    name: "a book sample stopped by another voice leaves no busy line",
+    timeout: 180_000,
+    async run({ page, assert }) {
+      await page.click("#voice-hear");
+      await page.waitFor(`document.getElementById("voice-bar-note").textContent === "Making the sample."`,
+        { timeout: 120_000, what: "the book sample at work" });
+      // Another voice while the sample is made: the sample stops; no narration runs.
+      await page.click(chip(OMNI, "auto"));
+      assert.notEqual(await page.text("#voice-bar-note"), BUSY);
+      await page.waitFor(`!document.getElementById("voice-hear").disabled`, { timeout: 60_000, what: "Hear on" });
+      await sleep(1000);
+      assert.notEqual(await page.text("#voice-bar-note"), BUSY);
+      assert.equal(await page.eval(`document.getElementById("voice-hear").disabled`), false);
+    },
+  },
+  {
     name: "a narration blocks the book sample",
     timeout: 240_000,
     async run({ page, assert }) {

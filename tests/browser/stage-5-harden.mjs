@@ -9,7 +9,8 @@ import { OMNI, openForm, openPane, saveAndBack } from "./stage-4-form.mjs";
 const RETRIED = "Retried Book";
 const RETRY_ALL = "Try again on all failed chapters";
 const WAITING = "Waiting: a book is converting. Your text goes next.";
-const NO_SAMPLE = "No sample sentence for this language. Hear it read from your book instead.";
+// The Text tool has no book, so the line names none.
+const NO_SAMPLE = "No sample sentence for this language.";
 const GONE_BOOK = "Gone Model Book";
 const SAVED_VOICE = "Kept Voice";
 const status = `document.getElementById("status").textContent`;

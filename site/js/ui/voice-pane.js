@@ -16,7 +16,8 @@ import { createOwnVoiceForm } from "./own-voice-form.js";
 
 const $ = (id) => document.getElementById(id);
 const NO_DESCRIBED_VOICE = "This model cannot use a described voice.";
-const NO_SAMPLE = "No sample sentence for this language. Hear it read from your book instead.";
+// Only Listen (the Text tool) reads a sample sentence; a book's Hear reads the book itself.
+const NO_SAMPLE = "No sample sentence for this language.";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -65,15 +66,15 @@ function bookTime(seconds) {
  *   clips?: { urlFor: (modelId: string, language: string, voiceId: string) => string | null },
  *   ownVoices?: () => import("../voices/choice.js").OwnVoice[],
  *   saveVoice: Parameters<typeof createOwnVoiceForm>[0]["save"],
- *   shortJobRuns?: () => boolean,
+ *   narrationRuns?: () => boolean,
  *   onOpen: () => void,
  *   onClose: () => void,
  * }} options `listen` makes the sample of a voice; `clips` gives the URL of a ready clip; `ownVoices` gives the person's
- *   voices as they are now; `saveVoice` adds one; `shortJobRuns` is true while a narration or a sample works;
+ *   voices as they are now; `saveVoice` adds one; `narrationRuns` is true while a text narration works;
  *   `onOpen` hides the other panes; `onClose` shows the pane that was open before
  */
 export function createVoicePane({
-  catalogue, store, recommendFor, listen, clips = { urlFor: () => null }, ownVoices = () => [], saveVoice, shortJobRuns = () => false,
+  catalogue, store, recommendFor, listen, clips = { urlFor: () => null }, ownVoices = () => [], saveVoice, narrationRuns = () => false,
   onOpen, onClose,
 }) {
   const pane = $("voice-pane");
@@ -257,9 +258,9 @@ export function createVoicePane({
     primaryButton.disabled = !found;
     const offered = mode === "text" ? !!found && !clipOf(chosen) : !!found && !!shown?.bookSample;
     hear.hidden = !offered;
-    // Another short job holds the engine: the button is off and the bar says why.
+    // A text narration holds the engine: the button is off and the bar says why.
     const working = !!sample && !sample.url && !sample.chip;
-    const blocked = offered && !working && shortJobRuns();
+    const blocked = offered && !working && narrationRuns();
     if (!working) hear.disabled = blocked;
     if (!sample) hear.textContent = hearLabel();
     if (sample && !sample.chip) return;

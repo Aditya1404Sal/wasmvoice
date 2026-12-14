@@ -80,6 +80,14 @@ test("a voice picked by hand on a model the person did not choose is not saved",
   assert.deepEqual(tool.stored(), { modelId: "kokoro-82m-q8", voice: "af_bella" });
 });
 
+test("a voice picked by hand when no choice is stored is saved", () => {
+  const tool = start(null, [], { recommended: { en: "supertonic-3-f16" } });
+  assert.equal(tool.byHand("en"), "supertonic-3-f16 M1");
+  assert.equal(tool.stored(), null);
+  assert.equal(tool.voiceByHand("F2"), "supertonic-3-f16 F2");
+  assert.deepEqual(tool.stored(), { modelId: "supertonic-3-f16", voice: "F2" });
+});
+
 test("the device score does not replace a voice picked by hand", () => {
   const recommended = { en: "supertonic-3-f16" };
   const tool = start(null, [], { recommended });

@@ -133,7 +133,7 @@ export function createTextTool({ catalogue, storage, ownVoices = () => [], recom
   voice.onchange = () => {
     byHand = { modelId: entry.id, voice: voice.value };
     // A model that only stands in for the chosen one (another language, the recommendation) does not replace it.
-    if (choice?.modelId !== entry.id) return;
+    if (choice && choice.modelId !== entry.id) return;
     choice = byHand;
     saveChoice(storage, "text", choice);
   };

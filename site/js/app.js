@@ -118,6 +118,8 @@ async function start() {
   let work = null;
   /** @type {string | null} the voice of the short job in `work` (a narration or a sample) */
   let workVoice = null;
+  /** True while a text narration works; a voice sample does not count. */
+  let narrating = false;
   let rendered = 0;
 
   const wakeLock = createWakeLock();
@@ -149,7 +151,7 @@ async function start() {
   const hideTools = () => { for (const key of Object.keys(panes)) panes[key].hidden = true; };
   // body.pane-open: on a phone the mini player hides while the voice pane is open.
   const voicePane = createVoicePane({
-    catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice, shortJobRuns: () => work !== null,
+    catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice, narrationRuns: () => narrating,
     onOpen: () => { manage.hide(); hideTools(); document.body.classList.add("pane-open"); },
     onClose: () => showTool(current),
   });
@@ -291,6 +293,7 @@ async function start() {
       return;
     }
     busy = true;
+    narrating = true;
     work = new AbortController();
     workVoice = voice;
     intro.refresh();
@@ -327,6 +330,7 @@ async function start() {
       }
     } finally {
       busy = false;
+      narrating = false;
       work = null;
       workVoice = null;
       intro.refresh();
