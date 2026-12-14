@@ -32,8 +32,9 @@ const BOOK_DOWNLOAD_MESSAGES = {
 
 const BROKEN_EPUB = "This EPUB file is damaged. The site cannot read it.";
 const BOOK_MESSAGES = {
-  type: "The site reads EPUB and TXT files.",
-  pdf: "PDF books come later. For now, use an EPUB or a TXT file.",
+  type: "The site reads EPUB, PDF and TXT files.",
+  pdf: "This PDF has no text that the site can read.",
+  "pdf-damaged": "This PDF file is damaged. The site cannot read it.",
   zip: BROKEN_EPUB,
   epub: BROKEN_EPUB,
   drm: "This book is locked (DRM). The site can only read books without DRM.",

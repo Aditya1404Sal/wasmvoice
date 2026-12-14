@@ -299,9 +299,9 @@ export const bookChecks = [
       const before = (await bookRows(page)).length;
       const status = `document.getElementById("book-status").textContent`;
       await page.setFiles("#book-file", [await tmpFile(tmp, "notes.docx", "PK not a book")]);
-      await page.waitFor(`${status} === "The site reads EPUB and TXT files."`, { timeout: 10_000, what: "the type message" });
+      await page.waitFor(`${status} === "The site reads EPUB, PDF and TXT files."`, { timeout: 10_000, what: "the type message" });
       await page.setFiles("#book-file", [await tmpFile(tmp, "scan.pdf", "%PDF-1.4 not a book")]);
-      await page.waitFor(`${status} === "PDF books come later. For now, use an EPUB or a TXT file."`, { timeout: 10_000, what: "the pdf message" });
+      await page.waitFor(`${status} === "This PDF file is damaged. The site cannot read it."`, { timeout: 10_000, what: "the pdf message" });
       await sleep(1000);
       assert.equal((await bookRows(page)).length, before);
     },

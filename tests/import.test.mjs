@@ -14,8 +14,7 @@ test("the extension picks the reader", async () => {
   assert.equal((await importBook(fileOf("b.epub", epub))).chapters.length, 1);
 });
 
-test("PDF and other files are refused", async () => {
-  await assert.rejects(importBook(fileOf("c.pdf", "%PDF")), { code: "pdf" });
+test("other files are refused", async () => {
   await assert.rejects(importBook(fileOf("d.docx", "x")), { code: "type" });
 });
 

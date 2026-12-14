@@ -160,7 +160,7 @@ export const formChecks = [
       const books = (await bookRows(page)).length;
       const took = await page.eval(dropFile("#own-title", { name: "voice.wav", type: "audio/wav", bytes: toneWav(5) }));
       assert.equal(took, true, "the browser would open the dropped file");
-      await page.waitFor(`document.getElementById("book-status").textContent === "The site reads EPUB and TXT files."`,
+      await page.waitFor(`document.getElementById("book-status").textContent === "The site reads EPUB, PDF and TXT files."`,
         { timeout: 10_000, what: "the type message of the books" });
       const state = await page.eval(`({ form: ${visible("own-voice")}, books: ${visible("books-pane")} })`);
       log(js(state));

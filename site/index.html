@@ -45,7 +45,7 @@
     <div id="drop" class="drop">
       <span>+ Drop a book here</span>
       <button id="choose-book" type="button">or choose a file</button>
-      <input type="file" id="book-file" accept=".epub,.txt,application/epub+zip,text/plain" hidden>
+      <input type="file" id="book-file" accept=".epub,.pdf,.txt,application/epub+zip,application/pdf,text/plain" hidden>
     </div>
     <p class="muted small storage-line"><span id="storage"></span> <button id="manage" type="button">Manage</button></p>
     <footer class="site-links small"><a href="/notices.html">Notices</a> <a href="/privacy.html">Privacy</a></footer>
@@ -53,7 +53,7 @@
 
   <main id="books-pane" class="tool">
     <p id="book-status" class="status" role="status"></p>
-    <p id="book-empty" class="muted">Drop an EPUB or TXT file on the shelf to make an audiobook.</p>
+    <p id="book-empty" class="muted">Drop an EPUB, PDF or TXT file on the shelf to make an audiobook.</p>
     <section id="book" hidden>
       <div class="book-head">
         <img id="book-cover" class="book-cover" alt="" hidden>

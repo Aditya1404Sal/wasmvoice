@@ -12,7 +12,7 @@
 
 /** Why a file cannot become a book. */
 export class BookError extends Error {
-  /** @param {"type"|"pdf"|"zip"|"epub"|"drm"|"empty"|"language"|"space"} code @param {string} [message] */
+  /** @param {"type"|"pdf"|"pdf-damaged"|"zip"|"epub"|"drm"|"empty"|"language"|"space"} code @param {string} [message] */
   constructor(code, message = code) {
     super(message);
     this.name = "BookError";

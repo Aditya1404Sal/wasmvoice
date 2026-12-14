@@ -1,0 +1,7 @@
+pdf.js 6.5.438
+Zip: https://github.com/mozilla/pdf.js/releases/download/v6.5.438/pdfjs-6.5.438-dist.zip
+Zip SHA-256: fcbe9ba21d9911843e3502adc178a7f549a524a4055f887bedc942e5490c6ba1
+pdf.mjs SHA-256: f1ee2b86d34109a9d3475b23f26882e1c8df38e051a74e4f1e8fd72c9a51885a
+pdf.worker.mjs SHA-256: 43710009ea26bfbcb615524946e46e3aaf8ad927514f5e465e8ff6d18044ffe9
+LICENSE SHA-256 (site/licenses/pdfjs-Apache-2.0.txt): 0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594
+The files are the zip's bytes, unchanged: build/pdf.mjs, build/pdf.worker.mjs, web/cmaps/*, LICENSE.

@@ -1,0 +1,75 @@
+import { BookError } from "./book.js";
+import { joinPageText, pdfChapters } from "./pdf-chapters.js";
+
+const VENDOR = "/vendor/pdfjs/";
+const MIN_CHARS = 20;
+
+/** @param {any} error @returns {BookError | null} the book error for a pdf.js error, or null for any other */
+export function mapPdfError(error) {
+  if (error?.name === "PasswordException") return new BookError("drm", "the PDF needs a password");
+  if (error?.name === "InvalidPDFException") return new BookError("pdf-damaged", "the PDF file is damaged");
+  return null;
+}
+
+/** The page index an outline item points to, or -1. */
+async function pageIndexOf(pdf, dest) {
+  try {
+    const target = typeof dest === "string" ? await pdf.getDestination(dest) : dest;
+    const ref = target?.[0];
+    if (ref === null || ref === undefined) return -1;
+    return typeof ref === "object" ? await pdf.getPageIndex(ref) : ref;
+  } catch {
+    return -1;
+  }
+}
+
+async function topLevelOutline(pdf) {
+  const items = (await pdf.getOutline()) ?? [];
+  const out = [];
+  for (const item of items) {
+    const pageIndex = await pageIndexOf(pdf, item.dest);
+    if (pageIndex >= 0 && item.title?.trim()) out.push({ title: item.title.trim(), pageIndex });
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * Read a text PDF as a book: chapters from its outline, else every 10 pages.
+ * @param {Uint8Array} bytes
+ * @param {{ fileName: string }} options
+ * @returns {Promise<import("./book.js").Book>}
+ */
+export async function parsePdf(bytes, { fileName }) {
+  const pdfjs = await import("/vendor/pdfjs/pdf.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = `${VENDOR}pdf.worker.mjs`;
+  const task = pdfjs.getDocument({ data: bytes, cMapUrl: `${VENDOR}cmaps/`, cMapPacked: true, isEvalSupported: false, disableFontFace: true });
+  let pdf;
+  try {
+    pdf = await task.promise;
+  } catch (error) {
+    throw mapPdfError(error) ?? error;
+  }
+  try {
+    const pageTexts = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const content = await page.getTextContent();
+      pageTexts.push(joinPageText(content.items.filter((i) => typeof i.str === "string")));
+      page.cleanup();
+    }
+    if (pageTexts.join("").replace(/\s/g, "").length < MIN_CHARS) throw new BookError("pdf", "the PDF has no text");
+    const info = (await pdf.getMetadata()).info ?? {};
+    const lang = String(info.Language ?? "").split(/[-_]/)[0].toLowerCase();
+    return {
+      title: String(info.Title ?? "").trim() || fileName.replace(/\.[^./\\]*$/, ""),
+      author: String(info.Author ?? "").trim(),
+      language: /^[a-z]{2,3}$/.test(lang) ? lang : null,
+      chapters: pdfChapters({ pageTexts, outline: await topLevelOutline(pdf) }),
+      cover: null,
+    };
+  } catch (error) {
+    throw mapPdfError(error) ?? error;
+  } finally {
+    await task.destroy();
+  }
+}

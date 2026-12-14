@@ -7,7 +7,7 @@ import { messageFor } from "../site/js/ui/messages.js";
 import { VoiceError } from "../site/js/voices/voice-store.js";
 
 test("every BookError code is one plain sentence, without the technical text", () => {
-  const codes = ["type", "pdf", "zip", "epub", "drm", "empty", "language", "space"];
+  const codes = ["type", "pdf", "pdf-damaged", "zip", "epub", "drm", "empty", "language", "space"];
   for (const code of codes) {
     const message = messageFor(new BookError(code, `technical ${code} text`));
     assert.match(message, /^[A-Z][^]*\.$/, `${code}: ${message}`);
