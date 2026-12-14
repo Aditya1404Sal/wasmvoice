@@ -359,7 +359,7 @@ export function createVoicePane({
     const slow = Number.isFinite(textLength) && !rows.some((r) => r.fastEnough);
     list.replaceChildren(...rows.map((row, i) => {
       const recommended = row.entry.id === recommendedId;
-      const time = recommended && slow ? bookTime(conversionSeconds({ textLength, speed: row.speed })) : null;
+      const time = recommended && slow ? bookTime(conversionSeconds({ textLength, speed: row.speed, language })) : null;
       return rowFor(row, { recommended, stored: stored[i], time });
     }));
     // The voice stays when its model is drawn and has it; else the recommended row's default voice.

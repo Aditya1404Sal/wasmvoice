@@ -5,8 +5,10 @@ import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { fakeRunEngine, fakeEncodeM4a } from "./helpers/fake-jobs.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
-import { findModel, engineArgs, chunkCharsFor, totalBytes } from "../site/js/catalogue/catalogue.js";
+import { findModel, engineArgs, chunkCharsFor, totalBytes, charsPerSecond } from "../site/js/catalogue/catalogue.js";
 import { splitIntoChunks } from "../site/js/text/chunker.js";
+import { planRuns } from "../site/js/engine/run-plan.js";
+import { SAMPLES } from "../site/js/text/samples.js";
 import { parseWav, encodeWav } from "../site/js/audio/wav.js";
 import { EngineRunError } from "../site/js/engine/run-controller.js";
 import { engineUrlFor } from "../site/js/config.js";
@@ -224,7 +226,21 @@ test("the space for a model that is not stored is twice its size", () => {
 test("the space for the output follows the text length and the sample rate", () => {
   // 16000 characters at 16 per second = 1000 seconds of 16-bit mono at 44100 Hz, plus a quarter
   assert.equal(entry.sampleRate, 44100);
-  assert.equal(spaceNeeded({ textLength: 16000, entry, modelStored: true }).output, 110250000);
+  assert.equal(spaceNeeded({ textLength: 16000, entry, language: "en", modelStored: true }).output, 110250000);
+});
+
+test("the space for the output uses the language's characters a second", () => {
+  // 4300 Chinese characters at 4.3 per second = 1000 seconds.
+  assert.equal(spaceNeeded({ textLength: 4300, entry, language: "zh", modelStored: true }).output, 110250000);
+});
+
+test("Japanese plans its runs with its own characters a second", async () => {
+  const text = Array(4).fill(SAMPLES.ja).join("");
+  const chunks = splitIntoChunks(text, { maxChars: chunkCharsFor(entry, "ja"), locale: "ja" });
+  const { base, engineCalls } = setup();
+  await narrate({ ...base, text, language: "ja", speed: 1 });
+  assert.equal(engineCalls.length, planRuns(chunks, { speed: 1, charsPerSecond: charsPerSecond("ja") }).length);
+  assert.ok(engineCalls.length > planRuns(chunks, { speed: 1, charsPerSecond: 16 }).length);
 });
 
 const pocket = findModel(catalogue, "pocket-tts-fr-q8");

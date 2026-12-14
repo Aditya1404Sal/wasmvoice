@@ -1,6 +1,6 @@
 // One book from start to end: the model, the speech runs of each chapter with a checkpoint after every run,
 // and one M4A for each chapter on the shelf. An interruption loses at most the run in work.
-import { supportsLanguage, chunkCharsFor } from "../catalogue/catalogue.js";
+import { supportsLanguage, chunkCharsFor, charsPerSecond } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "../text/chunker.js";
 import { planRuns } from "../engine/run-plan.js";
 import { EngineRunError, EngineStartError } from "../engine/run-controller.js";
@@ -124,7 +124,7 @@ export async function convertBook({ id, deps, signal, pauseSignal, betweenRuns =
     let audioSeconds = 0;
     /** @type {number | null} null once a line of the chapter has reported no time */
     let workSeconds = 0;
-    for (const lines of planRuns(chunks.slice(done), { speed })) {
+    for (const lines of planRuns(chunks.slice(done), { speed, charsPerSecond: charsPerSecond(language) })) {
       if ((await betweenRuns()) === "pause") {
         await shelf.update(id, (latest) => ({
           state: "paused",

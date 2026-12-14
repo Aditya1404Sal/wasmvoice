@@ -1,12 +1,11 @@
 // An entry's voices (built in and the person's own) and the files and arguments of a run with one of them.
-import { voicesFor, engineArgs } from "../catalogue/catalogue.js";
+import { voicesFor, engineArgs, isOwnVoice, OWN_VOICE } from "../catalogue/catalogue.js";
 import { VoiceError } from "./voice-store.js";
 
-const OWN = "own:";
 const OWN_NAME = "voice";
 
-export const isOwnVoice = (voiceId) => typeof voiceId === "string" && voiceId.startsWith(OWN);
-export const ownVoiceId = (voiceId) => voiceId.slice(OWN.length);
+export { isOwnVoice };
+export const ownVoiceId = (voiceId) => voiceId.slice(OWN_VOICE.length);
 
 /** A voice described in words; a voice made from a recording (kind "clip") is never spoken with. */
 const isDescribed = (voice) => voice?.kind === "description";
@@ -24,7 +23,7 @@ export function voiceOptions(entry, language, ownVoices) {
   const own = takesDescription(entry) ? ownVoices.filter(isDescribed) : [];
   return {
     builtIn: voicesFor(entry, language),
-    own: own.map((v) => ({ id: OWN + v.id, label: v.name, kind: v.kind })),
+    own: own.map((v) => ({ id: OWN_VOICE + v.id, label: v.name, kind: v.kind })),
   };
 }
 

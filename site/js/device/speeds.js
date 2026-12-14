@@ -1,4 +1,5 @@
 // Estimated and measured speeds of a model (speed = audio seconds made for each second of work).
+import { charsPerSecond } from "../catalogue/catalogue.js";
 import { REFERENCE_SCORE } from "./reference.js";
 
 const ITEM = "wasmvoice.speeds";
@@ -21,8 +22,8 @@ export function speedOf(entry, { score = null, measured = {} } = {}) {
   return { speed: entry.referenceSpeed, kind: "unknown" };
 }
 
-/** Seconds of work to convert `textLength` characters (16 characters make a second of audio, as in planRuns). */
-export const conversionSeconds = ({ textLength, speed }) => textLength / 16 / speed;
+/** Seconds of work to convert `textLength` characters of a language (its characters a second, as in planRuns). */
+export const conversionSeconds = ({ textLength, speed, language }) => textLength / charsPerSecond(language) / speed;
 
 /**
  * The measured speeds for one device key. A storage that throws never throws to the caller; the values stay in memory.
@@ -30,24 +31,34 @@ export const conversionSeconds = ({ textLength, speed }) => textLength / 16 / sp
  * @param {string} key
  */
 export function createSpeedStore(storage, key) {
-  /** @type {Record<string, { speed: number, at: string }>} */
-  let models = {};
-  try {
-    const stored = JSON.parse(storage.getItem(ITEM));
-    if (stored?.key === key && stored.models && typeof stored.models === "object") models = { ...stored.models };
-  } catch { /* damaged or unreadable: empty */ }
+  /** @returns {Record<string, { speed: number, count?: number, at: string }>} the stored speeds of the key; damaged or unreadable: none */
+  const read = () => {
+    try {
+      const stored = JSON.parse(storage.getItem(ITEM));
+      return stored?.key === key && stored.models && typeof stored.models === "object" ? stored.models : {};
+    } catch {
+      return {};
+    }
+  };
+  const valid = (m) => Number.isFinite(m?.speed) && m.speed > 0;
+  let models = { ...read() };
 
   return {
     /** @returns {Record<string, number>} */
     get() {
-      return Object.fromEntries(Object.entries(models)
-        .filter(([, m]) => Number.isFinite(m?.speed) && m.speed > 0)
-        .map(([id, m]) => [id, m.speed]));
+      return Object.fromEntries(Object.entries(models).filter(([, m]) => valid(m)).map(([id, m]) => [id, m.speed]));
     },
-    /** Short runs say little: under 10 seconds of audio nothing is stored. */
+    /**
+     * Each record joins the model's running average. Short runs say little: under 10 seconds of audio nothing is stored.
+     * The stored speeds are read first, so two tabs keep each other's.
+     */
     record(modelId, { audioSeconds, workSeconds }) {
       if (!(audioSeconds >= MIN_AUDIO_SECONDS) || !(workSeconds > 0)) return;
-      models[modelId] = { speed: audioSeconds / workSeconds, at: new Date().toISOString() };
+      models = { ...models, ...read() };
+      const old = models[modelId];
+      const count = !valid(old) ? 0 : Number.isInteger(old.count) && old.count > 0 ? old.count : 1;
+      const speed = ((count > 0 ? count * old.speed : 0) + audioSeconds / workSeconds) / (count + 1);
+      models[modelId] = { speed, count: count + 1, at: new Date().toISOString() };
       try {
         storage.setItem(ITEM, JSON.stringify({ key, models }));
       } catch { /* kept for this visit */ }

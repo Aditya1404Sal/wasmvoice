@@ -5,7 +5,7 @@ import {
   ascii, audioTrak, box, dataItem, dinf, fullBox, gaplessItem, hdlr, mdatHeader, mdhd, metaBox, mvhd, textItem, tkhd,
   u32Array, u32s,
 } from "./mp4.js";
-import { moovEnd, readM4aHead } from "./mp4-read.js";
+import { moovEnd, readM4aHead, sameBytes } from "./mp4-read.js";
 
 const LIMIT = 2 ** 32;
 const NERO_MAX = 255;
@@ -163,8 +163,6 @@ async function chapterHead(file) {
   const end = moovEnd(first);
   return readM4aHead(end <= first.length ? first : new Uint8Array(await file.slice(0, end).arrayBuffer()));
 }
-
-const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /**
  * Plans an M4B from chapter M4A files: reads their heads, writes the M4B head and tail.

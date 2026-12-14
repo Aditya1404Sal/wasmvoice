@@ -111,6 +111,8 @@ test("no model speaks it: the book is paused with the language message", async (
 
 test("the space for a book", () => {
   // Supertonic 3 (44100 Hz, 64000 bit/s), 16000 characters: 1000 s x 64000 / 8 x 1.25.
-  assert.deepEqual(bookSpaceNeeded({ textLength: 16000, entry, modelStored: false }), { model: 2 * totalBytes(entry), output: 10_000_000 });
-  assert.deepEqual(bookSpaceNeeded({ textLength: 16000, entry, modelStored: true }), { model: 0, output: 10_000_000 });
+  assert.deepEqual(bookSpaceNeeded({ textLength: 16000, entry, language: "en", modelStored: false }), { model: 2 * totalBytes(entry), output: 10_000_000 });
+  assert.deepEqual(bookSpaceNeeded({ textLength: 16000, entry, language: "en", modelStored: true }), { model: 0, output: 10_000_000 });
+  // Chinese: 4300 characters at 4.3 per second are the same 1000 s.
+  assert.deepEqual(bookSpaceNeeded({ textLength: 4300, entry, language: "zh", modelStored: true }), { model: 0, output: 10_000_000 });
 });

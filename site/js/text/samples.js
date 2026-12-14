@@ -1,4 +1,6 @@
 // One plain sentence for each language that Supertonic 3, Kokoro and PocketTTS speak, for the speak check and Listen.
+import { primary } from "../catalogue/catalogue.js";
+
 /** @type {Record<string, string>} */
 export const SAMPLES = {
   en: "The lighthouse keeper climbed the narrow stairs each evening and lit the great lamp.",
@@ -35,7 +37,5 @@ export const SAMPLES = {
   zh: "灯塔看守每天傍晚都会爬上狭窄的楼梯，点亮那盏巨大的灯，然后静静地等待出海的渔船在浓雾中平安地回到港口。夜深了，海面上一片寂静。",
 };
 
-const primaryTag = (language) => String(language).toLowerCase().split(/[-_]/)[0];
-
 /** @param {string} language @returns {string | null} the sample of the language; null when there is none */
-export const sampleFor = (language) => (Object.hasOwn(SAMPLES, primaryTag(language)) ? SAMPLES[primaryTag(language)] : null);
+export const sampleFor = (language) => (Object.hasOwn(SAMPLES, primary(language)) ? SAMPLES[primary(language)] : null);

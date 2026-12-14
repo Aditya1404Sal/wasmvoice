@@ -1,3 +1,4 @@
+import { primary } from "../catalogue/catalogue.js";
 import { BookError } from "./book.js";
 import { joinPageText, pdfChapters } from "./pdf-chapters.js";
 
@@ -54,7 +55,7 @@ export async function parsePdf(bytes, { fileName }) {
     }
     if (pageTexts.join("").replace(/\s/g, "").length < MIN_CHARS) throw new BookError("pdf", "the PDF has no text");
     const info = (await pdf.getMetadata()).info ?? {};
-    const lang = String(info.Language ?? "").split(/[-_]/)[0].toLowerCase();
+    const lang = primary(String(info.Language ?? ""));
     return {
       title: String(info.Title ?? "").trim() || fileName.replace(/\.[^./\\]*$/, ""),
       author: String(info.Author ?? "").trim(),

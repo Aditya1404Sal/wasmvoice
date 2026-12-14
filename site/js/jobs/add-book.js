@@ -1,5 +1,5 @@
 // A dropped file becomes a book on the shelf; the space a book needs.
-import { findModel } from "../catalogue/catalogue.js";
+import { charsPerSecond, findModel } from "../catalogue/catalogue.js";
 import { aacBitrate } from "../audio/bitrate.js";
 import { BookError } from "../books/book.js";
 import { spaceNeeded } from "../text/narration.js";
@@ -51,12 +51,12 @@ async function guessBookLanguage(book, defaultLanguage, guess) {
 }
 
 /**
- * Bytes of free storage a book needs: the model download as for a narration, and the AAC audio at
- * 16 characters per second plus a quarter for the files and the metadata (books store no WAV).
- * @param {{ textLength: number, entry: ModelEntry, voice?: string, modelStored: boolean }} input
+ * Bytes of free storage a book needs: the model download as for a narration, and the AAC audio at the
+ * language's characters a second plus a quarter for the files and the metadata (books store no WAV).
+ * @param {{ textLength: number, entry: ModelEntry, language: string, voice?: string, modelStored: boolean }} input
  * @returns {{ model: number, output: number }}
  */
-export function bookSpaceNeeded({ textLength, entry, voice, modelStored }) {
-  const { model } = spaceNeeded({ textLength, entry, voice, modelStored });
-  return { model, output: Math.ceil((1.25 * (textLength / 16) * aacBitrate(entry.sampleRate)) / 8) };
+export function bookSpaceNeeded({ textLength, entry, language, voice, modelStored }) {
+  const { model } = spaceNeeded({ textLength, entry, language, voice, modelStored });
+  return { model, output: Math.ceil((1.25 * (textLength / charsPerSecond(language)) * aacBitrate(entry.sampleRate)) / 8) };
 }

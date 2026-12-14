@@ -1,12 +1,12 @@
 // Page side of the encoder worker: one new worker for each task, ended after the answer.
+import { abortError } from "../abort.js";
+
 const WORKER_URL = "/js/audio/encoder-worker.js";
 
 /** A view that does not own its whole buffer is copied, so a transfer does not take other bytes with it. */
 function owned(view) {
   return view.byteOffset === 0 && view.byteLength === view.buffer.byteLength ? view : view.slice();
 }
-
-const abortError = () => new DOMException("The encoding was stopped.", "AbortError");
 
 /**
  * Starts a worker. `onData` gets each answer and the `end` function; `onError` gets the one failure

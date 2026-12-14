@@ -26,7 +26,12 @@ test("speedOf: measured, then estimate, then unknown", () => {
 });
 
 test("conversionSeconds uses 16 characters for each second of audio", () => {
-  assert.equal(conversionSeconds({ textLength: 1600, speed: 10 }), 10);
+  assert.equal(conversionSeconds({ textLength: 1600, speed: 10, language: "en" }), 10);
+});
+
+test("conversionSeconds uses the language's characters a second", () => {
+  // Japanese: 5.3 characters make a second of audio.
+  assert.equal(conversionSeconds({ textLength: 5300, speed: 10, language: "ja" }), 100);
 });
 
 test("record ignores 9 seconds of audio", () => {
@@ -58,4 +63,24 @@ test("a storage that throws never throws to the caller", () => {
   const store = createSpeedStore(storage, "k");
   store.record("m", { audioSeconds: 30, workSeconds: 1.5 });
   assert.deepEqual(store.get(), { m: 20 });
+});
+
+test("each record goes into a running average, not over the last one", () => {
+  const storage = memory();
+  const store = createSpeedStore(storage, "k");
+  store.record("m", { audioSeconds: 30, workSeconds: 1.5 });
+  store.record("m", { audioSeconds: 10, workSeconds: 1 });
+  assert.deepEqual(store.get(), { m: 15 });
+  store.record("m", { audioSeconds: 30, workSeconds: 1 });
+  assert.deepEqual(createSpeedStore(storage, "k").get(), { m: 20 });
+});
+
+test("two tabs keep each other's speeds", () => {
+  const storage = memory();
+  const one = createSpeedStore(storage, "k");
+  const two = createSpeedStore(storage, "k");
+  one.record("a", { audioSeconds: 30, workSeconds: 1.5 });
+  two.record("b", { audioSeconds: 30, workSeconds: 3 });
+  two.record("a", { audioSeconds: 10, workSeconds: 1 });
+  assert.deepEqual(createSpeedStore(storage, "k").get(), { a: 15, b: 10 });
 });

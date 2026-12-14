@@ -1,6 +1,7 @@
 // A segment is the AAC of one run of a chapter: a complete stream of its own, in our own small format.
 // Segments of a chapter are joined into one M4A, so a checkpoint never depends on encoder state.
 import { buildM4a } from "./mp4.js";
+import { sameBytes } from "./mp4-read.js";
 
 const MAGIC = "WVS1";
 const FRAME_SAMPLES = 1024;
@@ -61,8 +62,6 @@ export function unpackSegment(bytes) {
   }
   return { audioSpecificConfig, frames, samples: view.getUint32(8, true), priming: view.getUint32(12, true) };
 }
-
-const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** The sampling frequencies of the 4-bit index in an AudioSpecificConfig. */
 const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];

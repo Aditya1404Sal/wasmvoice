@@ -43,24 +43,30 @@ export function primary(language) {
   }
 }
 
+/** A file URL the site may fetch: https://, or a path on this site (no other scheme, no "//host" or "/\host"). */
+const fileUrlOk = (url) => typeof url === "string" && (url.startsWith("https://") || !/^([a-z][a-z\d+.-]*:|[/\\]{2})/i.test(url));
+
 /** @returns {string[]} the errors; empty means valid */
 export function validateCatalogue(data) {
   const errors = [];
   if (!data || !Array.isArray(data.models)) return ["models must be an array"];
   const seen = new Set();
-  for (const m of data.models) {
+  for (const [index, m] of data.models.entries()) {
     const id = m?.id;
-    if (typeof id !== "string" || !id) errors.push("a model has no id");
+    // A model without an id is named by its place in the list.
+    const name = typeof id === "string" && id ? id : `model ${index}`;
+    if (name !== id) errors.push(`${name}: no id`);
     else if (seen.has(id)) errors.push(`${id}: duplicate id`);
     else seen.add(id);
-    if (typeof m?.engine !== "string" || !m.engine.endsWith("/")) errors.push(`${id}: engine must end with "/"`);
-    if (!Array.isArray(m?.files) || m.files.length === 0) { errors.push(`${id}: no files`); continue; }
+    if (typeof m?.engine !== "string" || !m.engine.endsWith("/")) errors.push(`${name}: engine must end with "/"`);
+    if (!Array.isArray(m?.files) || m.files.length === 0) { errors.push(`${name}: no files`); continue; }
     for (const f of m.files) {
-      if (typeof f.url !== "string" || f.url.startsWith("http://")) errors.push(`${id}: ${f.url} is not an https:// URL or a site path`);
-      else if (f.url.startsWith("https://") && !f.sha256) errors.push(`${id}: ${f.url} needs a sha256`);
-      if (!Number.isInteger(f.bytes) || f.bytes <= 0) errors.push(`${id}: ${f.url} needs a byte count above 0`);
+      if (!f || typeof f !== "object") { errors.push(`${name}: a file is not an object`); continue; }
+      if (!fileUrlOk(f.url)) errors.push(`${name}: ${f.url} is not an https:// URL or a site path`);
+      else if (f.url.startsWith("https://") && !f.sha256) errors.push(`${name}: ${f.url} needs a sha256`);
+      if (!Number.isInteger(f.bytes) || f.bytes <= 0) errors.push(`${name}: ${f.url} needs a byte count above 0`);
     }
-    validateVoices(m, id, errors);
+    validateVoices(m, name, errors);
   }
   return errors;
 }
@@ -70,7 +76,7 @@ function validateVoices(m, id, errors) {
   for (const v of m.voices ?? []) {
     if (v.language !== undefined && !languages.includes(v.language)) errors.push(`${id}: voice ${v.id} speaks ${v.language}, which the entry does not`);
     const f = v.file;
-    if (f && (typeof f.url !== "string" || f.url.startsWith("http://"))) errors.push(`${id}: voice ${v.id} file ${f.url} is not an https:// URL or a site path`);
+    if (f && !fileUrlOk(f.url)) errors.push(`${id}: voice ${v.id} file ${f.url} is not an https:// URL or a site path`);
     else if (f?.url.startsWith("https://") && !f.sha256) errors.push(`${id}: voice ${v.id} file ${f.url} needs a sha256`);
     if (f && (!Number.isInteger(f.bytes) || f.bytes <= 0)) errors.push(`${id}: voice ${v.id} file needs a byte count above 0`);
   }
@@ -85,7 +91,8 @@ export const findModel = (catalogue, id) => catalogue.models.find((m) => m.id ==
 
 export const totalBytes = (entry) => entry.files.reduce((sum, f) => sum + f.bytes, 0);
 
-export const supportsLanguage = (entry, language) => primary(language) in entry.languages;
+// Object.hasOwn: a key that every object inherits ("constructor") is no language.
+export const supportsLanguage = (entry, language) => Object.hasOwn(entry.languages, primary(language));
 
 const phoneFits = (m) => m.phones && totalBytes(m) <= PHONE_MAX_BYTES;
 
@@ -96,13 +103,20 @@ export const voicesFor = (entry, language) =>
 /** @returns {string} the id of the default voice of the language, else the first voice */
 export function defaultVoice(entry, language) {
   const voices = voicesFor(entry, language);
+  if (voices.length === 0) throw new RangeError(`${entry.id} has no voice for the language ${language}`);
   return (voices.find((v) => v.default) ?? voices[0]).id;
 }
 
-/** @returns {ModelFile[]} the entry's files and the file of the voice, when it has one */
+/** A person's own voice is "own:<id>" in a choice and a shelf item; the catalogue has no file for it. */
+export const OWN_VOICE = "own:";
+export const isOwnVoice = (voiceId) => typeof voiceId === "string" && voiceId.startsWith(OWN_VOICE);
+
+/** @returns {ModelFile[]} the entry's files and the file of the voice, when it has one (no voice: the entry's files) */
 export function filesFor(entry, voiceId) {
-  const file = entry.voices?.find((v) => v.id === voiceId)?.file;
-  return file ? [...entry.files, file] : entry.files;
+  if (voiceId == null || isOwnVoice(voiceId)) return entry.files;
+  const voice = entry.voices.find((v) => v.id === voiceId);
+  if (!voice) throw new RangeError(`${entry.id} has no voice ${voiceId}`);
+  return voice.file ? [...entry.files, voice.file] : entry.files;
 }
 
 /** @returns {string[]} the primary tags that at least one model for this device class speaks */
@@ -139,8 +153,22 @@ export function engineArgs(entry, { language, voice, own = false }) {
     "--threads", "1", "--request-option", "seed=1234", ...entry.args.map(fill)];
 }
 
-export const chunkCharsFor = (entry, language) =>
-  entry.chunkCharsByLanguage?.[primary(language)] ?? entry.chunkChars;
+export function chunkCharsFor(entry, language) {
+  const byLanguage = entry.chunkCharsByLanguage ?? {};
+  return Object.hasOwn(byLanguage, primary(language)) ? byLanguage[primary(language)] : entry.chunkChars;
+}
+
+/**
+ * Characters of text for one second of speech, for time, space and run size. Japanese and Korean: the sample sentence
+ * over the Supertonic 3 default voice's ready clip; Chinese: the same with Kokoro (rounded down to 0.1).
+ */
+export const CHARS_PER_SECOND = { default: 16, ja: 5.3, ko: 6.9, zh: 4.3 };
+
+/** @param {string} language @returns {number} */
+export function charsPerSecond(language) {
+  const tag = primary(language);
+  return Object.hasOwn(CHARS_PER_SECOND, tag) ? CHARS_PER_SECOND[tag] : CHARS_PER_SECOND.default;
+}
 
 /**
  * The name of an entry in a list: its own name, with its first language added when another entry has the same name

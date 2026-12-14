@@ -1,4 +1,5 @@
 // Page side of the engine worker: one new worker for each run, ended after "done" or "error".
+import { abortError } from "../abort.js";
 import { EngineRunError } from "./run-controller.js";
 
 const WORKER_URL = "/js/engine/engine-worker.js";
@@ -14,7 +15,7 @@ const WORKER_URL = "/js/engine/engine-worker.js";
  */
 function runInWorker(engineUrl, message, { onLine, onStatus, signal } = {}) {
   return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
+    if (signal?.aborted) return reject(abortError());
     const worker = new Worker(WORKER_URL + "?engine=" + encodeURIComponent(engineUrl));
     let settled = false;
     const end = () => {
@@ -23,7 +24,7 @@ function runInWorker(engineUrl, message, { onLine, onStatus, signal } = {}) {
       signal?.removeEventListener("abort", onAbort);
     };
     const fail = (error) => { end(); reject(error); };
-    const onAbort = () => fail(new DOMException("Aborted", "AbortError"));
+    const onAbort = () => fail(abortError());
     signal?.addEventListener("abort", onAbort, { once: true });
     // The worker's first message comes once the engine exists: a failure before it means the engine never started.
     let heard = false;

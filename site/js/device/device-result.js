@@ -30,14 +30,33 @@ export function deviceKey({ adapterInfo, browserVersion }) {
 }
 
 /**
+ * The key of this GPU and browser. Without an adapter it is "unknown" (the speeds of all such devices share it),
+ * and the console says why.
+ * @param {{ gpu?: { requestAdapter: () => Promise<any> }, nav?: Parameters<typeof browserVersion>[0], warn?: (...data: any[]) => void }} [options]
+ * @returns {Promise<string>}
+ */
+export async function currentDeviceKey({ gpu = globalThis.navigator?.gpu, nav = globalThis.navigator, warn = console.warn } = {}) {
+  try {
+    const adapter = await gpu.requestAdapter();
+    if (adapter) return deviceKey({ adapterInfo: adapter.info, browserVersion: await browserVersion(nav) });
+    warn("No WebGPU adapter: the measured speeds are kept under the key \"unknown\".");
+  } catch (e) {
+    warn("The WebGPU adapter could not be read: the measured speeds are kept under the key \"unknown\".", e);
+  }
+  return "unknown";
+}
+
+/**
  * @param {{ getItem: (name: string) => string | null }} storage localStorage
  * @param {string} key
- * @returns {{ score: number, at: string } | null} null when nothing is stored, the key differs or the value is damaged
+ * @returns {{ score: number | null, at: string } | null} null when nothing is stored, the key differs or the value is
+ *   damaged (a score that is neither a number above zero nor null, the result of a failed test)
  */
 export function loadDeviceResult(storage, key) {
   try {
     const stored = JSON.parse(storage.getItem(ITEM));
-    return stored?.key === key ? { score: stored.score, at: stored.at } : null;
+    const valid = stored?.key === key && (stored.score === null || (Number.isFinite(stored.score) && stored.score > 0));
+    return valid ? { score: stored.score, at: stored.at } : null;
   } catch {
     return null;
   }

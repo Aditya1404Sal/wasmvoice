@@ -5,6 +5,7 @@
 // The 2-letter tags that no OmniVoice id covers are listed on stderr.
 import { readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { primary } from "../site/js/catalogue/catalogue.js";
 
 const DEFAULT = `${homedir()}/Desktop/audiobook-spike/src/audio.cpp/src/models/omnivoice/language_map.inc`;
 // OmniVoice has no plain Arabic; Standard Arabic is the one that fits a book.
@@ -17,11 +18,14 @@ const entries = [...readFileSync(inc ?? DEFAULT, "utf8").matchAll(/\{"([^"]+)",\
   .map(([, id, name]) => ({ id, name }));
 
 // The site looks a language up by its primary tag, which turns a 3-letter code that has a 2-letter tag into that
-// tag ("kmr" becomes "ku"), so the key of an id is its primary tag; the first id of a tag wins.
-const primary = (id) => { try { return new Intl.Locale(id).language; } catch { return id; } };
+// tag ("kmr" becomes "ku"), so the key of an id is its primary tag. An id that is the tag itself wins ("ps" over
+// "pbu"); else the first id of the tag.
 const map = {};
 const ownNames = {};
-for (const { id, name } of entries) if (/^[a-z]{2,3}$/.test(id) && !(primary(id) in map)) { map[primary(id)] = id; ownNames[primary(id)] = name; }
+const codes = entries.filter(({ id }) => /^[a-z]{2,3}$/.test(id));
+for (const { id, name } of [...codes.filter(({ id }) => primary(id) === id), ...codes.filter(({ id }) => primary(id) !== id)]) {
+  if (!Object.hasOwn(map, primary(id))) { map[primary(id)] = id; ownNames[primary(id)] = name; }
+}
 // Only canonical tags are keys: a deprecated tag (in, iw, ji, mo, jw, bh) would list its language twice.
 const canonical = (tag) => Intl.getCanonicalLocales(tag)[0] === tag;
 

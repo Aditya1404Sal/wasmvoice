@@ -24,7 +24,7 @@ import { createIntro } from "./ui/intro.js";
 import { createVoicePane } from "./ui/voice-pane.js";
 import { loadClips } from "./voices/clips.js";
 import { deviceClass } from "./features.js";
-import { deviceKey, browserVersion } from "./device/device-result.js";
+import { currentDeviceKey } from "./device/device-result.js";
 import { createSpeedStore, speedOf } from "./device/speeds.js";
 import { recommend } from "./device/recommend.js";
 import { createVoiceStore } from "./voices/voice-store.js";
@@ -47,11 +47,7 @@ start().catch((e) => {
 
 /** The measured speeds under the device key; the intro (ui/intro.js) sets `score`, from the stored result or the GPU test. */
 async function createSpeeds() {
-  let key = "unknown";
-  try {
-    const adapter = await navigator.gpu.requestAdapter();
-    key = deviceKey({ adapterInfo: adapter.info, browserVersion: await browserVersion() });
-  } catch { /* an unknown device: the speeds are kept under one key */ }
+  const key = await currentDeviceKey();
   const store = createSpeedStore(localStorage, key);
   return {
     key,
@@ -268,7 +264,7 @@ async function start() {
     const stop = () => work?.abort();
     signal.addEventListener("abort", stop);
     try {
-      const need = spaceNeeded({ textLength: text.length, entry, voice, modelStored: await store.isStored(entry, voice) });
+      const need = spaceNeeded({ textLength: text.length, entry, language, voice, modelStored: await store.isStored(entry, voice) });
       await checkSpace(need, new Error("There is not enough free space for this sample."));
       return await queue.runShort((jobSignal) => makeSample({
         text, entry, language, voice, speed: speeds.speedOf(entry).speed,
@@ -304,7 +300,7 @@ async function start() {
     tool.showStatus("Starting.");
     let phase = null;
     try {
-      const need = spaceNeeded({ textLength: text.length, entry, voice, modelStored: await store.isStored(entry, voice) });
+      const need = spaceNeeded({ textLength: text.length, entry, language, voice, modelStored: await store.isStored(entry, voice) });
       await checkSpace(need, new NarrationError("space", "the free space cannot hold this narration"));
       // A short job: it runs at the next run boundary of a book in work, inside the queue's engine lock.
       if (queue.converting() !== null || (await lockHeld())) tool.showStatus(WAITING);

@@ -1,11 +1,12 @@
 // One text narration from start to end: checks, model, speech runs, audio files on the shelf.
-import { supportsLanguage, chunkCharsFor, filesFor } from "../catalogue/catalogue.js";
+import { supportsLanguage, chunkCharsFor, filesFor, charsPerSecond } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "./chunker.js";
 import { planRuns } from "../engine/run-plan.js";
 import { parseWav, encodeWav, concatPcm } from "../audio/wav.js";
 import { engineUrlFor } from "../config.js";
 import { ModelStoreError } from "../store/model-store.js";
 import { voiceRun } from "../voices/voice-options.js";
+import { abortError } from "../abort.js";
 
 export const TEXT_MAX_CHARS = 20000;
 export const GAP_SECONDS = 0.15;
@@ -21,15 +22,15 @@ export class NarrationError extends Error {
 
 /**
  * Bytes of free storage a conversion needs. A download needs about twice the model for a while
- * (Chrome commits OPFS writes through a copy); the output is the WAV at 16 characters per second
- * (planRuns' default), mono 16-bit, plus a quarter for the M4A and the metadata.
- * @param {{ textLength: number, entry: ModelEntry, voice?: string, modelStored: boolean }} input
+ * (Chrome commits OPFS writes through a copy); the output is the WAV at the language's characters a second,
+ * mono 16-bit, plus a quarter for the M4A and the metadata.
+ * @param {{ textLength: number, entry: ModelEntry, language: string, voice?: string, modelStored: boolean }} input
  * @returns {{ model: number, output: number }}
  */
-export function spaceNeeded({ textLength, entry, voice, modelStored }) {
+export function spaceNeeded({ textLength, entry, language, voice, modelStored }) {
   return {
     model: modelStored ? 0 : 2 * filesFor(entry, voice).reduce((sum, f) => sum + f.bytes, 0),
-    output: Math.ceil(1.25 * (textLength / 16) * entry.sampleRate * 2),
+    output: Math.ceil(1.25 * (textLength / charsPerSecond(language)) * entry.sampleRate * 2),
   };
 }
 
@@ -48,7 +49,6 @@ export function spaceNeeded({ textLength, entry, voice, modelStored }) {
  * }} NarrationDeps
  */
 
-export const abortError = () => new DOMException("Aborted", "AbortError");
 /** An AbortError, or a model download that was stopped. */
 export const isAbort = (e) => e?.name === "AbortError" || (e instanceof ModelStoreError && e.code === "aborted");
 
@@ -105,7 +105,7 @@ export function checkText({ text, entry, language }) {
  */
 async function speak({ text, entry, language, speed, files, args, runEngine, onProgress, signal }) {
   const chunks = splitIntoChunks(text, { maxChars: chunkCharsFor(entry, language), locale: language });
-  const runs = planRuns(chunks, { speed });
+  const runs = planRuns(chunks, { speed, charsPerSecond: charsPerSecond(language) });
   /** @type {Int16Array[]} in the order of the chunks */
   const parts = new Array(chunks.length);
   let format = null;

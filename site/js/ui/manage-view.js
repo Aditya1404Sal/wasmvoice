@@ -1,11 +1,11 @@
 // Manage (spec 6.8): remove a book, a narration, one of the person's own voices, or the stored files of a voice model.
 import { listName } from "../catalogue/catalogue.js";
 import { languageName } from "./language-names.js";
+import { megabytes } from "./bytes.js";
 import { isOwnVoice, ownVoiceId } from "../voices/voice-options.js";
 
 const $ = (id) => document.getElementById(id);
 
-const megabytes = (bytes) => `${Math.round(bytes / 1048576)} MB`;
 const sum = (files) => files.reduce((n, f) => n + f.bytes, 0);
 /** A voice's size: one decimal under 10 MB (a description is a few bytes), else whole MB. @param {number} bytes */
 export const voiceSize = (bytes) => {

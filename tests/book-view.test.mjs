@@ -53,3 +53,10 @@ test("a book that waits for a voice says so", () => {
   const item = { state: "choosing", chapters: [{ title: "One", chunks: 2, done: 0, segments: 0, state: "waiting", seconds: null }] };
   assert.equal(bookView.progressText(item, null), "This book waits for a voice.");
 });
+
+test("the approximate audio length of a book uses its language's characters a second", () => {
+  const waiting = (language, textLength) => ({ state: "waiting", language, textLength, chapters: [{}] });
+  // 6000 s: 96000 English characters at 16 a second, 31800 Japanese ones at 5.3.
+  assert.match(bookView.factsText?.(waiting("en", 96000)) ?? "", /approximately 1 h 40 min of audio$/);
+  assert.match(bookView.factsText?.(waiting("ja", 31800)) ?? "", /approximately 1 h 40 min of audio$/);
+});

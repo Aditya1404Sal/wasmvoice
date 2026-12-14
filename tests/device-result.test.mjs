@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { browserVersion, deviceKey, loadDeviceResult, saveDeviceResult } from "../site/js/device/device-result.js";
+import * as deviceResult from "../site/js/device/device-result.js";
+
+const { browserVersion, deviceKey, loadDeviceResult, saveDeviceResult } = deviceResult;
 
 /** A localStorage stand-in. */
 const memoryStorage = () => {
@@ -67,4 +69,24 @@ test("browserVersion reads fullVersionList, then the user agent, then gives unkn
   const otherBrands = { userAgent: ua, userAgentData: { getHighEntropyValues: async () => ({ fullVersionList: [fullVersionList[0]] }) } };
   assert.equal(await browserVersion(otherBrands), "158");
   assert.equal(await browserVersion({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15.6; rv:150.0) Gecko/20100101 Firefox/150.0" }), "unknown");
+});
+
+test("a stored score that is not a number above zero is no result; a failed test (null) is one", () => {
+  const stored = (score) => {
+    const storage = memoryStorage();
+    storage.setItem("wasmvoice.device", JSON.stringify({ key: "k1", score, at: AT }));
+    return loadDeviceResult(storage, "k1");
+  };
+  for (const score of ["812.4", -3, 0, true, { n: 1 }]) assert.equal(stored(score), null, JSON.stringify(score));
+  assert.deepEqual(stored(null), { score: null, at: AT });
+});
+
+test("the device key of a browser that gives no adapter is unknown, and says why in the console", async () => {
+  const warned = [];
+  const key = await deviceResult.currentDeviceKey?.({ gpu: { requestAdapter: async () => null }, warn: (m) => warned.push(m) });
+  assert.equal(key, "unknown");
+  assert.equal(warned.length, 1);
+  const mac = { requestAdapter: async () => ({ info: MAC }) };
+  assert.equal(await deviceResult.currentDeviceKey?.({ gpu: mac, nav: { userAgent: "Chrome/158.0.1.2" }, warn: (m) => warned.push(m) }), "apple|metal-3|||158");
+  assert.equal(warned.length, 1);
 });

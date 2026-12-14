@@ -79,11 +79,15 @@ export async function measureGpuScore({ seconds = 2, capSeconds = 10, signal } =
 
   /** @type {GPUDevice | null} */
   let device = null;
+  let ended = false;
   try {
     if (!navigator.gpu) throw new DeviceTestError("gpu", "This browser has no WebGPU.");
     const adapter = await step(navigator.gpu.requestAdapter());
     if (!adapter) throw new DeviceTestError("gpu", "This browser gives no WebGPU adapter.");
-    device = await step(adapter.requestDevice());
+    const requested = adapter.requestDevice();
+    // A device that comes after a stop or the time cap ended the test is destroyed when it comes.
+    requested.then((late) => { if (ended) late.destroy(); }, () => {});
+    device = await step(requested);
     device.lost.then((info) => {
       if (info.reason !== "destroyed") fail(new DeviceTestError("lost", `The GPU device was lost: ${info.message}`));
     });
@@ -154,6 +158,7 @@ export async function measureGpuScore({ seconds = 2, capSeconds = 10, signal } =
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onAbort);
+    ended = true;
     device?.destroy();
   }
 }

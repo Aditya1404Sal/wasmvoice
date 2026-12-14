@@ -104,12 +104,12 @@ export function createBooksTool({
   }
 
   /**
-   * @param {{ modelId: string, textLength: number, voice: string }} item
-   * @param {{ modelId?: string, voice?: string }} [next] the model and voice the book is about to get
+   * @param {{ modelId: string, textLength: number, voice: string, language: string }} item
+   * @param {{ modelId?: string, voice?: string, language?: string }} [next] the model, voice and language the book is about to get
    */
-  async function checkBookSpace(item, { modelId = item.modelId, voice = item.voice } = {}) {
+  async function checkBookSpace(item, { modelId = item.modelId, voice = item.voice, language = item.language } = {}) {
     const entry = entryFor(modelId);
-    const need = bookSpaceNeeded({ textLength: item.textLength, entry, voice, modelStored: await store.isStored(entry, voice) });
+    const need = bookSpaceNeeded({ textLength: item.textLength, entry, language, voice, modelStored: await store.isStored(entry, voice) });
     await checkSpace(need, new BookError("space", "the free space cannot hold this audiobook"));
   }
 
@@ -295,7 +295,7 @@ export function createBooksTool({
     }
     const counts = chunkCounts({ chapters: await shelf.readBookText(fresh.id), entry: entryFor(modelId), language });
     try {
-      await checkBookSpace(fresh, { modelId, voice });
+      await checkBookSpace(fresh, { modelId, voice, language });
     } catch (e) {
       refreshLater();
       throw e;

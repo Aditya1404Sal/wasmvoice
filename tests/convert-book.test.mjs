@@ -5,8 +5,10 @@ import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { fakeRunEngine, fakeAudio, FAKE_LOG_TAIL } from "./helpers/fake-jobs.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
-import { findModel, engineArgs, chunkCharsFor } from "../site/js/catalogue/catalogue.js";
+import { findModel, engineArgs, chunkCharsFor, charsPerSecond } from "../site/js/catalogue/catalogue.js";
 import { splitIntoChunks } from "../site/js/text/chunker.js";
+import { planRuns } from "../site/js/engine/run-plan.js";
+import { SAMPLES } from "../site/js/text/samples.js";
 import { engineUrlFor } from "../site/js/config.js";
 import { GAP_SECONDS } from "../site/js/text/narration.js";
 import {
@@ -64,6 +66,15 @@ test("a book becomes ready with one M4A for each chapter", async () => {
   assert.equal(stored.state, "ready");
   assert.deepEqual(stored.chapters.map((c) => [c.state, c.done, c.segments, c.seconds]), [["ready", 3, 3, 3], ["ready", 2, 2, 2]]);
   assert.equal(stored.seconds, 5);
+});
+
+test("a Japanese book plans its runs with its own characters a second", async () => {
+  const text = Array(4).fill(SAMPLES.ja).join("");
+  const { job, deps, engineCalls } = await setup({ chapters: [text], language: "ja" });
+  assert.equal(await convertBook({ ...job, deps: { ...deps, speedFor: () => 1 } }), "ready");
+  const chunks = splitIntoChunks(text, { maxChars: chunkCharsFor(entry, "ja"), locale: "ja" });
+  assert.equal(engineCalls.length, planRuns(chunks, { speed: 1, charsPerSecond: charsPerSecond("ja") }).length);
+  assert.ok(engineCalls.length > planRuns(chunks, { speed: 1, charsPerSecond: 16 }).length);
 });
 
 test("the engine gets the catalogue arguments and each chapter's chunks", async () => {

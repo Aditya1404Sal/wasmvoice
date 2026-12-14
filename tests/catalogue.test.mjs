@@ -3,10 +3,32 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateCatalogue, findModel, supportsLanguage, modelsFor, engineArgs, chunkCharsFor,
-  voicesFor, defaultVoice, filesFor, languagesFor, defaultLanguage, listName,
+  voicesFor, defaultVoice, filesFor, languagesFor, defaultLanguage, listName, charsPerSecond,
 } from "../site/js/catalogue/catalogue.js";
+import { readM4aHead } from "../site/js/audio/mp4-read.js";
+import { SAMPLES } from "../site/js/text/samples.js";
 
 const cat = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
+
+test("the characters a second of a language: 16, and the ready clips' measure for Japanese, Korean and Chinese", () => {
+  assert.equal(charsPerSecond("en"), 16);
+  assert.equal(charsPerSecond("fr-CA"), 16);
+  assert.equal(charsPerSecond("constructor"), 16);
+  assert.equal(charsPerSecond("ja"), 5.3);
+  assert.equal(charsPerSecond("ko"), 6.9);
+  assert.equal(charsPerSecond("zh-Hans"), 4.3);
+});
+
+test("the Japanese, Korean and Chinese rates are the sample sentence over the default voice's ready clip", () => {
+  // Supertonic 3 speaks Japanese and Korean; Kokoro is the model with Chinese clips.
+  for (const [modelId, language] of [["supertonic-3-f16", "ja"], ["supertonic-3-f16", "ko"], ["kokoro-82m-q8", "zh"]]) {
+    const voice = defaultVoice(findModel(cat, modelId), language);
+    const clip = readFileSync(new URL(`../site/clips/${modelId}/${language}/${voice}.m4a`, import.meta.url));
+    const { sampleCount, sampleRate } = readM4aHead(new Uint8Array(clip));
+    const measured = Math.floor((SAMPLES[language].length / (sampleCount / sampleRate)) * 10) / 10;
+    assert.equal(charsPerSecond(language), measured, `${language} ${voice}`);
+  }
+});
 
 test("the shipped catalogue is valid", () => assert.deepEqual(validateCatalogue(cat), []));
 test("it has Supertonic, Kokoro, seven PocketTTS and OmniVoice", () => assert.deepEqual(cat.models.map((m) => m.id),
@@ -144,4 +166,38 @@ test("an entry whose name another entry shares is listed with its language", () 
   assert.equal(name("kokoro-82m-q8"), "Kokoro");
   const names = cat.models.map((m) => listName(cat, m, (code) => code));
   assert.equal(new Set(names).size, names.length);
+});
+
+test("a key that every object inherits is no language", () => {
+  const supertonicEntry = findModel(cat, "supertonic-3-f16");
+  for (const key of ["constructor", "__proto__", "hasOwnProperty"]) {
+    assert.equal(supportsLanguage(supertonicEntry, key), false, key);
+    assert.equal(chunkCharsFor(supertonicEntry, key), supertonicEntry.chunkChars, key);
+  }
+});
+
+test("validateCatalogue reports a missing file, a path to another host and a model without an id, without a crash", () => {
+  const base = findModel(cat, "supertonic-3-f16");
+  const copy = (over) => ({ ...structuredClone(base), ...over });
+  const errors = validateCatalogue({ models: [
+    copy({ id: "nullfile", files: [null] }),
+    copy({ id: "otherhost", files: [{ ...base.files[0], url: "//example.com/model.gguf" }] }),
+    copy({ id: "backslash", files: [{ ...base.files[0], url: "/\\example.com/model.gguf" }] }),
+    copy({ id: undefined, engine: "engine/supertonic" }),
+  ] });
+  assert.ok(errors.some((e) => e.startsWith("nullfile: ")), errors.join("\n"));
+  assert.ok(errors.some((e) => e.startsWith("otherhost: //example.com/model.gguf")), errors.join("\n"));
+  assert.ok(errors.some((e) => e.startsWith("backslash: ")), errors.join("\n"));
+  assert.ok(errors.some((e) => e.startsWith("model 3: engine")), errors.join("\n"));
+  assert.ok(!errors.some((e) => e.startsWith("undefined")), errors.join("\n"));
+});
+
+test("defaultVoice and filesFor name what they cannot find", () => {
+  const kokoroEntry = findModel(cat, "kokoro-82m-q8");
+  // Kokoro has no German voice.
+  assert.throws(() => defaultVoice(kokoroEntry, "de"), (e) => e instanceof RangeError && /kokoro-82m-q8/.test(e.message) && /\bde\b/.test(e.message));
+  assert.throws(() => filesFor(kokoroEntry, "nobody"), (e) => e instanceof RangeError && /kokoro-82m-q8/.test(e.message) && /nobody/.test(e.message));
+  // No voice, and a person's own voice, have no file of their own.
+  assert.deepEqual(filesFor(kokoroEntry, undefined), kokoroEntry.files);
+  assert.deepEqual(filesFor(findModel(cat, "omnivoice-q8-16"), "own:v1"), findModel(cat, "omnivoice-q8-16").files);
 });

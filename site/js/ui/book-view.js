@@ -1,5 +1,5 @@
 // The book view of the Audiobooks tool: the book's facts, voice and language, progress, buttons and chapters.
-import { languagesFor, supportsLanguage } from "../catalogue/catalogue.js";
+import { charsPerSecond, languagesFor, supportsLanguage } from "../catalogue/catalogue.js";
 import { deviceClass } from "../features.js";
 import { bookPercent } from "../jobs/convert-book.js";
 import { formatClock } from "../player/playback.js";
@@ -12,8 +12,6 @@ import { voiceOptions } from "../voices/voice-options.js";
 
 const $ = (id) => document.getElementById(id);
 
-/** Characters of text for one second of speech (planRuns' default). */
-const CHARS_PER_SECOND = 16;
 const CANNOT_SPEAK = "This voice cannot speak the language of this book. Choose another language.";
 
 /**
@@ -48,11 +46,12 @@ function chapterInWork(item) {
   return Math.max(0, item.chapters.findIndex((c) => c.state !== "ready" && c.state !== "failed"));
 }
 
-function facts(item) {
+/** The facts line of a book; before its audio is made, the length from its text and language. @param {ShelfItem} item */
+export function factsText(item) {
   const n = item.chapters.length;
   const length = item.state === "ready"
     ? `${formatLength(item.seconds)} of audio`
-    : `approximately ${formatLength((item.textLength ?? 0) / CHARS_PER_SECOND)} of audio`;
+    : `approximately ${formatLength((item.textLength ?? 0) / charsPerSecond(item.language))} of audio`;
   return [item.author, `${n} ${n === 1 ? "chapter" : "chapters"}`, languageName(item.language), length].filter(Boolean).join(" · ");
 }
 
@@ -237,7 +236,7 @@ export function createBookView({
         cover.replaceChildren(coverElement({ title: item.title, author: item.author, imageUrl: coverUrl, size: "book" }));
       }
       $("book-title").textContent = item.title;
-      $("book-facts").textContent = facts(item);
+      $("book-facts").textContent = factsText(item);
 
       otherLanguage.remove();
       if (![...language.options].some((o) => o.value === item.language)) {

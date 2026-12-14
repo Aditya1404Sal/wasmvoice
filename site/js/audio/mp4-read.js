@@ -3,6 +3,9 @@
 const fourcc = (b, at) => String.fromCharCode(b[at], b[at + 1], b[at + 2], b[at + 3]);
 const viewOf = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 
+/** True when two byte arrays hold the same bytes. */
+export const sameBytes = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
 /**
  * The offset where the moov box ends, from the top-level box headers before it (ftyp, then moov).
  * @param {Uint8Array} prefix the first bytes of the file, at least up to the moov header

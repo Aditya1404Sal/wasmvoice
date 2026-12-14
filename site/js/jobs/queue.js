@@ -1,6 +1,7 @@
 // All engine work goes through one queue (spec 6.6): books one after the other in the order they were added,
 // and short jobs (text narrations) first, at the next run boundary of the book in work.
-import { abortError, throwIfAborted } from "../text/narration.js";
+import { abortError } from "../abort.js";
+import { throwIfAborted } from "../text/narration.js";
 import { EngineStartError, messageOf } from "../engine/run-controller.js";
 
 /**

@@ -3,6 +3,7 @@ import { bookPercent } from "../jobs/convert-book.js";
 
 import { coverElement } from "./cover.js";
 import { languageName } from "./language-names.js";
+import { megabytes } from "./bytes.js";
 
 export { languageName };
 
@@ -16,7 +17,7 @@ export function formatLength(seconds) {
 
 /** @param {number} bytes */
 const formatBytes = (bytes) =>
-  bytes < 1024 ** 3 ? `${Math.round(bytes / 1048576)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  bytes < 1024 ** 3 ? megabytes(bytes) : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 
 const readyText = (item) => ["ready", formatLength(item.seconds), languageName(item.language)].join(" · ");
 
