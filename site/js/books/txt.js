@@ -1,9 +1,11 @@
 import { cleanChapters, splitIntoParts } from "./book.js";
 
 const WORDS = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty";
-const WORD_HEADING = new RegExp(`^(chapter|part|book)\\s+([0-9]+|[ivxlcdm]+|${WORDS})\\b`, "i");
-// A bare numeral, or a numeral with a dot and a title. "I went home." is no heading.
-const ROMAN_HEADING = /^[IVXLC]+\.?$|^[IVXLC]+\.\s+\S.*$/;
+// A roman numeral up to 399. The words "dim", "mix" and "CIVIL" are none.
+const ROMAN = /^(?=[ivxlc])c{0,3}(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/i;
+const NUMBER = new RegExp(`^([0-9]+|${WORDS})$`, "i");
+// A heading line with nothing after its number.
+const BARE_HEADING = /^(?:(?:chapter|part|book)\s+)?[a-z0-9]+[.:]?$/i;
 
 /**
  * Read a TXT file as a book. Chapters come from lines that look like chapter titles.
@@ -12,7 +14,7 @@ const ROMAN_HEADING = /^[IVXLC]+\.?$|^[IVXLC]+\.\s+\S.*$/;
  * @returns {import("./book.js").Book}
  */
 export function parseTxt(bytes, { fileName }) {
-  const all = new TextDecoder("utf-8").decode(bytes).replace(/\r\n?/g, "\n");
+  const all = decodeText(bytes).replace(/\r\n?/g, "\n");
   const { body, title: gTitle, author } = stripGutenberg(all);
   const title = gTitle || fileName.replace(/\.[^./\\]*$/, "");
   const paragraphs = body.split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean);
@@ -35,8 +37,29 @@ export function parseTxt(bytes, { fileName }) {
   return { title, author, language: null, chapters: cleanChapters(chapters), cover: null };
 }
 
+/** UTF-8; a file that is not valid UTF-8 is read as Windows-1252 (Latin-1 Project Gutenberg files). */
+function decodeText(bytes) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 function isHeading(paragraph) {
-  return !paragraph.includes("\n") && paragraph.length <= 80 && (WORD_HEADING.test(paragraph) || ROMAN_HEADING.test(paragraph));
+  const lines = paragraph.split("\n");
+  if (paragraph.length > 80 || lines.length > 2) return false;
+  // "CHAPTER I." alone on its line, with the chapter's title on the next one.
+  if (lines.length === 2) return BARE_HEADING.test(lines[0].trim()) && isHeadingLine(lines[0].trim());
+  return isHeadingLine(paragraph);
+}
+
+/** "Chapter 2", "PART IV: Title", "Book Twelve"; or a bare numeral, alone or with a dot and a title ("I went home." is none). */
+function isHeadingLine(line) {
+  const word = /^(?:chapter|part|book)\s+([a-z0-9]+)\b/i.exec(line)?.[1];
+  if (word) return NUMBER.test(word) || ROMAN.test(word);
+  const numeral = /^([IVXLC]+)(?:\.?$|\.\s+\S)/.exec(line)?.[1];
+  return numeral !== undefined && ROMAN.test(numeral);
 }
 
 /** The line indexes of the Project Gutenberg START marker (-1 when there is none) and of the END marker after it (else the line count). */

@@ -6,6 +6,19 @@ const EOCD_SIG = 0x06054b50;
 const CENTRAL_SIG = 0x02014b50;
 const LOCAL_SIG = 0x04034b50;
 const EOCD_SEARCH = 65557;
+const UTF8_NAME = 0x800;
+// Code page 437, bytes 0x80 to 0xFF: the ZIP name encoding when flag bit 11 is not set.
+const CP437_HIGH = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0";
+
+/** Bit 11 says UTF-8. Without it, many tools still write UTF-8, so valid UTF-8 is read as such, else code page 437. */
+function entryName(raw, flags) {
+  if (flags & UTF8_NAME) return new TextDecoder("utf-8").decode(raw);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(raw);
+  } catch {
+    return Array.from(raw, (b) => (b < 0x80 ? String.fromCharCode(b) : CP437_HIGH[b - 0x80])).join("");
+  }
+}
 
 /**
  * Read the central directory of a ZIP.
@@ -29,7 +42,6 @@ export function readZip(bytes) {
     throw new BookError("zip", "ZIP64 is not supported");
   }
   const entries = new Map();
-  const decoder = new TextDecoder("utf-8");
   let p = cdOffset;
   for (let n = 0; n < count; n++) {
     if (p + 46 > bytes.length || view.getUint32(p, true) !== CENTRAL_SIG) {
@@ -45,7 +57,7 @@ export function readZip(bytes) {
     if (compressedSize === 0xffffffff || size === 0xffffffff || offset === 0xffffffff) {
       throw new BookError("zip", "ZIP64 is not supported");
     }
-    const name = decoder.decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    const name = entryName(bytes.subarray(p + 46, p + 46 + nameLen), flags);
     entries.set(name, {
       name,
       method: view.getUint16(p + 10, true),
@@ -59,17 +71,32 @@ export function readZip(bytes) {
   return entries;
 }
 
-/** @param {Uint8Array} data @returns {Promise<Uint8Array>} */
-export async function inflateRaw(data) {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+/**
+ * Inflate raw deflate data. Past `maxBytes` it stops and throws a RangeError, so a ZIP bomb never fills the memory.
+ * @param {Uint8Array} data @param {number} [maxBytes] @returns {Promise<Uint8Array>}
+ */
+export async function inflateRaw(data, maxBytes = Infinity) {
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const chunks = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > maxBytes) {
+      reader.cancel().catch(() => {});
+      throw new RangeError(`the data inflates past ${maxBytes} bytes`);
+    }
+    chunks.push(value);
+  }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
 /**
  * Read one entry's bytes.
  * @param {Uint8Array} bytes
  * @param {ZipEntry} entry
- * @param {{ inflate?: (data: Uint8Array) => Promise<Uint8Array> }} [options]
+ * @param {{ inflate?: (data: Uint8Array, maxBytes: number) => Promise<Uint8Array> }} [options]
  * @returns {Promise<Uint8Array>}
  */
 export async function unzip(bytes, entry, { inflate = inflateRaw } = {}) {
@@ -85,7 +112,7 @@ export async function unzip(bytes, entry, { inflate = inflateRaw } = {}) {
   if (entry.method === 0) out = data.slice();
   else if (entry.method === 8) {
     try {
-      out = await inflate(data);
+      out = await inflate(data, entry.size);
     } catch {
       throw new BookError("zip", `cannot inflate ${entry.name}`);
     }

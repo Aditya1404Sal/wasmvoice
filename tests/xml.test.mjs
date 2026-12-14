@@ -49,3 +49,19 @@ test("void elements never nest the siblings that follow", () => {
   const el = parseXml('<div><p>a<br>b<img src="x">c</p><p>d</p></div>');
   assert.deepEqual(children(el, "p").map(textOf), ["abc", "d"]);
 });
+
+test("a reference to NUL, a lone surrogate or no character at all reads as U+FFFD", () =>
+  assert.equal(textOf(parseXml("<p>a&#0;b&#xD800;c&#56320;d&#x110000;e</p>")), "a\uFFFDb\uFFFDc\uFFFDd\uFFFDe"));
+
+test("an attribute that is only \"=value\" skips no character after it", () => {
+  const el = parseXml('<body><p ="x">Hello</p><p>World</p></body>');
+  assert.deepEqual(descendants(el, "p").map(textOf), ["Hello", "World"]);
+});
+
+test("descendants of a very long or very deep document", () => {
+  const many = parseXml(`<body>${"<p>a</p>".repeat(200_000)}</body>`);
+  assert.equal(descendants(many, "p").length, 200_000);
+  const deep = parseXml(`<body>${"<div>".repeat(20_000)}<p>end</p>${"</div>".repeat(20_000)}</body>`);
+  assert.deepEqual(descendants(deep, "p").map(textOf), ["end"]);
+  assert.equal(descendants(deep, "div").length, 20_000);
+});

@@ -4,7 +4,8 @@ const enc = new TextEncoder();
 
 /**
  * Build a ZIP in memory.
- * @param {{ name: string, data: string | Uint8Array, store?: boolean, dataDescriptor?: boolean, encrypted?: boolean }[]} files
+ * @param {{ name: string, data: string | Uint8Array, store?: boolean, dataDescriptor?: boolean, encrypted?: boolean,
+ *   nameBytes?: Uint8Array }[]} files `nameBytes`: the name as written, without the UTF-8 flag (bit 11)
  * @returns {Uint8Array}
  */
 export function makeZip(files) {
@@ -15,9 +16,9 @@ export function makeZip(files) {
     const raw = typeof f.data === "string" ? enc.encode(f.data) : f.data;
     const method = f.store ? 0 : 8;
     const body = f.store ? raw : deflateRawSync(raw);
-    const name = enc.encode(f.name);
+    const name = f.nameBytes ?? enc.encode(f.name);
     const crc = crc32(raw);
-    const flags = 0x0800 | (f.dataDescriptor ? 0x0008 : 0) | (f.encrypted ? 0x0001 : 0);
+    const flags = (f.nameBytes ? 0 : 0x0800) | (f.dataDescriptor ? 0x0008 : 0) | (f.encrypted ? 0x0001 : 0);
 
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);

@@ -77,3 +77,31 @@ test("splitIntoParts cuts at a blank line, then a sentence end, then a space, th
   assert.deepEqual(splitIntoParts("aaaaaaaaaaaa", 5), ["aaaaa", "aaaaa", "aa"]);
   assert.equal(new BookError("empty", "x").name, "BookError");
 });
+
+test("a file that is not UTF-8 is read as Windows-1252 (Latin-1 Project Gutenberg files)", () => {
+  // "Café" with é = 0xE9, and quotes 0x93 and 0x94, as Windows-1252 writes them.
+  const latin = Uint8Array.from([0x43, 0x61, 0x66, 0xe9, 0x20, 0x93, 0x6f, 0x6b, 0x94, 0x2e]);
+  assert.equal(parseTxt(latin, { fileName: "l.txt" }).chapters[0].text, "Café “ok”.");
+  assert.equal(parseTxt(txt("Café “ok”."), { fileName: "u.txt" }).chapters[0].text, "Café “ok”.");
+});
+
+test("a heading line with its title on the next line is one chapter cut", () => {
+  const book = parseTxt(txt("CHAPTER I.\nThe Time Traveller\n\nIt was dark.\n\nCHAPTER II.\nThe Machine\n\nIt was light."), { fileName: "t.txt" });
+  assert.deepEqual(book.chapters.map((c) => c.title), ["CHAPTER I. The Time Traveller", "CHAPTER II. The Machine"]);
+  assert.equal(book.chapters[0].text, "CHAPTER I.\nThe Time Traveller\n\nIt was dark.");
+});
+
+test("a word after Chapter, Part or Book is no number: no chapter cut", () => {
+  for (const line of ["Book dim", "Part mix", "Part mix, part magic.", "CIVIL."]) {
+    const book = parseTxt(txt(`${line}\n\nOne.\n\nChapter 1\n\nTwo.\n\nChapter 2\n\nThree.`), { fileName: "w.txt" });
+    assert.deepEqual(book.chapters.map((c) => c.title), ["w", "Chapter 1", "Chapter 2"], line);
+  }
+  const numbered = parseTxt(txt("Part iv\n\nOne.\n\nBook Twelve\n\nTwo.\n\nChapter XL: The End\n\nThree."), { fileName: "n.txt" });
+  assert.deepEqual(numbered.chapters.map((c) => c.title), ["Part iv", "Book Twelve", "Chapter XL: The End"]);
+});
+
+test("runs of blank lines read like one blank line", () => {
+  const one = parseTxt(txt("A.\n\nB.\n\nC."), { fileName: "b.txt" });
+  const many = parseTxt(txt("A.\n\n\n\nB.\n \n\t\n\nC."), { fileName: "b.txt" });
+  assert.deepEqual(many.chapters, one.chapters);
+});

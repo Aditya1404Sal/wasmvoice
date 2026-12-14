@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readZip, unzip } from "../site/js/books/zip.js";
+import { inflateRaw, readZip, unzip } from "../site/js/books/zip.js";
 import { makeZip } from "./helpers/zip.mjs";
 
 const dec = (b) => new TextDecoder().decode(b);
@@ -45,4 +45,25 @@ test("the encrypted flag is reported, and reading such an entry is a drm error",
   const entry = readZip(zip).get("s.txt");
   assert.equal(entry.encrypted, true);
   await assert.rejects(unzip(zip, entry), { name: "BookError", code: "drm" });
+});
+
+test("a name without the UTF-8 flag is read as code page 437, unless it is valid UTF-8", () => {
+  // "Kapitel ü" in code page 437 (ü = 0x81), and the same name in UTF-8 written by a tool that sets no flag.
+  const cp437 = Uint8Array.from([..."Kapitel ".split("").map((c) => c.charCodeAt(0)), 0x81, ..."1.xhtml".split("").map((c) => c.charCodeAt(0))]);
+  const utf8 = new TextEncoder().encode("Kapitel ü2.xhtml");
+  const entries = readZip(makeZip([{ name: "", nameBytes: cp437, data: "x" }, { name: "", nameBytes: utf8, data: "y" }]));
+  assert.deepEqual([...entries.keys()], ["Kapitel ü1.xhtml", "Kapitel ü2.xhtml"]);
+});
+
+test("an entry that inflates past its size stops there and is refused", async () => {
+  const zip = makeZip([{ name: "bomb.xhtml", data: new Uint8Array(20_000_000) }]);
+  const entry = readZip(zip).get("bomb.xhtml");
+  let inflated = null;
+  const inflate = async (data, max) => {
+    inflated = await inflateRaw(data, max).catch((e) => e);
+    if (inflated instanceof Error) throw inflated;
+    return inflated;
+  };
+  await assert.rejects(unzip(zip, { ...entry, size: 1000 }, { inflate }), { name: "BookError", code: "zip" });
+  assert.ok(inflated instanceof RangeError, `the inflater gave ${inflated?.length ?? inflated} bytes`);
 });

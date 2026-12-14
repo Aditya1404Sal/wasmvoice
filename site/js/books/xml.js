@@ -8,7 +8,9 @@ function decode(s) {
   return s.replace(/&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, (whole, body) => {
     if (body[0] === "#") {
       const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-      return code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      // NUL, a lone surrogate or a number past U+10FFFF is no character.
+      const bad = !(code > 0 && code <= 0x10ffff) || (code >= 0xd800 && code <= 0xdfff);
+      return bad ? "\uFFFD" : String.fromCodePoint(code);
     }
     return Object.hasOwn(HTML_ENTITIES, body) ? HTML_ENTITIES[body] : whole;
   });
@@ -119,7 +121,8 @@ function readTag(text, i, stack) {
       }
     }
     if (aName) el.attrs[aName] = decode(value);
-    else j++;
+    // A nameless `="x"` has moved on already; only a stuck reader steps over a character.
+    else if (j === aStart) j++;
   }
   stack[stack.length - 1].children.push(el);
   if (!selfClose && !VOID.has(el.name.toLowerCase())) stack.push(el);
@@ -133,13 +136,21 @@ export const localName = (name) => name.slice(name.indexOf(":") + 1);
 export const children = (el, local) =>
   el.children.filter((c) => typeof c !== "string" && localName(c.name) === local);
 
-/** @param {XmlElement} el @param {string} local @returns {XmlElement[]} */
+/**
+ * In document order. A loop, not recursion, so a very deep or very long document fits.
+ * @param {XmlElement} el @param {string} local @returns {XmlElement[]}
+ */
 export function descendants(el, local) {
   const out = [];
-  for (const c of el.children) {
-    if (typeof c === "string") continue;
-    if (localName(c.name) === local) out.push(c);
-    out.push(...descendants(c, local));
+  const todo = [el];
+  while (todo.length) {
+    const node = todo.pop();
+    if (node !== el && localName(node.name) === local) out.push(node);
+    // The last child goes onto the stack first, so the first child comes out first.
+    for (let k = node.children.length - 1; k >= 0; k--) {
+      const c = node.children[k];
+      if (typeof c !== "string") todo.push(c);
+    }
   }
   return out;
 }
