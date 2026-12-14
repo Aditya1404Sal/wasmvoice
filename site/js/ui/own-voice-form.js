@@ -16,6 +16,7 @@ export function createOwnVoiceForm({ save }) {
   const description = $("own-description");
   const name = $("own-name");
   const saveButton = $("own-save");
+  const cancelButton = $("own-cancel");
   const status = $("own-status");
 
   /** The open form, null while it is hidden. @type {{ onDone: (voice: Voice | null) => void } | null} */
@@ -42,7 +43,9 @@ export function createOwnVoiceForm({ save }) {
   saveButton.onclick = async () => {
     const mine = form;
     if (!mine) return;
+    // Cancel waits for the save: the voice is saved either way.
     saveButton.disabled = true;
+    cancelButton.disabled = true;
     say("");
     try {
       const voice = await save({ name: name.value, description: chosenDescription() });
@@ -51,10 +54,10 @@ export function createOwnVoiceForm({ save }) {
       console.error(e);
       if (form === mine) say(messageFor(e), true);
     } finally {
-      if (form === mine) saveButton.disabled = false;
+      if (form === mine) saveButton.disabled = cancelButton.disabled = false;
     }
   };
-  $("own-cancel").onclick = () => close(null);
+  cancelButton.onclick = () => close(null);
 
   function hide() {
     form = null;
@@ -80,7 +83,7 @@ export function createOwnVoiceForm({ save }) {
       for (const { choice, select } of selects) select.value = choice.value;
       description.textContent = chosenDescription();
       name.value = DEFAULT_NAME;
-      saveButton.disabled = false;
+      saveButton.disabled = cancelButton.disabled = false;
       say("");
       pane.hidden = false;
     },

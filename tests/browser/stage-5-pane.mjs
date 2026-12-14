@@ -114,7 +114,7 @@ export const paneChecks = [
     name: "a narration blocks the book sample",
     timeout: 240_000,
     async run({ page, assert }) {
-      // The narration starts from the Text tool under the open pane, so the click on Hear lands while it works.
+      // The narration starts from the Text tool under the open pane: Hear is off before any click, and says why.
       await page.eval(`(() => {
         const text = document.getElementById("text");
         text.value = ${js([TEST_TEXT, TEST_TEXT, TEST_TEXT, TEST_TEXT].join("\n\n"))};
@@ -122,8 +122,8 @@ export const paneChecks = [
         document.getElementById("make").click();
       })()`);
       await page.waitFor(`document.getElementById("make").disabled`, { timeout: 10_000, what: "the narration to start" });
-      await page.click("#voice-hear");
-      await page.waitFor(`document.getElementById("voice-bar-note").textContent === ${js(BUSY)}`, { timeout: 10_000, what: "the busy message" });
+      await page.waitFor(`document.getElementById("voice-hear").disabled && document.getElementById("voice-bar-note").textContent === ${js(BUSY)}`,
+        { timeout: 10_000, what: "Hear off with the busy message" });
       assert.equal(await page.text("#voice-hear"), "Hear it read from your book");
       await page.waitFor(`!document.getElementById("make").disabled`, { timeout: 200_000, what: "the narration to end" });
       await page.waitFor(`${visible("voice-pane")}`, { timeout: 5000, what: "the pane to stay" }).catch(async () => {
@@ -133,6 +133,8 @@ export const paneChecks = [
         await page.click("#book-choose");
         await page.waitFor(visible("voice-pane"), { timeout: 10_000, what: "the pane of the book" });
       });
+      await page.waitFor(`!document.getElementById("voice-hear").disabled && ${js(BUSY)} !== document.getElementById("voice-bar-note").textContent`,
+        { timeout: 10_000, what: "Hear on again" });
     },
   },
   {

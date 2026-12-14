@@ -37,5 +37,5 @@ export const SAMPLES = {
 
 const primaryTag = (language) => String(language).toLowerCase().split(/[-_]/)[0];
 
-/** @param {string} language @returns {string} the sample of the language; the English one when there is none */
-export const sampleFor = (language) => SAMPLES[primaryTag(language)] ?? SAMPLES.en;
+/** @param {string} language @returns {string | null} the sample of the language; null when there is none */
+export const sampleFor = (language) => (Object.hasOwn(SAMPLES, primaryTag(language)) ? SAMPLES[primaryTag(language)] : null);

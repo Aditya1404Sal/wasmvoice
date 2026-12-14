@@ -11,7 +11,7 @@ import { chunkCounts, chapterFile } from "../jobs/convert-book.js";
 import { bookSampleText } from "../text/book-sample.js";
 import { resumePoint } from "../player/playback.js";
 import { createBookView, hasWork } from "./book-view.js";
-import { loadChoice, saveChoice, pickModel } from "./choice.js";
+import { loadChoice, saveChoice, pickModel } from "../voices/choice.js";
 
 const DOWNLOAD_URL_MS = 60_000;
 const PHONE_MESSAGE = "On a phone, the work pauses while the page is in the background. It goes on now.";
@@ -20,7 +20,7 @@ const $ = (id) => document.getElementById(id);
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
- * @typedef {import("./choice.js").Choice} Choice
+ * @typedef {import("../voices/choice.js").Choice} Choice
  * @param {{
  *   entryFor: (modelId: string) => import("../catalogue/catalogue.js").ModelEntry | undefined,
  *   catalogue: { models: import("../catalogue/catalogue.js").ModelEntry[] },
@@ -38,7 +38,7 @@ const $ = (id) => document.getElementById(id);
  *   checkSpace: (need: { model: number, output: number }, short: Error) => Promise<void>,
  *   showTool: (name: "books" | "text") => void,
  *   refreshLater: () => void,
- *   ownVoices?: () => import("./choice.js").OwnVoice[],
+ *   ownVoices?: () => import("../voices/choice.js").OwnVoice[],
  *   wakeLock?: ReturnType<typeof import("../device/wake-lock.js").createWakeLock>,
  *   listen: (input: { entry: import("../catalogue/catalogue.js").ModelEntry, language: string, voice: string, text?: string,
  *     signal: AbortSignal, onProgress: (progress: any) => void }) => Promise<{ wav: Uint8Array }>,
@@ -261,7 +261,7 @@ export function createBooksTool({
     for (const item of await shelf.list()) {
       if (item.kind !== "book" || item.state !== "choosing" || item.id === exceptId) continue;
       const picked = pickModel(catalogue, {
-        purpose: "book", language: item.language, deviceClass: deviceClass(), choice, ownVoices: ownVoices(),
+        language: item.language, deviceClass: deviceClass(), choice, ownVoices: ownVoices(),
         recommendation: recommendFor({ purpose: "book", language: item.language }),
       });
       if (!picked || (picked.modelId === item.modelId && picked.voice === item.voice)) continue;
@@ -321,8 +321,8 @@ export function createBooksTool({
     const device = deviceClass();
     const own = { modelId: item.modelId, voice: item.voice };
     const mine = ownVoices();
-    const picked = pickModel(catalogue, { purpose: "book", language, deviceClass: device, choice: own, ownVoices: mine, recommendation: { recommendedId: null } })
-      ?? pickModel(catalogue, { purpose: "book", language, deviceClass: device, choice, ownVoices: mine, recommendation: recommendFor({ purpose: "book", language }) });
+    const picked = pickModel(catalogue, { language, deviceClass: device, choice: own, ownVoices: mine, recommendation: { recommendedId: null } })
+      ?? pickModel(catalogue, { language, deviceClass: device, choice, ownVoices: mine, recommendation: recommendFor({ purpose: "book", language }) });
     // The list offers only languages that a model speaks; without one the lists go back.
     if (!picked) return refreshLater();
     await change(item, { ...picked, language });

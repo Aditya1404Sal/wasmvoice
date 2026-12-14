@@ -9,6 +9,7 @@
 
 export const DESCRIPTION_MAX = 300;
 const DEFAULT_NAME = "My voice";
+const LOST_AFTER_MS = 10 * 60_000;
 
 export class VoiceError extends Error {
   /** @param {"description" | "gone" | "model"} code */
@@ -75,12 +76,19 @@ export function createVoiceStore({ storage }) {
       return voice;
     },
 
-    /** Newest first; the same date sorts by id. A folder without a readable meta.json is skipped. */
-    async list() {
-      const ids = new Set();
-      for (const { path } of await storage.list("voices/")) ids.add(path.split("/")[1]);
-      const voices = (await Promise.all([...ids].filter(isName).map(get))).filter(Boolean);
-      return voices.sort((a, b) =>
+    /**
+     * Newest first; the same date sorts by id. A folder without a readable meta.json is skipped, and removed once
+     * all its files are older than 10 minutes: a remove stopped there, or (when newer) a voice is being written.
+     */
+    async list({ now = Date.now() } = {}) {
+      const files = await storage.list("voices/");
+      const ids = [...new Set(files.map((f) => f.path.split("/")[1]))].filter(isName);
+      const found = await Promise.all(ids.map(get));
+      for (const [i, id] of ids.entries()) {
+        const old = files.filter((f) => f.path.startsWith(dir(id))).every((f) => now - f.modified > LOST_AFTER_MS);
+        if (!found[i] && old) await storage.remove(`voices/${id}`).catch((e) => console.error(e));
+      }
+      return found.filter(Boolean).sort((a, b) =>
         a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     },
 

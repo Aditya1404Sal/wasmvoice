@@ -1,6 +1,6 @@
 // The person's model and voice for each purpose, and the model a text or a book starts with.
 import { defaultVoice, modelsFor, voicesFor } from "../catalogue/catalogue.js";
-import { voiceOptions } from "../voices/voice-options.js";
+import { voiceOptions } from "./voice-options.js";
 
 const ITEM = "wasmvoice.choice";
 
@@ -58,9 +58,9 @@ export function saveChoice(storage, purpose, { modelId, voice }) {
  * The stored choice when its model speaks the language on this device class (with its voice, else the model's
  * default voice for the language); otherwise the recommended model with its default voice.
  * @param {{ models: import("../catalogue/catalogue.js").ModelEntry[] }} catalogue
- * @param {{ purpose: "book" | "text", language: string, deviceClass: "computer" | "phone", choice: Choice | null,
+ * @param {{ language: string, deviceClass: "computer" | "phone", choice: Choice | null,
  *   recommendation: { recommendedId: string | null }, ownVoices?: OwnVoice[] }} options `recommendation` is recommend()
- *   for the same purpose and language; an own voice of the choice is kept while `ownVoices` has it
+ *   for the choice's purpose and the language; an own voice of the choice is kept while `ownVoices` has it
  * @returns {Choice | null} null when no model speaks the language
  */
 export function pickModel(catalogue, { language, deviceClass, choice, recommendation, ownVoices = [] }) {

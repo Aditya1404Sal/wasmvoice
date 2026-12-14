@@ -90,7 +90,7 @@ async function start() {
   const ensureModel = (model, options) => store.ensure(model, options);
   // The person's own voices (voices/ in OPFS): voices described in words.
   const voiceStore = createVoiceStore({ storage });
-  /** @type {import("./ui/choice.js").OwnVoice[]} the store's list, read at start and after a change */
+  /** @type {import("./voices/choice.js").OwnVoice[]} the store's list, read at start and after a change */
   let ownVoices = await voiceStore.list().catch((e) => {
     console.error(e);
     return [];
@@ -153,7 +153,7 @@ async function start() {
   const hideTools = () => { for (const key of Object.keys(panes)) panes[key].hidden = true; };
   // body.pane-open: on a phone the mini player hides while the voice pane is open.
   const voicePane = createVoicePane({
-    catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice,
+    catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice, shortJobRuns: () => work !== null,
     onOpen: () => { manage.hide(); hideTools(); document.body.classList.add("pane-open"); },
     onClose: () => showTool(current),
   });
@@ -219,13 +219,23 @@ async function start() {
   /** "Describe a voice": the voice store saves the description; the lists show the new voice. */
   async function saveVoice(input) {
     const voice = await voiceStore.add(input);
-    await refreshVoices();
+    // The voice is saved: a list that cannot be read now keeps the known voices and adds this one.
+    await refreshVoices(() => [voice, ...ownVoices]);
     return voice;
   }
 
-  /** Reads the voice list again; the Text tool, the shelf and the book view follow it. */
-  async function refreshVoices() {
-    ownVoices = await voiceStore.list();
+  /**
+   * Reads the voice list again; the Text tool, the shelf and the book view follow it.
+   * @param {() => typeof ownVoices} [fallback] the list to use when the store cannot be read; without it the error throws
+   */
+  async function refreshVoices(fallback) {
+    try {
+      ownVoices = await voiceStore.list();
+    } catch (e) {
+      if (!fallback) throw e;
+      console.error(e);
+      ownVoices = fallback();
+    }
     tool.voicesChanged();
     refreshLater();
   }
@@ -288,6 +298,7 @@ async function start() {
     work = new AbortController();
     workVoice = voice;
     intro.refresh();
+    voicePane.jobsChanged();
     const { signal } = work;
     tool.setBusy(true);
     tool.showStatus("Starting.");
@@ -323,6 +334,7 @@ async function start() {
       work = null;
       workVoice = null;
       intro.refresh();
+      voicePane.jobsChanged();
       tool.setBusy(false);
       refreshLater();
     }

@@ -6,12 +6,12 @@ import { fakeRunEngine, fakeAudio, fakeEncodeM4a } from "./helpers/fake-jobs.mjs
 import { oldClipMeta, writeOldClipVoice } from "./helpers/old-voices.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { createVoiceStore, VoiceError } from "../site/js/voices/voice-store.js";
-import { voiceOptions, voiceRun, isOwnVoice, ownVoiceId } from "../site/js/voices/voice-options.js";
+import { voiceOptions, voiceRun, isOwnVoice, ownVoiceId, takesDescription } from "../site/js/voices/voice-options.js";
 import { findModel, engineArgs } from "../site/js/catalogue/catalogue.js";
 import { narrate, makeSample } from "../site/js/text/narration.js";
 import { convertBook, chunkCounts } from "../site/js/jobs/convert-book.js";
 import { messageFor, VOICE_GONE } from "../site/js/ui/messages.js";
-import { hasVoice } from "../site/js/ui/choice.js";
+import { hasVoice } from "../site/js/voices/choice.js";
 import { unusableReason } from "../site/js/ui/book-view.js";
 
 const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
@@ -53,6 +53,11 @@ test("only OmniVoice offers a described voice", async () => {
     assert.ok(builtIn.length > 0);
   }
   assert.deepEqual(voiceOptions(omni, "en", [clip, text]).own, [{ id: `own:${text.id}`, label: "Deep", kind: "description" }]);
+});
+
+test("one rule says which model takes a described voice", () => {
+  assert.deepEqual(catalogue.models.filter(takesDescription).map((e) => e.id), [omni.id]);
+  assert.equal(takesDescription({ id: "x" }), false);
 });
 
 test("own voice ids", () => {

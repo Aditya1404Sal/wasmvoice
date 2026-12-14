@@ -115,6 +115,18 @@ test("an id with a slash or two dots is refused", async () => {
   assert.deepEqual(await storage.readJson("shelf/book/meta.json"), { title: "kept" });
 });
 
+test("list removes old folders without a readable meta.json, and keeps new ones", async () => {
+  const { store, storage } = setup();
+  const ok = await store.add(described);
+  // A remove that stopped after meta.json, and a damaged meta.json.
+  await storage.append("voices/lost/state.bin", new Uint8Array(10));
+  await storage.append("voices/bad/meta.json", new TextEncoder().encode("{oops"));
+  assert.deepEqual((await store.list()).map((v) => v.id), [ok.id]);
+  assert.equal((await storage.list("voices/")).length, 3, "a folder that may be written now stays");
+  await store.list({ now: Date.now() + 11 * 60_000 });
+  assert.deepEqual((await storage.list("voices/")).map((f) => f.path), [`voices/${ok.id}/meta.json`]);
+});
+
 test("remove takes meta.json first and leaves no empty folder", async () => {
   const fake = createFakeStorage();
   const removed = [];

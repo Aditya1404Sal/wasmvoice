@@ -11,6 +11,9 @@ export const ownVoiceId = (voiceId) => voiceId.slice(OWN.length);
 /** A voice described in words; a voice made from a recording (kind "clip") is never spoken with. */
 const isDescribed = (voice) => voice?.kind === "description";
 
+/** True for a model that speaks with a described voice (OmniVoice). */
+export const takesDescription = (entry) => entry.features?.design === true;
+
 /**
  * @param {any} entry @param {string} language
  * @param {{ id: string, name: string, kind: "clip" | "description" }[]} ownVoices
@@ -18,7 +21,7 @@ const isDescribed = (voice) => voice?.kind === "description";
  *   for a model that takes a description (OmniVoice)
  */
 export function voiceOptions(entry, language, ownVoices) {
-  const own = entry.features?.design ? ownVoices.filter(isDescribed) : [];
+  const own = takesDescription(entry) ? ownVoices.filter(isDescribed) : [];
   return {
     builtIn: voicesFor(entry, language),
     own: own.map((v) => ({ id: OWN + v.id, label: v.name, kind: v.kind })),
@@ -36,6 +39,6 @@ export async function voiceRun({ entry, language, voiceId, files, voiceStore }) 
   const id = ownVoiceId(voiceId);
   const voice = await voiceStore?.get(id);
   if (!isDescribed(voice)) throw new VoiceError("gone", `No such voice: ${id}`);
-  if (!entry.features?.design) throw new VoiceError("model", "This model cannot use this voice.");
+  if (!takesDescription(entry)) throw new VoiceError("model", "This model cannot use this voice.");
   return { files, args: [...engineArgs(entry, { language, voice: OWN_NAME, own: true }), "--instruct", voice.description] };
 }

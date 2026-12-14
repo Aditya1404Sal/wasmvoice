@@ -4,17 +4,18 @@ import { NarrationError } from "../text/narration.js";
 import { defaultLanguage, defaultVoice, findModel, languagesFor } from "../catalogue/catalogue.js";
 import { deviceClass } from "../features.js";
 import { voiceOptions } from "../voices/voice-options.js";
-import { loadChoice, saveChoice, pickModel, hasVoice } from "./choice.js";
+import { loadChoice, saveChoice, pickModel, hasVoice } from "../voices/choice.js";
 import { messageFor } from "./messages.js";
 import { languageName } from "./language-names.js";
+import { mb } from "./bytes.js";
 import { guessLanguage } from "../text/language-guess.js";
 
 const $ = (id) => document.getElementById(id);
 const GUESS_DELAY_MS = 500;
-const mb = (bytes) => Math.round(bytes / 1048576);
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
+ * @typedef {import("../voices/choice.js").Choice} Choice
  * @param {HTMLSelectElement} select gets the languages, sorted by their English names
  * @param {string[]} codes primary language tags
  */
@@ -28,7 +29,7 @@ export function fillLanguages(select, codes) {
 /**
  * @param {HTMLSelectElement} select gets the voices of the language, the default selected, and after them the
  *   person's voices that the model can use, under "Your voices"; empty when the entry does not speak the language
- * @param {ModelEntry} entry @param {string} language @param {import("./choice.js").OwnVoice[]} [ownVoices]
+ * @param {ModelEntry} entry @param {string} language @param {import("../voices/choice.js").OwnVoice[]} [ownVoices]
  */
 export function fillVoices(select, entry, language, ownVoices = []) {
   const { builtIn, own } = voiceOptions(entry, language, ownVoices);
@@ -58,7 +59,7 @@ export const modelLine = ({ loadedBytes, totalBytes }) => `Getting the voice mod
 /**
  * Connects the Text tool's elements in index.html. The model and voice come from the person's choice for texts,
  * else from the recommendation; a language that the model cannot speak takes them again (pickModel).
- * @param {{ catalogue: { models: ModelEntry[] }, storage: Storage, ownVoices?: () => import("./choice.js").OwnVoice[],
+ * @param {{ catalogue: { models: ModelEntry[] }, storage: Storage, ownVoices?: () => import("../voices/choice.js").OwnVoice[],
  *   recommendFor: (input: { purpose: "text", language: string }) => { recommendedId: string | null },
  *   openVoicePane: (options: { purpose: "text", language: string, current: { modelId: string, voice: string },
  *     onUse: (choice: { modelId: string, voice: string }) => void }) => void,
@@ -79,9 +80,11 @@ export function createTextTool({ catalogue, storage, ownVoices = () => [], recom
   let entry;
   // Kept here too: a storage that throws keeps the choice for this visit.
   let choice = loadChoice(storage, "text");
+  /** The voice picked in the list in this visit, with its model; it is the choice only on the chosen model. @type {Choice | null} */
+  let byHand = null;
 
   const pick = (code) => pickModel(catalogue, {
-    purpose: "text", language: code, deviceClass: device, choice, ownVoices: ownVoices(),
+    language: code, deviceClass: device, choice, ownVoices: ownVoices(),
     recommendation: recommendFor({ purpose: "text", language: code }),
   });
 
@@ -99,12 +102,12 @@ export function createTextTool({ catalogue, storage, ownVoices = () => [], recom
   // The list holds only languages that a model for this device class speaks, so the pick is never null here.
   useModel(pick(language.value));
 
-  /** The model is picked again for the language (the stored choice, else the recommendation); the voice stays when the same model has it. */
+  /** The model is picked again for the language (the stored choice, else the recommendation); a voice picked by hand stays when that model has it. */
   function languageChanged() {
     const picked = pick(language.value);
     if (!picked) return;
-    const keep = picked.modelId === entry.id && hasVoice(entry, language.value, voice.value, ownVoices());
-    useModel(keep ? { modelId: picked.modelId, voice: voice.value } : picked);
+    const keep = byHand && hasVoice(findModel(catalogue, picked.modelId), language.value, byHand.voice, ownVoices());
+    useModel(keep ? { modelId: picked.modelId, voice: byHand.voice } : picked);
   }
 
   // The guess follows the text until the person chooses a language by hand; an empty text starts it again.
@@ -128,7 +131,10 @@ export function createTextTool({ catalogue, storage, ownVoices = () => [], recom
     }, GUESS_DELAY_MS);
   });
   voice.onchange = () => {
-    choice = { modelId: entry.id, voice: voice.value };
+    byHand = { modelId: entry.id, voice: voice.value };
+    // A model that only stands in for the chosen one (another language, the recommendation) does not replace it.
+    if (choice?.modelId !== entry.id) return;
+    choice = byHand;
     saveChoice(storage, "text", choice);
   };
   $("change-voice").onclick = () => openVoicePane({
@@ -138,6 +144,7 @@ export function createTextTool({ catalogue, storage, ownVoices = () => [], recom
     current: { modelId: entry.id, voice: voice.value },
     onUse: (picked) => {
       choice = picked;
+      byHand = null;
       saveChoice(storage, "text", picked);
       useModel(picked);
     },
@@ -160,6 +167,8 @@ export function createTextTool({ catalogue, storage, ownVoices = () => [], recom
 
     /** The device score is known now (the intro): the model again, from the choice or the new recommendation. */
     deviceKnown() {
+      // A voice picked by hand stays; a new recommendation does not swap it.
+      if (byHand?.modelId === entry.id) return;
       const picked = pick(language.value);
       if (picked) useModel(picked);
     },

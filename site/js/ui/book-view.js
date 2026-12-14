@@ -21,7 +21,7 @@ const CANNOT_SPEAK = "This voice cannot speak the language of this book. Choose 
  * person's voices (a voice made from a recording counts as gone), or its model does not speak the book's language
  * (a stage 2 Chinese book stored with Supertonic 3). A ready book needs no voice: a gone voice is no reason.
  * @param {ShelfItem} item @param {ModelEntry | undefined} model
- * @param {import("./choice.js").OwnVoice[]} [ownVoices] the person's voices @returns {string | null}
+ * @param {import("../voices/choice.js").OwnVoice[]} [ownVoices] the person's voices @returns {string | null}
  */
 export function unusableReason(item, model, ownVoices = []) {
   const known = model && (model.voices.some((v) => v.id === item.voice) ||
@@ -93,7 +93,7 @@ function markText(chapter, live) {
  *   onDownload: (item: ShelfItem) => Promise<void>, onRemove: (item: ShelfItem) => void,
  *   onPlay: (item: ShelfItem, chapter: number) => void, onRetry: (item: ShelfItem, chapter: number) => void,
  *   onRetryAll: (item: ShelfItem) => void, onVoice: (item: ShelfItem, voice: string) => void, onLanguage: (item: ShelfItem, language: string) => void,
- *   onChangeVoice: (item: ShelfItem) => void, onChoose: (item: ShelfItem) => void, onStart: (item: ShelfItem) => void, ownVoices?: () => import("./choice.js").OwnVoice[],
+ *   onChangeVoice: (item: ShelfItem) => void, onChoose: (item: ShelfItem) => void, onStart: (item: ShelfItem) => void, ownVoices?: () => import("../voices/choice.js").OwnVoice[],
  *   wakeLock?: { supported: boolean, enabled: () => boolean, setEnabled: (on: boolean) => Promise<void> } }} handlers
  *   `ownVoices` gives the person's voices as they are now
  */
@@ -106,6 +106,7 @@ export function createBookView({
   const book = $("book");
   const cover = $("book-cover");
   const voice = $("book-voice");
+  const voiceField = voice.closest("label");
   const language = $("book-language");
   const progress = $("book-progress");
   const pause = $("book-pause");
@@ -246,10 +247,11 @@ export function createBookView({
       }
       language.value = item.language;
 
-      // The book's own model; a model or voice that left the catalogue leaves an empty voice list.
+      // The book's own model. A model that left the catalogue has no voices to list: Change voice is the way on.
       const model = entryFor(item.modelId);
       const mine = ownVoices();
       const reason = unusableReason(item, model, mine);
+      voiceField.hidden = !model;
       $("book-model").textContent = model?.name ?? "";
       if (model) {
         fillVoices(voice, model, item.language, mine);

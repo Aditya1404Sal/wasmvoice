@@ -6,14 +6,17 @@
 import { defaultVoice, filesFor, languagesFor, primary } from "../catalogue/catalogue.js";
 import { conversionSeconds } from "../device/speeds.js";
 import { deviceClass } from "../features.js";
-import { voiceOptions } from "../voices/voice-options.js";
+import { sampleFor } from "../text/samples.js";
+import { takesDescription, voiceOptions } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
-import { messageFor } from "./messages.js";
+import { BUSY, messageFor } from "./messages.js";
+import { megabytes } from "./bytes.js";
 import { fillLanguages, modelLine } from "./text-tool.js";
 import { createOwnVoiceForm } from "./own-voice-form.js";
 
 const $ = (id) => document.getElementById(id);
 const NO_DESCRIBED_VOICE = "This model cannot use a described voice.";
+const NO_SAMPLE = "No sample sentence for this language. Hear it read from your book instead.";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -28,12 +31,12 @@ function el(tag, className, text) {
   return node;
 }
 
-const megabytes = (files) => `${Math.round(files.reduce((n, f) => n + f.bytes, 0) / 1048576)} MB`;
+const bytesOf = (files) => files.reduce((n, f) => n + f.bytes, 0);
 
 /** "850 MB" under 1000 MB, else "1.35 GB" (decimal units). */
 function sizeText(files) {
-  const mb = files.reduce((n, f) => n + f.bytes, 0) / 1e6;
-  return mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(2)} GB`;
+  const decimal = bytesOf(files) / 1e6;
+  return decimal < 1000 ? `${Math.round(decimal)} MB` : `${(decimal / 1000).toFixed(2)} GB`;
 }
 
 /** @param {Row} row */
@@ -60,14 +63,19 @@ function bookTime(seconds) {
  *   listen: (input: { entry: ModelEntry, language: string, voice: string, signal: AbortSignal,
  *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }>,
  *   clips?: { urlFor: (modelId: string, language: string, voiceId: string) => string | null },
- *   ownVoices?: () => import("./choice.js").OwnVoice[],
+ *   ownVoices?: () => import("../voices/choice.js").OwnVoice[],
  *   saveVoice: Parameters<typeof createOwnVoiceForm>[0]["save"],
+ *   shortJobRuns?: () => boolean,
  *   onOpen: () => void,
  *   onClose: () => void,
  * }} options `listen` makes the sample of a voice; `clips` gives the URL of a ready clip; `ownVoices` gives the person's
- *   voices as they are now; `saveVoice` adds one; `onOpen` hides the other panes; `onClose` shows the pane that was open before
+ *   voices as they are now; `saveVoice` adds one; `shortJobRuns` is true while a narration or a sample works;
+ *   `onOpen` hides the other panes; `onClose` shows the pane that was open before
  */
-export function createVoicePane({ catalogue, store, recommendFor, listen, clips = { urlFor: () => null }, ownVoices = () => [], saveVoice, onOpen, onClose }) {
+export function createVoicePane({
+  catalogue, store, recommendFor, listen, clips = { urlFor: () => null }, ownVoices = () => [], saveVoice, shortJobRuns = () => false,
+  onOpen, onClose,
+}) {
   const pane = $("voice-pane");
   const list = $("voice-rows");
   const audio = $("voice-audio");
@@ -144,7 +152,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
 
   /** The row's way to a described voice, or the sentence that the model cannot use one. */
   function ownLine(entry) {
-    if (!entry.features?.design) return el("p", "voice-no-own muted small", NO_DESCRIBED_VOICE);
+    if (!takesDescription(entry)) return el("p", "voice-no-own muted small", NO_DESCRIBED_VOICE);
     const p = el("p", "voice-own");
     p.append(button("voice-describe", "Describe a voice", () => openDescribeForm(entry)));
     return p;
@@ -202,7 +210,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
     licence.href = entry.licence.url;
     licence.target = "_blank";
     licence.rel = "noopener noreferrer";
-    const size = megabytes(filesFor(entry, defaultVoice(entry, language))) + (stored ? " · on this device" : "");
+    const size = megabytes(bytesOf(filesFor(entry, defaultVoice(entry, language)))) + (stored ? " · on this device" : "");
     const facts = el("p", "voice-facts muted small");
     facts.append(el("span", "voice-speed", speedText(row)), " · ", el("span", "voice-size", size), " · ",
       el("span", "voice-languages", languagesText(catalogue, entry)), " · ", licence);
@@ -249,10 +257,14 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
     primaryButton.disabled = !found;
     const offered = mode === "text" ? !!found && !clipOf(chosen) : !!found && !!shown?.bookSample;
     hear.hidden = !offered;
+    // Another short job holds the engine: the button is off and the bar says why.
+    const working = !!sample && !sample.url && !sample.chip;
+    const blocked = offered && !working && shortJobRuns();
+    if (!working) hear.disabled = blocked;
     if (!sample) hear.textContent = hearLabel();
     if (sample && !sample.chip) return;
-    note.textContent = "";
-    if (!found || (mode === "text" && !offered)) return;
+    note.textContent = blocked ? BUSY : "";
+    if (blocked || !found || (mode === "text" && !offered)) return;
     const stored = await store.isStored(found.row.entry, found.row.entry.voices.some((v) => v.id === chosen.voice) ? chosen.voice : defaultVoice(found.row.entry, language)).catch(() => false);
     if (mine !== barSeq || (sample && !sample.chip)) return;
     note.textContent = stored ? "" : `First use downloads ${sizeText(filesFor(found.row.entry, chosen.voice))}`;
@@ -278,6 +290,11 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
     }
     const found = rowsById.get(chosen?.modelId);
     if (!found) return;
+    // Listen reads the language's sample sentence; no other language stands in for it.
+    if (shown.mode === "text" && sampleFor(language) === null) {
+      note.textContent = NO_SAMPLE;
+      return;
+    }
     const { entry } = found.row;
     const mine = { controller: new AbortController(), url: null, chip: null };
     sample = mine;
@@ -307,7 +324,11 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
       audio.play().catch(() => {});
     } catch (e) {
       if (sample !== mine) return;
-      note.textContent = e?.name === "AbortError" ? "Stopped." : (console.error(e), messageFor(e));
+      if (e?.name === "AbortError") note.textContent = "Stopped.";
+      else {
+        console.error(e);
+        note.textContent = messageFor(e);
+      }
       sample = null;
       hear.textContent = hearLabel();
     } finally {
@@ -400,5 +421,9 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
       draw(mine).catch((e) => console.error(e));
     },
     hide,
+    /** A narration started or ended: the bar shows whether the sample can be made now. */
+    jobsChanged() {
+      if (!pane.hidden) renderBar();
+    },
   };
 }

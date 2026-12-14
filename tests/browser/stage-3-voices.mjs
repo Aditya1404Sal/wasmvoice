@@ -1,4 +1,4 @@
-// Stage 3 browser checks of "Choose a voice" in the Text tool (site/js/ui/voice-pane.js, choice.js).
+// Stage 3 browser checks of "Choose a voice" in the Text tool (site/js/ui/voice-pane.js, site/js/voices/choice.js).
 import { READY, js, openTextTool, poll, shelfRows, waitForEnd, watchStatus, withoutClips } from "./helpers.mjs";
 import { TEST_TEXT } from "./texts.mjs";
 

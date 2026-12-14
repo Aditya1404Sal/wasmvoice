@@ -34,24 +34,69 @@ const { REFERENCE_SCORE } = await import("../site/js/device/reference.js");
 const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
 const $ = (id) => document.getElementById(id);
 
-/** @returns {{ byHand: (code: string) => string, storage: Storage }} byHand picks a language and returns "model voice" of the next narration */
-function start(stored, ownVoices = []) {
+/**
+ * @param {{ recommended?: Record<string, string> }} [options] the recommended model of each language, in place of recommend()
+ * @returns {{ byHand: (code: string) => string, voiceByHand: (id: string) => string, tool: any, storage: Storage,
+ *   stored: () => any }} byHand picks a language and returns "model voice" of the next narration; voiceByHand picks a voice
+ */
+function start(stored, ownVoices = [], { recommended } = {}) {
   const store = new Map(stored ? [["wasmvoice.choice", JSON.stringify({ text: stored })]] : []);
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-  const recommendFor = ({ purpose, language }) =>
-    recommend(catalogue, { purpose, language, deviceClass: "computer", score: REFERENCE_SCORE, measured: {} });
+  const recommendFor = ({ purpose, language }) => (recommended
+    ? { recommendedId: recommended[language] ?? null }
+    : recommend(catalogue, { purpose, language, deviceClass: "computer", score: REFERENCE_SCORE, measured: {} }));
   let made = null;
-  createTextTool({ catalogue, storage, recommendFor, ownVoices: () => ownVoices, openVoicePane() {}, onMake: (x) => { made = x; }, onCancel() {} });
+  const tool = createTextTool({ catalogue, storage, recommendFor, ownVoices: () => ownVoices, openVoicePane() {}, onMake: (x) => { made = x; }, onCancel() {} });
+  const next = () => {
+    $("make").onclick();
+    return `${made.entry.id} ${made.voice}`;
+  };
   return {
+    tool,
     storage,
+    stored: () => JSON.parse(store.get("wasmvoice.choice") ?? "{}").text ?? null,
     byHand(code) {
       $("language").value = code;
       $("language").onchange();
-      $("make").onclick();
-      return `${made.entry.id} ${made.voice}`;
+      return next();
+    },
+    voiceByHand(id) {
+      $("voice").value = id;
+      $("voice").onchange();
+      return next();
     },
   };
 }
+
+test("a voice picked by hand on a model the person did not choose is not saved", () => {
+  const tool = start({ modelId: "kokoro-82m-q8", voice: "af_heart" });
+  // Kokoro cannot speak Korean: the recommendation stands in for it.
+  assert.equal(tool.byHand("ko"), "supertonic-3-f16 M1");
+  assert.equal(tool.voiceByHand("M2"), "supertonic-3-f16 M2");
+  assert.deepEqual(tool.stored(), { modelId: "kokoro-82m-q8", voice: "af_heart" });
+  assert.equal(tool.byHand("en"), "kokoro-82m-q8 af_heart");
+  // On the chosen model a voice picked by hand is the new choice.
+  assert.equal(tool.voiceByHand("af_bella"), "kokoro-82m-q8 af_bella");
+  assert.deepEqual(tool.stored(), { modelId: "kokoro-82m-q8", voice: "af_bella" });
+});
+
+test("the device score does not replace a voice picked by hand", () => {
+  const recommended = { en: "supertonic-3-f16" };
+  const tool = start(null, [], { recommended });
+  assert.equal(tool.byHand("en"), "supertonic-3-f16 M1");
+  assert.equal(tool.voiceByHand("F2"), "supertonic-3-f16 F2");
+  recommended.en = "kokoro-82m-q8";
+  tool.tool.deviceKnown();
+  $("make").onclick();
+  assert.equal(tool.voiceByHand("F2"), "supertonic-3-f16 F2");
+});
+
+test("a voice picked by hand stays on a new model that has it", () => {
+  const tool = start(null, [], { recommended: { en: "pocket-tts-en-q8", fr: "pocket-tts-fr-q8" } });
+  assert.equal(tool.byHand("en"), "pocket-tts-en-q8 alba");
+  assert.equal(tool.voiceByHand("marius"), "pocket-tts-en-q8 marius");
+  assert.equal(tool.byHand("fr"), "pocket-tts-fr-q8 marius");
+});
 
 test("no stored choice: English after Chinese is the recommendation again, not Kokoro", () => {
   const tool = start(null);

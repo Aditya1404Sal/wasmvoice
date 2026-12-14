@@ -45,6 +45,11 @@ test("a voice that is gone or that the model cannot use gets a plain sentence", 
   for (const [code, message] of Object.entries(cases)) assert.equal(messageFor(new VoiceError(code, "technical")), message, code);
 });
 
+test("a full device while a file is written gets a plain sentence, not the technical text", () => {
+  const full = new DOMException("The quota has been exceeded.", "QuotaExceededError");
+  assert.equal(messageFor(full), "There is not enough space on this device.");
+});
+
 test("the too-long text message points to a .txt file on the shelf", () => {
   assert.match(messageFor(new NarrationError("too-long", "x")), /Save the text as a \.txt file and drop it on the shelf under Audiobooks\./);
 });

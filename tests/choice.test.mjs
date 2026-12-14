@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { loadChoice, saveChoice, pickModel } from "../site/js/ui/choice.js";
+import { readdirSync, readFileSync } from "node:fs";
+import { loadChoice, saveChoice, pickModel } from "../site/js/voices/choice.js";
 import { recommend } from "../site/js/device/recommend.js";
 import { REFERENCE_SCORE } from "../site/js/device/reference.js";
 
@@ -19,7 +19,7 @@ const memoryStorage = () => {
 
 /** pickModel for a text, with the real recommendation of the device class. */
 const pick = ({ language = "en", deviceClass = "computer", choice = null, models = catalogue, ownVoices } = {}) => pickModel(models, {
-  purpose: "text", language, deviceClass, choice, ownVoices,
+  language, deviceClass, choice, ownVoices,
   recommendation: recommend(models, { purpose: "text", language, deviceClass, score: REFERENCE_SCORE, measured: {} }),
 });
 
@@ -110,5 +110,12 @@ test("a damaged value", () => {
     assert.equal(loadChoice(storage, "text"), null, damaged);
     assert.doesNotThrow(() => saveChoice(storage, "text", SUPERTONIC), damaged);
     assert.deepEqual(loadChoice(storage, "text"), SUPERTONIC, damaged);
+  }
+});
+
+test("the jobs import nothing from the page's ui folder", () => {
+  for (const name of readdirSync(new URL("../site/js/jobs/", import.meta.url))) {
+    const source = readFileSync(new URL(`../site/js/jobs/${name}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /from "\.\.\/ui\//, name);
   }
 });

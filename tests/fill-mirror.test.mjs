@@ -37,6 +37,11 @@ test("every language of Supertonic 3, Kokoro and PocketTTS has a sample of 60 to
     const n = [...text].length;
     assert.ok(n >= 60 && n <= 120, `${tag}: ${n} characters`);
   }
-  assert.equal(sampleFor("xx"), SAMPLES.en);
   assert.equal(sampleFor("fr-CA"), SAMPLES.fr);
+});
+
+test("a language with no sample sentence has none, not the English one", () => {
+  // Swahili: only OmniVoice speaks it.
+  assert.equal(sampleFor("sw"), null);
+  assert.equal(sampleFor("constructor"), null);
 });

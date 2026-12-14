@@ -11,12 +11,13 @@ const VOICE_MESSAGES = {
   model: "This model cannot use this voice. Choose another voice.",
 };
 
+export const BUSY = "A narration is working. Try again when it is done.";
 const DAMAGED = "The voice model file was damaged. Try again; it downloads again.";
 const MESSAGES = {
   empty: "Type or paste some text first.",
   "too-long": `This text is longer than ${TEXT_MAX_CHARS.toLocaleString("en-US")} characters. Save the text as a .txt file and drop it on the shelf under Audiobooks.`,
   language: "This voice cannot speak that language.",
-  busy: "A narration is working. Try again when it is done.",
+  busy: BUSY,
   quota: "There is not enough space on this device for the voice model.",
   space: "There is not enough space on this device to save this narration.",
   http: "The download stopped. Try again; it continues where it stopped.",
@@ -53,5 +54,7 @@ export function messageFor(error, { book = false } = {}) {
   if (error instanceof VoiceError && VOICE_MESSAGES[error.code]) return VOICE_MESSAGES[error.code];
   if (error instanceof EngineStartError) return "The voice engine could not start. Reload the page, then press Continue.";
   if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
+  // A storage write that found the device full (a voice, a narration file).
+  if (error?.name === "QuotaExceededError") return "There is not enough space on this device.";
   return `Something went wrong: ${error?.message ?? error}`;
 }
