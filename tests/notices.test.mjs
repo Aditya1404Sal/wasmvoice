@@ -52,8 +52,17 @@ test("the start page links to both pages", () => {
   const index = read("site/index.html");
   assert.ok(index.includes('href="/notices.html"') && index.includes('href="/privacy.html"'));
 });
-test("the notices name the permission rule for cloning a voice", () =>
-  assert.ok(pages.notices.includes("This is my own voice, or I have the permission of the speaker.")));
+test("the notices say that wasmvoice does not clone voices, and ask for no tick", () => {
+  assert.ok(pages.notices.includes("wasmvoice does not clone voices."));
+  assert.ok(pages.notices.includes("A voice you make is described in words. It copies no real person."));
+  assert.ok(pages.notices.includes("Personal use only, not for commercial use."));
+  for (const html of Object.values(pages)) assert.ok(!/tick|permission of the speaker/i.test(html));
+});
+test("the privacy page says that the site does not use the microphone", () => {
+  assert.ok(pages.privacy.includes("<li>The site does not use the microphone.</li>"));
+  assert.ok(pages.privacy.includes("<li>Your voices stay on this device. A voice is a description in words.</li>"));
+  assert.ok(!/recording|clip|transcript|Record/.test(pages.privacy));
+});
 test("Supertonic's licence text is in site/licenses and linked from the notices", () => {
   assert.ok(existsSync(new URL("site/licenses/supertonic-3-OpenRAIL-M.txt", root)));
   assert.ok(pages.notices.includes('href="/licenses/supertonic-3-OpenRAIL-M.txt"'));

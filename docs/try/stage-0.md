@@ -2,6 +2,8 @@
 
 Each line is one step and its expected result. If a step does not give the expected result, do not try a work-around: click `Copy results` and paste the results into the chat. After an error the page shows the engine's last log lines below the table.
 
+**(2026-12-14)** The lab no longer has `Voice clip`, `Own voice with PocketTTS` and `Own voice with OmniVoice`: the site makes no voice from a recording or a file. Skip Part A steps 14 to 16 and Part B step 9.
+
 ## Part A: the Mac, in Google Chrome
 
 1. In Terminal, run `cd ~/Desktop/wasmvoice && node tools/serve.mjs --mirror ~/Desktop/audiobook-spike/models`. Expected: it prints `wasmvoice: http://127.0.0.1:8590/` and keeps running.

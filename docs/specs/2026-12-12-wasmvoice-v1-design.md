@@ -31,6 +31,7 @@ A third tool, **timed narration from subtitles** (SRT or VTT in, one audio track
 5. A device test runs on the first visit. Its result is stored, and the site recommends a model for each purpose.
 6. The site narrates text in the language of the text, and offers only models that support that language.
 7. A person can use their own voice, with the models that support voice cloning.
+   - **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice.
 8. The site works in Chrome-type browsers that have the necessary features (section 3). It is tested on the owner's Mac and on his Android phone.
 
 ### Non-goals for the first version
@@ -51,6 +52,7 @@ A third tool, **timed narration from subtitles** (SRT or VTT in, one audio track
 - A book, a text or a voice recording goes to a server.
 - The site shows a speed that is not an estimate or a measurement for this device.
 - A person can clone a voice without the consent step.
+  - **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice.
 - The first load becomes heavy because of models that the person does not use.
 - The site makes income while it offers a non-commercial model, or hides a model's licence.
 
@@ -304,6 +306,7 @@ On the owner's Mac this gives Supertonic 3 for both purposes, and marks OmniVoic
 - **Voice from a description:** OmniVoice only (for example "female, young adult, moderate pitch"). **Designer's call:** in the first version this is a plain text field in the voice view of OmniVoice. (replaced 2026-12-14: see the next point)
 - **(2026-12-14, ruling P4-R15)** "Describe a voice" is a set of lists built from OmniVoice's own words: gender, age, pitch, style (normal or whisper) and an optional accent. The page joins the choices into the description, for example "female, young adult, moderate pitch". OmniVoice refuses any other word (for example "older"), so a plain text field would save voices that cannot speak.
 - **Your own voice (owner decision: in the first version):**
+  - **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice. The points below describe the removed version.
   - A person records approximately 15 seconds, or drops an audio clip. The page shows a text to read aloud.
   - The person must tick: "This is my own voice, or I have the permission of the speaker." Without the tick, the voice cannot be saved.
   - The clip is converted to the model's sample rate in the page. The voice is stored in `voices/` on the device and is never sent anywhere.
@@ -353,6 +356,7 @@ The owner checks these by hand, in Chrome on his Mac. The items with (phone) are
 7. A French EPUB: the catalogue offers only models that speak French, and the audio is French.
 8. The catalogue shows the four models with speed (estimate, then measured), size, languages and licence. OmniVoice shows "personal use only".
 9. Your own voice: a recording with the consent tick becomes a saved voice, and a text narration uses it with PocketTTS. Without the tick, the save button stays off.
+   - **(2026-12-14, owner decision)** The site offers only voices described in words. Cloning from a recording or a file is removed: a free site with no accounts cannot check consent, and the clones were very close to the real voice.
 10. Two books in the queue convert one after the other. A text narration that is started during a book conversion is ready in less than one minute. A book and its files can be removed, and the storage line changes.
 11. Safari or Firefox shows the "cannot run here" page.
 12. (phone) A short EPUB converts with a small model, plays, and downloads. Or, if the phone does not have the necessary features, it shows the clear message.
