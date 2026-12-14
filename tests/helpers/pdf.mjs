@@ -1,6 +1,23 @@
 const esc = (s) => String(s).replace(/[\\()]/g, "\\$&");
 
 /**
+ * A page's text content shaped like pdf.js `getTextContent()`: one item per run, in a sans or a mono font.
+ * @param {{ str: string, x: number, y: number, size?: number, mono?: boolean, width?: number, rotate?: boolean }[]} runs
+ * @returns {{ items: object[], styles: Record<string, { fontFamily: string }> }}
+ */
+export function textContent(runs) {
+  const items = runs.map(({ str, x, y, size = 12, mono = false, width, rotate = false }) => ({
+    str,
+    transform: rotate ? [0, size, -size, 0, x, y] : [size, 0, 0, size, x, y],
+    width: width ?? str.length * size * (mono ? 0.6 : 0.5),
+    height: size,
+    fontName: mono ? "f_mono" : "f_sans",
+    hasEOL: false,
+  }));
+  return { items, styles: { f_sans: { fontFamily: "sans-serif" }, f_mono: { fontFamily: "monospace" } } };
+}
+
+/**
  * Build a minimal PDF 1.4 in memory: Helvetica text, an optional outline and Info title, a correct xref.
  * `pages` holds the text lines of each page; `outline` items point to a 0-based page. Text is ASCII (Latin-1).
  * `noText` makes pages with only a drawn rectangle.
