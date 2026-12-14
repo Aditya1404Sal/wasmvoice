@@ -39,6 +39,7 @@ const $ = (id) => document.getElementById(id);
  *   showTool: (name: "books" | "text") => void,
  *   refreshLater: () => void,
  *   ownVoices?: () => import("./choice.js").OwnVoice[],
+ *   wakeLock?: ReturnType<typeof import("../device/wake-lock.js").createWakeLock>,
  *   listen: (input: { entry: import("../catalogue/catalogue.js").ModelEntry, language: string, voice: string, text?: string,
  *     signal: AbortSignal, onProgress: (progress: any) => void }) => Promise<{ wav: Uint8Array }>,
  * }} options `selection` is the page's selected item, shared with app.js; a newer `seq` ends an older selection.
@@ -47,7 +48,7 @@ const $ = (id) => document.getElementById(id);
  */
 export function createBooksTool({
   entryFor, catalogue, storage, recommendFor, openVoicePane, fallback, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, listen,
-  ownVoices = () => [],
+  ownVoices = () => [], wakeLock = null,
 }) {
   /** @type {Map<string, import("../jobs/convert-book.js").BookProgress>} the newest progress of a book in work */
   const live = new Map();
@@ -59,7 +60,7 @@ export function createBooksTool({
   let choice = loadChoice(storage, "book");
 
   const view = createBookView({
-    entryFor, catalogue, ownVoices,
+    entryFor, catalogue, ownVoices, wakeLock,
     onPause: (item) => queue.pause(item.id).catch(showError),
     onContinue: (item) => goOn(item).catch(showError),
     onDownload: (item) => download(item).catch(showError),

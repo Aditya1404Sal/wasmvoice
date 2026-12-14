@@ -13,6 +13,7 @@ import { narrate, makeSample, checkText, spaceNeeded, NarrationError } from "./t
 import { sampleFor } from "./text/samples.js";
 import { convertBook } from "./jobs/convert-book.js";
 import { createJobQueue } from "./jobs/queue.js";
+import { createWakeLock } from "./device/wake-lock.js";
 import { renderUnsupported } from "./ui/unsupported.js";
 import { createTextTool } from "./ui/text-tool.js";
 import { createShelfView } from "./ui/shelf-view.js";
@@ -119,11 +120,16 @@ async function start() {
   let workVoice = null;
   let rendered = 0;
 
+  const wakeLock = createWakeLock();
   const queue = createJobQueue({
     shelf,
     convertBook: (id, options) => convertBook({ id, deps: bookDeps, ...options }),
     runExclusive: (fn) => navigator.locks.request(LOCK, fn),
-    onChange: (change) => { books.onQueueChange(change); intro.refresh(); },
+    onChange: (change) => {
+      books.onQueueChange(change);
+      intro.refresh();
+      wakeLock.setConverting(queue.converting() !== null);
+    },
   });
 
   // A function patch in the shelf's per-book chain: the converter's checkpoints in the same book stay.
@@ -153,7 +159,7 @@ async function start() {
   });
   const books = createBooksTool({
     entryFor, catalogue, storage: localStorage, recommendFor, openVoicePane: voicePane.openVoicePane, fallback: BOOK_FALLBACK,
-    shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, ownVoices: () => ownVoices, listen,
+    shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, ownVoices: () => ownVoices, listen, wakeLock,
   });
 
   const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));

@@ -2,5 +2,6 @@
 // this one file, so they share one Chrome.
 import { chooseChecks } from "./stage-5-choose.mjs";
 import { paneChecks } from "./stage-5-pane.mjs";
+import { wakeChecks } from "./stage-5-wake.mjs";
 
-export const checks = [...chooseChecks, ...paneChecks];
+export const checks = [...chooseChecks, ...paneChecks, ...wakeChecks];
