@@ -22,11 +22,14 @@ const LISTING_MIN_CHARS = 30;
 /** A book's own text without the characters the markers use, so none of them is taken for a marker. */
 export const stripMarks = (text) => text.replace(MARKS, "");
 
-/** A listing has a letter or digit, and 2 non-blank lines or 30 non-space characters. @param {string[]} lines */
-export function isListing(lines) {
-  const chars = lines.join("").replace(/\s/g, "");
-  const enough = lines.filter((l) => l.trim()).length >= LISTING_MIN_LINES || chars.length >= LISTING_MIN_CHARS;
-  return enough && /[\p{L}\p{N}]/u.test(chars);
+/** A listing has a letter or digit; a drawing or a scene break such as `* * *` is none. @param {string[]} lines */
+export const isListing = (lines) => /[\p{L}\p{N}]/u.test(lines.join(""));
+
+/** A listing counts toward a programming book with 2 non-blank lines or 30 non-space characters, and code symbols. */
+function countsAsCode(lines) {
+  const enough = lines.filter((l) => l.trim()).length >= LISTING_MIN_LINES
+    || lines.join("").replace(/\s/g, "").length >= LISTING_MIN_CHARS;
+  return enough && isListing(lines) && looksLikeCode(lines);
 }
 
 /** @param {string[]} lines @returns {string} */
@@ -61,7 +64,7 @@ const plainRows = (body) =>
   plainSentences(body.split("\n").map((row) => row.replace(HEADER, "").split(CELL).filter((cell) => cell.trim()).join(" ")));
 
 /**
- * A book with fewer than 3 code-like listings (each one a listing by `isListing`) is not a programming book:
+ * A book with fewer than 3 code-like listings (see `countsAsCode`) is not a programming book:
  * its listings become plain text and its inline code plain words. Tables stay, unless `plainTables`
  * (tables found by layout) makes them plain rows.
  * @param {{ title: string, text: string }[]} chapters
@@ -73,7 +76,7 @@ export function codeOnlyInProgrammingBooks(chapters, { plainTables = false } = {
   for (const { text } of chapters) {
     for (const m of text.matchAll(LISTING)) {
       const lines = m[1].split("\n");
-      if (isListing(lines) && looksLikeCode(lines)) listings++;
+      if (countsAsCode(lines)) listings++;
     }
   }
   if (listings >= PROGRAMMING_BOOK_LISTINGS) return chapters;

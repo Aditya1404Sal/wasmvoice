@@ -245,7 +245,7 @@ function extractBlocks(root, css) {
         registerIds(child);
       } else walk(child);
     };
-    // The code blocks one after the other; too little to be a listing, they are read as text.
+    // The code blocks one after the other; with no letter or digit (empty, or `* * *`) they are read as text.
     let run = null;
     const endRun = () => {
       if (run && isListing(run.lines)) blocks.push(markListing(run.lines));

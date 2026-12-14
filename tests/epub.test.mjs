@@ -345,3 +345,17 @@ test("nested table cells keep a space between them", async () => {
   const text = await table("<tr><td>a</td><td><table><tr><td>p</td><td>q</td></tr></table></td></tr><tr><td>c</td><td>d</td></tr>");
   assert.equal(text, markTable({ header: null, rows: [["a", "p q"], ["c", "d"]] }));
 });
+
+test("a one-line code element is a listing in a programming book", async () => {
+  const pre = chapterText(await codeBook('<p>Intro.</p><pre>{"id": "42"}</pre><p>After.</p>'));
+  assert.ok(pre.includes(markListing(['{"id": "42"}'])), pre);
+  const row = '<table class="processedcode"><tr><td class="codeinfo"></td><td class="codeline">{"id": "42"}</td></tr></table>';
+  const table = chapterText(await codeBook(`<p>Intro.</p>${row}<p>After.</p>`, ".codeline, .codeinfo { font-family: UbuntuMono }"));
+  assert.ok(table.includes(markListing(['{"id": "42"}'])), table);
+});
+
+test("three short one-line listings do not make a programming book", async () => {
+  const html = "<p>One.</p><pre>val x = f(1)</pre><p>Two.</p><pre>val y = g(2)</pre><p>Three.</p><pre>val z = h(3)</pre>";
+  const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html }] }));
+  assert.equal(chapterText(book), "One.\n\nval x = f(1).\n\nTwo.\n\nval y = g(2).\n\nThree.\n\nval z = h(3).");
+});
