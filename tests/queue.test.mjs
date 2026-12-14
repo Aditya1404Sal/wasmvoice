@@ -698,3 +698,207 @@ test("a storage error inside release does not stop the next book from starting",
   await assert.rejects(queue.release(), /a storage read failed/);
   await until({ B: "ready" });
 });
+
+/** A book of `count` chapters on a fake shelf, and a queue that runs the real convertBook with `deps` over fakes. */
+async function realQueue({ count = 2, onChange = () => {}, ...extra } = {}) {
+  const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
+  const entry = { ...catalogue.models.find((m) => m.id === "supertonic-3-f16"), referenceSpeed: 0.001 };
+  const storage = createFakeStorage();
+  const shelf = createShelf(storage);
+  const chapters = Array.from({ length: count }, (_, i) => ({ title: `C${i + 1}`, text: "A.\n\nBb." }));
+  const item = await shelf.addBook({
+    book: { title: "B", author: "", language: "en", cover: null, chapters },
+    language: "en", modelId: entry.id, voice: "M1", chunkCounts: chapters.map(() => 2),
+  });
+  const audio = fakeAudio();
+  const deps = {
+    shelf, entryFor: () => entry, ensureModel: async () => [], runEngine: fakeRunEngine({ sampleRate: entry.sampleRate }),
+    openSegmentEncoder: audio.openSegmentEncoder, joinSegments: audio.joinSegments, ...extra,
+  };
+  const changes = [];
+  const queue = createJobQueue({
+    shelf, convertBook: (id, o) => convertBook({ id, deps, ...o }),
+    onChange: (change) => { changes.push(change); onChange(change); },
+  });
+  const stored = () => shelf.get(item.id);
+  /** Waits until the book's state is `state`. */
+  const until = async (state) => {
+    for (let i = 0; i < 2000 && (await stored())?.state !== state; i++) await macrotask();
+    assert.equal((await stored())?.state, state);
+  };
+  return { id: item.id, shelf, storage, deps, queue, changes, stored, until };
+}
+
+test("a Pause during the model download stops the download, and Continue downloads on", async () => {
+  const signals = [];
+  let begun = () => {};
+  const downloading = new Promise((resolve) => { begun = resolve; });
+  const { id, queue, stored, until } = await realQueue({
+    ensureModel: (_model, { signal }) => {
+      signals.push(signal);
+      if (signals.length > 1) return Promise.resolve([]);
+      begun();
+      // A download that only an abort ends, like a long one on a slow line.
+      return new Promise((_, reject) => signal.addEventListener("abort",
+        () => reject(new ModelStoreError("aborted", "download aborted")), { once: true }));
+    },
+  });
+  await queue.enqueueBook(id);
+  await downloading;
+  await queue.pause(id);
+  await until("paused");
+  assert.equal(queue.converting(), null);
+  assert.deepEqual((await stored()).chapters.map((c) => c.state), ["waiting", "waiting"]);
+  await queue.enqueueBook(id);
+  await until("ready");
+  assert.equal(signals.length, 2);
+});
+
+test("the same error twice in one chapter fails that chapter, and the book goes on", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const fakes = fakeAudio();
+  const { id, queue, changes, stored, until } = await realQueue({
+    joinSegments: async (input) => {
+      if (input.title === "C1") throw new Error("the disk is full");
+      return fakes.joinSegments(input);
+    },
+  });
+  await queue.enqueueBook(id);
+  await until("paused");
+  assert.deepEqual((await stored()).chapters.map((c) => c.state), ["waiting", "waiting"]);
+  // Continue: the same error in the same chapter.
+  await queue.enqueueBook(id);
+  await until("failed");
+  const { chapters } = await stored();
+  assert.deepEqual(chapters.map((c) => c.state), ["failed", "ready"]);
+  assert.equal(chapters[0].error, "the disk is full");
+  assert.equal(changes.filter((c) => c.error).length, 1, "the book's message shows once");
+});
+
+test("an engine that cannot start pauses the book again at each Continue, its chapters waiting", async () => {
+  const { id, queue, changes, stored, until } = await realQueue({
+    runEngine: async () => { throw new EngineRunError("no engine", null, [], false); },
+  });
+  for (let round = 1; round <= 2; round++) {
+    await queue.enqueueBook(id);
+    await until("paused");
+    await settle();
+    assert.deepEqual((await stored()).chapters.map((c) => c.state), ["waiting", "waiting"]);
+    assert.equal(changes.filter((c) => c.error instanceof EngineStartError).length, round);
+  }
+});
+
+/** Holds the storage write of a "waiting" state until `open()`, so a call can land while it is written. */
+function holdWaitingWrite(storage) {
+  const writeJson = storage.writeJson;
+  let open = () => {};
+  const gate = new Promise((resolve) => { open = resolve; });
+  let written = () => {};
+  const writing = new Promise((resolve) => { written = resolve; });
+  storage.writeJson = async (path, value) => {
+    if (value?.state === "waiting") {
+      written();
+      await gate;
+    }
+    return writeJson.call(storage, path, value);
+  };
+  return { open, writing };
+}
+
+test("a Pause while Continue writes the state keeps the book paused", async () => {
+  const { queue, storage, log, state } = await setup();
+  const hold = holdWaitingWrite(storage);
+  const enqueuing = queue.enqueueBook("A");
+  await hold.writing;
+  const pausing = queue.pause("A");
+  hold.open();
+  await Promise.all([enqueuing, pausing]);
+  await settle();
+  assert.equal(await state("A"), "paused");
+  assert.deepEqual(log, []);
+});
+
+test("a Remove while Continue writes the state removes the book without an error", async () => {
+  const { queue, storage, log, changes, state } = await setup();
+  const hold = holdWaitingWrite(storage);
+  const enqueuing = queue.enqueueBook("A");
+  await hold.writing;
+  const removing = queue.remove("A");
+  hold.open();
+  await Promise.all([enqueuing, removing]);
+  await settle();
+  assert.equal(await state("A"), undefined);
+  assert.equal(log.includes("A:0"), false);
+  assert.deepEqual(changes.filter((c) => c.error), []);
+});
+
+test("a Pause during a restart's reset keeps the book paused", async () => {
+  let open = () => {};
+  const gate = new Promise((resolve) => { open = resolve; });
+  let resetting = () => {};
+  const inReset = new Promise((resolve) => { resetting = resolve; });
+  const { queue, log, state } = await setup({ items: [itemOf("A", 0)] });
+  const restarting = queue.restart("A", async () => {
+    resetting();
+    await gate;
+  });
+  await inReset;
+  const pausing = queue.pause("A");
+  open();
+  await Promise.all([restarting, pausing]);
+  await settle();
+  assert.equal(await state("A"), "paused");
+  assert.deepEqual(log, []);
+});
+
+test("an AbortError that the queue did not cause pauses the book like any error", async () => {
+  const error = abortError();
+  const { queue, changes, until } = await setup({ fail: { A: error } });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ A: "paused", B: "ready" });
+  assert.ok(changes.some((c) => c.id === "A" && c.error === error), "the error reached onChange");
+});
+
+test("a lock request that fails rejects the waiting short jobs", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const shelf = createShelf(createFakeStorage());
+  const queue = createJobQueue({
+    shelf, convertBook: async () => "ready", runExclusive: async () => { throw new Error("no lock"); },
+  });
+  let outcome = "pending";
+  queue.runShort(async () => 1).then(() => { outcome = "resolved"; }, (e) => { outcome = e.message; });
+  await settle();
+  assert.equal(outcome, "no lock");
+});
+
+test("a pause write that fails after a book error is logged", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const { queue, storage, changes, until } = await setup({ fail: { A: new ModelStoreError("http", "x") } });
+  const writeJson = storage.writeJson;
+  const writeError = new Error("the disk is full");
+  storage.writeJson = async (path, value) => {
+    if (value?.state === "paused") throw writeError;
+    return writeJson.call(storage, path, value);
+  };
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ B: "ready" });
+  assert.ok(logged.mock.calls.some((call) => call.arguments.includes(writeError)), "the write error is logged");
+  assert.ok(changes.some((c) => c.id === "A" && c.error), "the book's own error still shows");
+});
+
+test("Try again on the book in work after another tab removed it does nothing", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let retried = null;
+  const { queue, storage, until } = await setup({
+    onRun: (id, run) => {
+      if (id !== "A" || run !== 0) return;
+      retried = storage.remove("shelf/A/meta.json").then(() => queue.enqueueBook("A"));
+    },
+  });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ B: "ready" });
+  await retried;
+});

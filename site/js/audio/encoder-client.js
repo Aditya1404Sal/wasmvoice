@@ -53,14 +53,14 @@ function startWorker(signal, onData, onError) {
 
 /**
  * Encodes mono 16-bit PCM to an M4A in a worker. The PCM buffer is transferred, so `pcm` is empty afterwards
- * (a view that does not own its whole buffer is copied first).
- * @param {{ sampleRate: number, pcm: Int16Array, title?: string, bitrate?: number, signal?: AbortSignal }} input
- * @returns {Promise<{ m4a: Uint8Array, seconds: number }>}
+ * (a view that does not own its whole buffer is copied first). With `wav`, the worker also builds the PCM's WAV.
+ * @param {{ sampleRate: number, pcm: Int16Array, title?: string, bitrate?: number, wav?: boolean, signal?: AbortSignal }} input
+ * @returns {Promise<{ m4a: Uint8Array, seconds: number, wav?: Uint8Array }>}
  */
-export function encodeM4a({ sampleRate, pcm, title, bitrate, signal }) {
+export function encodeM4a({ sampleRate, pcm, title, bitrate, wav, signal }) {
   return oneAnswer(signal, (post) => {
     const own = owned(pcm);
-    post({ type: "m4a", sampleRate, pcm: own, title, bitrate }, [own.buffer]);
+    post({ type: "m4a", sampleRate, pcm: own, title, bitrate, wav }, [own.buffer]);
   });
 }
 

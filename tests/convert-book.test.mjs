@@ -237,6 +237,14 @@ test("a language the voice cannot speak is refused before any work", async () =>
   assert.deepEqual(await shelf.get(item.id), item);
 });
 
+test("a model that left the catalogue says the voice is gone, before any work", async () => {
+  const { job, deps, modelCalls, engineCalls } = await setup();
+  deps.entryFor = () => undefined;
+  await assert.rejects(convertBook(job), { name: "VoiceError", code: "gone" });
+  assert.equal(modelCalls.length, 0);
+  assert.equal(engineCalls.length, 0);
+});
+
 test("an abort stops at once and closes the segment encoder", async () => {
   const during = new AbortController();
   const run = await setup({ onCall: () => during.abort() });
@@ -326,11 +334,11 @@ test("recordSpeed gets each chapter's audio and work, and speedFor plans the run
   assert.equal((await shelf.get(item.id)).state, "ready");
 });
 
-test("recordSpeed counts only the work times that are known", async () => {
-  const { deps, item } = await setup({ wallMs: (_run, line) => (line === 0 ? 400 : NaN) });
+test("recordSpeed skips a chapter unless every line of its runs reported its work time", async () => {
+  // A run for each chunk: chapter 1 is runs 0 to 2, chapter 2 is runs 3 and 4; run 2 reports no time.
+  const { deps, item } = await setup({ wallMs: (run) => (run === 2 ? NaN : 400) });
   const recorded = [];
-  deps.speedFor = () => 1000;
   deps.recordSpeed = (id, measure) => recorded.push(measure.workSeconds);
   await convertBook({ id: item.id, deps });
-  assert.deepEqual(recorded, [0.4, 0.4]);
+  assert.deepEqual(recorded, [0.8]);
 });

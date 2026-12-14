@@ -1,5 +1,5 @@
 // Module worker, one task for each worker. Every message has a type; any error is answered with { error }.
-//   { type: "m4a", sampleRate, pcm, title, bitrate? }           -> { m4a, seconds }
+//   { type: "m4a", sampleRate, pcm, title, bitrate?, wav? }     -> { m4a, seconds, wav? } (wav: true adds the PCM's WAV)
 //   { type: "segment", sampleRate }, then { type: "wav", wav } and { type: "silence", samples } in any number,
 //   then { type: "finish" }                                     -> { segment }
 //   { type: "join", segments: Blob[], sampleRate, title }       -> { m4a, seconds }
@@ -9,6 +9,7 @@ import { pcmToM4a } from "./m4a-encode.js";
 import { m4bParts } from "./m4b.js";
 import { createSegmentEncoder } from "./segment-encode.js";
 import { joinSegmentBytes } from "./segment.js";
+import { encodeWav } from "./wav.js";
 import { messageOf } from "../engine/run-controller.js";
 
 let segmentEncoder = null;
@@ -19,7 +20,12 @@ async function handle(data) {
   switch (data.type) {
     case "m4a": {
       const { m4a, seconds } = await pcmToM4a(data);
-      self.postMessage({ m4a, seconds }, [m4a.buffer]);
+      if (!data.wav) {
+        self.postMessage({ m4a, seconds }, [m4a.buffer]);
+        break;
+      }
+      const wav = encodeWav({ sampleRate: data.sampleRate, channels: 1, pcm: data.pcm });
+      self.postMessage({ m4a, seconds, wav }, [m4a.buffer, wav.buffer]);
       break;
     }
     case "segment":

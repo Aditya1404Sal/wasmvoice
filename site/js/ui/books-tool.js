@@ -67,6 +67,7 @@ export function createBooksTool({
     onRemove: (item) => remove(item).catch(showError),
     onPlay: (item, chapter) => playChapter(item, chapter).catch(showError),
     onRetry: (item, chapter) => retry(item, chapter).catch(showError),
+    onRetryAll: (item) => retryAll(item).catch(showError),
     onVoice: (item, voice) => change(item, { voice }).catch(showError),
     onLanguage: (item, language) => changeLanguage(item, language).catch(showError),
     onChangeVoice: (item) => chooseVoice(item),
@@ -134,6 +135,15 @@ export function createBooksTool({
   async function retry(item, chapter) {
     clearError(item.id);
     await shelf.updateChapter(item.id, chapter, { state: "waiting" });
+    await queue.enqueueBook(item.id);
+  }
+
+  /** Every failed chapter goes back to "waiting" in one write, and the book joins the queue once. */
+  async function retryAll(item) {
+    clearError(item.id);
+    await shelf.update(item.id, (latest) => ({
+      chapters: latest.chapters.map((c) => (c.state === "failed" ? { ...c, state: "waiting" } : c)),
+    }));
     await queue.enqueueBook(item.id);
   }
 

@@ -1,6 +1,7 @@
 // All engine work goes through one queue (spec 6.6): books one after the other in the order they were added,
 // and short jobs (text narrations) first, at the next run boundary of the book in work.
-import { abortError, isAbort, throwIfAborted } from "../text/narration.js";
+import { abortError, throwIfAborted } from "../text/narration.js";
+import { EngineStartError, messageOf } from "../engine/run-controller.js";
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
@@ -20,7 +21,7 @@ const before = (a, b) => a.createdAt < b.createdAt || (a.createdAt === b.created
 /**
  * @param {{
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
- *   convertBook: (id: string, options: { signal: AbortSignal, betweenRuns: () => Promise<"go" | "pause">,
+ *   convertBook: (id: string, options: { signal: AbortSignal, pauseSignal: AbortSignal, betweenRuns: () => Promise<"go" | "pause">,
  *     onProgress: (progress: BookProgress) => void }) => Promise<"ready" | "failed" | "paused">,
  *   runExclusive?: (fn: () => Promise<void>) => Promise<void>,
  *   onChange?: (change: QueueChange) => void,
@@ -32,9 +33,10 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
   /** @type {{ job: (signal?: AbortSignal) => Promise<any>, signal?: AbortSignal, resolve: Function, reject: Function, onAbort: () => void }[]} */
   const shorts = [];
   /**
-   * `pauseAsked`: the person's Pause; `holdAsked`: the hold's pause; `holdTaken`: the hold's pause reached the boundary.
-   * @type {{ id: string, controller: AbortController, pauseAsked: boolean, holdAsked: boolean, holdTaken: boolean,
-   *   ended: Promise<void> } | null}
+   * `pauseAsked`: the person's Pause, which also aborts `pauser` (it stops a model download); `holdAsked`: the hold's
+   * pause; `holdTaken`: the hold's pause reached the boundary.
+   * @type {{ id: string, controller: AbortController, pauser: AbortController, pauseAsked: boolean, holdAsked: boolean,
+   *   holdTaken: boolean, ended: Promise<void> } | null}
    */
   let current = null;
   let running = false;
@@ -44,6 +46,22 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
   let heldPause = null;
   /** @type {Set<Promise<void>>} restarts and releases in progress; the loop takes no book until they have queued theirs again */
   const restarts = new Set();
+  /** @type {Map<string, { chapter: number, message: string }>} the error that last stopped a book in a chapter */
+  const lastStops = new Map();
+  /** @type {Map<string, Promise<void>>} books on their way into the queue (a state write, a restart); Pause and Remove wait */
+  const entering = new Map();
+
+  /** Runs `job` as the book's way into the queue. */
+  function enter(id, job) {
+    const run = job();
+    entering.set(id, run);
+    const done = () => { if (entering.get(id) === run) entering.delete(id); };
+    run.then(done, done);
+    return run;
+  }
+
+  /** Waits until the book's way into the queue has ended, also when it failed. */
+  const entered = (id) => entering.get(id)?.catch(() => {});
 
   const notify = (change) => {
     try {
@@ -59,9 +77,18 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
     return at >= 0;
   };
 
+  /** Puts a book among the waiting books in createdAt order, unless it is there. */
+  const join = (id, createdAt) => {
+    if (waiting.some((w) => w.id === id)) return;
+    const entry = { id, createdAt };
+    const at = waiting.findIndex((w) => before(entry, w));
+    waiting.splice(at < 0 ? waiting.length : at, 0, entry);
+  };
+
   /** Takes the book out of the queue; a book in work is aborted, and this waits until its job has ended. */
   async function stop(id) {
     dropWaiting(id);
+    lastStops.delete(id);
     const job = current?.id === id ? current : null;
     if (!job) return;
     job.controller.abort();
@@ -80,11 +107,35 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
     }
   }
 
+  /**
+   * Writes the state of a book that an error stopped: "paused", its converting chapter "waiting". The same error
+   * twice in one chapter (not an engine that cannot start) fails that chapter instead, and the book goes on.
+   * @returns {Promise<{ item: ShelfItem, failed: boolean }>} `failed`: the chapter failed
+   */
+  async function writeStop(id, error, job) {
+    const message = messageOf(error);
+    let failed = false;
+    const item = await shelf.update(id, (latest) => {
+      const at = latest.chapters.findIndex((c) => c.state === "converting");
+      const counted = at >= 0 && !(error instanceof EngineStartError);
+      const last = lastStops.get(id);
+      failed = counted && last?.chapter === at && last.message === message;
+      if (counted && !failed) lastStops.set(id, { chapter: at, message });
+      else lastStops.delete(id);
+      if (!failed) return pausedBook(latest);
+      return {
+        state: job.pauseAsked ? "paused" : "waiting",
+        chapters: latest.chapters.map((c, i) => (i === at ? { ...c, state: "failed", error: message } : c)),
+      };
+    });
+    return { item, failed };
+  }
+
   async function runBook(id) {
     let end = () => {};
     const job = {
-      id, controller: new AbortController(), pauseAsked: false, holdAsked: false, holdTaken: false,
-      ended: new Promise((resolve) => { end = resolve; }),
+      id, controller: new AbortController(), pauser: new AbortController(), pauseAsked: false, holdAsked: false,
+      holdTaken: false, ended: new Promise((resolve) => { end = resolve; }),
     };
     const { signal } = job.controller;
     current = job;
@@ -95,6 +146,7 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
       throwIfAborted(signal);
       await convertBook(id, {
         signal,
+        pauseSignal: job.pauser.signal,
         betweenRuns: async () => {
           await runShorts();
           if (job.pauseAsked) return "pause";
@@ -106,10 +158,17 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
         onProgress: (progress) => notify({ id, progress }),
       });
     } catch (e) {
-      // An aborted job was stopped by remove or restart, which set its state themselves.
-      if (!isAbort(e) && !signal.aborted) {
-        error = e;
-        await shelf.update(id, pausedBook).catch(() => {});
+      // A job that the queue aborted was stopped by remove or restart, which set its state themselves.
+      if (!signal.aborted) {
+        const stopped = await writeStop(id, e, job).catch((writeError) => {
+          console.error(writeError);
+          return null;
+        });
+        if (stopped?.failed) {
+          // Like a chapter that the engine failed: the chapter keeps the reason, the other chapters go on.
+          console.error(e);
+          if (stopped.item.state === "waiting" && !signal.aborted) join(id, stopped.item.createdAt);
+        } else error = e;
       }
     }
     current = null;
@@ -144,31 +203,38 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
     Promise.resolve()
       .then(() => runExclusive(loop))
       .catch((e) => {
-        // The loop catches the errors of its jobs; this is the lock failing.
+        // The loop catches the errors of its jobs; this is the lock failing. The short jobs that wait fail with it.
         running = false;
         console.error(e);
+        for (const short of shorts.splice(0)) {
+          short.signal?.removeEventListener("abort", short.onAbort);
+          short.reject(e);
+        }
       });
   }
 
   const queue = {
     /** The book becomes "waiting" and joins the waiting books in createdAt order (the book in work runs again after its job). */
-    async enqueueBook(id) {
-      // The book in work stays "converting"; its job picks up the retried chapter.
-      const item = current?.id === id ? await shelf.get(id) : await shelf.update(id, { state: "waiting" });
-      if (!waiting.some((w) => w.id === id)) {
-        const entry = { id, createdAt: item.createdAt };
-        const at = waiting.findIndex((w) => before(entry, w));
-        waiting.splice(at < 0 ? waiting.length : at, 0, entry);
-      }
-      notify({ id });
-      start();
+    enqueueBook(id) {
+      return enter(id, async () => {
+        // The book in work stays "converting"; its job picks up the retried chapter.
+        const item = current?.id === id ? await shelf.get(id) : await shelf.update(id, { state: "waiting" });
+        // Another tab can remove the book in work.
+        if (!item) return;
+        join(id, item.createdAt);
+        notify({ id });
+        start();
+      });
     },
 
     /** A waiting book is "paused" at once; the book in work pauses at its next run boundary. */
     async pause(id) {
+      // A book on its way into the queue is paused once it is there.
+      if (entering.has(id)) await entered(id);
       const queued = dropWaiting(id);
       if (current?.id === id) {
         current.pauseAsked = true;
+        current.pauser.abort();
       } else if (queued) {
         await shelf.update(id, { state: "paused" });
         notify({ id });
@@ -177,6 +243,7 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
 
     /** Stops the book's work and removes it with its files. */
     async remove(id) {
+      if (entering.has(id)) await entered(id);
       await stop(id);
       await shelf.remove(id);
       notify({ id });
@@ -191,9 +258,11 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
       const held = new Promise((resolve) => { release = resolve; });
       restarts.add(held);
       try {
-        await stop(id);
-        await reset();
-        await queue.enqueueBook(id);
+        await enter(id, async () => {
+          await stop(id);
+          await reset();
+          await queue.enqueueBook(id);
+        });
       } finally {
         restarts.delete(held);
         release();

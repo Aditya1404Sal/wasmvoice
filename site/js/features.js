@@ -22,9 +22,10 @@ export function deviceClass(nav = globalThis.navigator) {
   return /Android|Mobi/i.test(nav.userAgent) ? "phone" : "computer";
 }
 
-/** Browser only. @returns {Promise<Record<string, boolean>>} */
+/** Browser only; it never rejects. @returns {Promise<Record<string, boolean>>} */
 export async function probeFeatures() {
-  const adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
+  // A GPU request that fails counts as no WebGPU, so the page shows what is missing.
+  const adapter = navigator.gpu ? await navigator.gpu.requestAdapter().catch(() => null) : null;
   return {
     webgpu: !!adapter,
     "shader-f16": !!adapter?.features.has("shader-f16"),

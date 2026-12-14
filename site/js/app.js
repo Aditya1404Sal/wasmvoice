@@ -37,6 +37,8 @@ const LOCK = "wasmvoice-convert";
 const WAITING = "Waiting: a book is converting. Your text goes next.";
 
 const $ = (id) => document.getElementById(id);
+/** True while a job holds the engine lock: a device test, or work in another tab. */
+const lockHeld = async () => (await navigator.locks.query()).held?.some((lock) => lock.name === LOCK) ?? false;
 
 start().catch((e) => {
   console.error(e);
@@ -292,7 +294,7 @@ async function start() {
       const need = spaceNeeded({ textLength: text.length, entry, voice, modelStored: await store.isStored(entry, voice) });
       await checkSpace(need, new NarrationError("space", "the free space cannot hold this narration"));
       // A short job: it runs at the next run boundary of a book in work, inside the queue's engine lock.
-      if (queue.converting() !== null) tool.showStatus(WAITING);
+      if (queue.converting() !== null || (await lockHeld())) tool.showStatus(WAITING);
       const item = await queue.runShort((jobSignal) => narrate({
         text, entry, language, voice, speed: speeds.speedOf(entry).speed, deps, signal: jobSignal,
         onMeasured: (measure) => speeds.record(entry.id, measure),

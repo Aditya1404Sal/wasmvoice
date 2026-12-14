@@ -31,6 +31,23 @@ export function fakeRunEngine({ sampleRate, failAtCall, started = true, onCall, 
   return runEngine;
 }
 
+/**
+ * A fake `encodeM4a` that acts like the encoder worker: a small M4A, the PCM's WAV when `wav` is asked, and the
+ * PCM buffer moved away (the caller's copy is empty afterwards). `calls` records each input without the PCM.
+ */
+export function fakeEncodeM4a() {
+  const calls = [];
+  const encodeM4a = async ({ sampleRate, pcm, title, wav }) => {
+    calls.push({ sampleRate, samples: pcm.length, title, wav });
+    const answer = { m4a: new Uint8Array([1, 2, 3]), seconds: pcm.length / sampleRate };
+    if (wav) answer.wav = encodeWav({ sampleRate, channels: 1, pcm });
+    structuredClone(pcm.buffer, { transfer: [pcm.buffer] });
+    return answer;
+  };
+  encodeM4a.calls = calls;
+  return encodeM4a;
+}
+
 const utf8 = new TextEncoder();
 
 /**

@@ -66,8 +66,9 @@ test("encodeM4a posts the given bitrate to the worker", withWorker(async () => {
   const { encodeM4a } = await import("../site/js/audio/encoder-client.js");
   let posted = null;
   globalThis.Worker = class extends FakeWorker { postMessage(m) { posted = m; } };
-  const done = encodeM4a({ sampleRate: 24000, pcm: new Int16Array(10), bitrate: 48000 });
+  const done = encodeM4a({ sampleRate: 24000, pcm: new Int16Array(10), bitrate: 48000, wav: true });
   assert.equal(posted.bitrate, 48000);
+  assert.equal(posted.wav, true);
   const [worker] = FakeWorker.made;
   worker.answer({ m4a: new Uint8Array(1), seconds: 0 });
   await done;

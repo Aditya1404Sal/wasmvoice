@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
-import { fakeRunEngine, fakeAudio } from "./helpers/fake-jobs.mjs";
+import { fakeRunEngine, fakeAudio, fakeEncodeM4a } from "./helpers/fake-jobs.mjs";
 import { oldClipMeta, writeOldClipVoice } from "./helpers/old-voices.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { createVoiceStore, VoiceError } from "../site/js/voices/voice-store.js";
@@ -99,7 +99,7 @@ function jobDeps(entry, voiceStore) {
     shelf: createShelf(createFakeStorage()), voiceStore, runEngine,
     entryFor: () => entry,
     async ensureModel() { return MODEL; },
-    async encodeM4a({ pcm }) { return { m4a: new Uint8Array([1]), seconds: pcm.length / entry.sampleRate }; },
+    encodeM4a: fakeEncodeM4a(),
     openSegmentEncoder: audio.openSegmentEncoder, joinSegments: audio.joinSegments,
   };
 }

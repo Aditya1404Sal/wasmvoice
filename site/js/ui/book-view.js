@@ -92,13 +92,14 @@ function markText(chapter, live) {
  *   onPause: (item: ShelfItem) => void, onContinue: (item: ShelfItem) => void,
  *   onDownload: (item: ShelfItem) => Promise<void>, onRemove: (item: ShelfItem) => void,
  *   onPlay: (item: ShelfItem, chapter: number) => void, onRetry: (item: ShelfItem, chapter: number) => void,
- *   onVoice: (item: ShelfItem, voice: string) => void, onLanguage: (item: ShelfItem, language: string) => void,
+ *   onRetryAll: (item: ShelfItem) => void, onVoice: (item: ShelfItem, voice: string) => void, onLanguage: (item: ShelfItem, language: string) => void,
  *   onChangeVoice: (item: ShelfItem) => void, onChoose: (item: ShelfItem) => void, onStart: (item: ShelfItem) => void, ownVoices?: () => import("./choice.js").OwnVoice[],
  *   wakeLock?: { supported: boolean, enabled: () => boolean, setEnabled: (on: boolean) => Promise<void> } }} handlers
  *   `ownVoices` gives the person's voices as they are now
  */
 export function createBookView({
-  entryFor, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onVoice, onLanguage, onChangeVoice, onChoose, onStart, ownVoices = () => [], wakeLock = null,
+  entryFor, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onRetryAll, onVoice, onLanguage, onChangeVoice, onChoose, onStart,
+  ownVoices = () => [], wakeLock = null,
 }) {
   const status = $("book-status");
   const empty = $("book-empty");
@@ -109,6 +110,7 @@ export function createBookView({
   const progress = $("book-progress");
   const pause = $("book-pause");
   const resume = $("book-continue");
+  const retryAll = $("book-retry-all");
   const download = $("book-download");
   const chapters = $("chapters");
 
@@ -150,6 +152,10 @@ export function createBookView({
   resume.onclick = () => {
     resume.disabled = true;
     onContinue(current);
+  };
+  retryAll.onclick = () => {
+    retryAll.disabled = true;
+    onRetryAll(current);
   };
   download.onclick = async () => {
     const { id } = current;
@@ -260,9 +266,11 @@ export function createBookView({
       const converting = item.state === "converting" || item.state === "waiting";
       pause.hidden = !converting;
       pause.disabled = pausing;
-      // Continue would fail at once while the voice is gone or cannot speak the book's language.
+      // Continue and the try-all button would fail at once while the voice is gone or cannot speak the book's language.
       resume.hidden = item.state !== "paused" || reason !== null;
       resume.disabled = false;
+      retryAll.hidden = item.state !== "failed" || reason !== null;
+      retryAll.disabled = false;
       keepScreen.hidden = !(wakeLock?.supported && converting);
       keepScreenOn.checked = !!wakeLock?.enabled();
       showNote();

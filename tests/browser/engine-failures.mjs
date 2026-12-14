@@ -8,7 +8,7 @@ const STOPPED = "Stopped Book";
 const CANNOT_START = "The voice engine could not start. Reload the page, then press Continue.";
 
 /** Page code: from now on each engine worker answers the run with `messages`; window.__engineWorkers counts them. */
-const FAKE_ENGINE = (messages) => `(() => {
+export const FAKE_ENGINE = (messages) => `(() => {
   window.__RealWorker ??= window.Worker;
   const Real = window.__RealWorker;
   window.__engineWorkers = 0;
@@ -22,10 +22,10 @@ const FAKE_ENGINE = (messages) => `(() => {
     return fake;
   };
 })()`;
-const REAL_ENGINE = `window.Worker = window.__RealWorker ?? window.Worker`;
+export const REAL_ENGINE = `window.Worker = window.__RealWorker ?? window.Worker`;
 
 /** Drops the book, closes the voice pane and clicks Start. */
-async function startBook(page, tmp, title) {
+export async function startBook(page, tmp, title) {
   await page.setFiles("#book-file", [await tmpFile(tmp, `${title.toLowerCase().replace(" ", "-")}.epub`, shortBook(title))]);
   await closeChoosePane(page, title);
   await page.waitFor(`!document.getElementById("book-start").hidden`, { timeout: 10_000, what: "the Start button" });

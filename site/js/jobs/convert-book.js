@@ -7,8 +7,9 @@ import { EngineRunError, EngineStartError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
 import { wavSeconds } from "../audio/wav.js";
 import { BookError } from "../books/book.js";
-import { GAP_SECONDS, loadModel, throwIfAborted, knownWorkMs } from "../text/narration.js";
+import { GAP_SECONDS, loadModel, throwIfAborted, knownWorkMs, isAbort } from "../text/narration.js";
 import { voiceRun } from "../voices/voice-options.js";
+import { VoiceError } from "../voices/voice-store.js";
 
 /** Silence at the end of each chapter, so the M4B pauses between chapters. */
 export const CHAPTER_END_SECONDS = 1;
@@ -75,19 +76,30 @@ const reasonOf = (error) => [error.message, error.logTail?.at(-1)].filter(Boolea
  * Converts the chapters that are not ready and not failed, in order. A checkpoint (`done`, `segments`) is saved
  * after every run; a segment file beyond the checkpoint is made again. An abort rejects with an AbortError; an
  * engine that could not start rejects with an EngineStartError, and no chapter is marked failed.
- * @param {{ id: string, deps: BookDeps, signal?: AbortSignal, betweenRuns?: () => Promise<"go" | "pause">,
- *   onProgress?: (progress: BookProgress) => void }} options
+ * `pauseSignal` stops the model download and pauses the book; once speech runs, a pause waits for `betweenRuns`.
+ * @param {{ id: string, deps: BookDeps, signal?: AbortSignal, pauseSignal?: AbortSignal,
+ *   betweenRuns?: () => Promise<"go" | "pause">, onProgress?: (progress: BookProgress) => void }} options
  * @returns {Promise<"ready" | "failed" | "paused">}
  */
-export async function convertBook({ id, deps, signal, betweenRuns = async () => "go", onProgress }) {
+export async function convertBook({ id, deps, signal, pauseSignal, betweenRuns = async () => "go", onProgress }) {
   const { shelf } = deps;
   let item = await shelf.get(id);
   if (!item) throw new Error(`no such book: ${id}`);
   const { language, voice } = item;
   const entry = deps.entryFor(item.modelId);
+  if (!entry) throw new VoiceError("gone", `No such model: ${item.modelId}`);
   if (!supportsLanguage(entry, language)) throw new BookError("language", `${entry.id} cannot speak ${language}`);
 
-  const loaded = await loadModel({ deps, entry, voice, signal, onProgress });
+  let loaded;
+  try {
+    const stops = [signal, pauseSignal].filter(Boolean);
+    loaded = await loadModel({ deps, entry, voice, signal: stops.length > 0 ? AbortSignal.any(stops) : undefined, onProgress });
+  } catch (e) {
+    // The stored part of the download stays; Continue goes on from there.
+    if (!isAbort(e) || signal?.aborted || !pauseSignal?.aborted) throw e;
+    await shelf.update(id, { state: "paused" });
+    return "paused";
+  }
   const { files, args } = await voiceRun({ entry, language, voiceId: voice, files: loaded, voiceStore: deps.voiceStore });
 
   const texts = await shelf.readBookText(id);
@@ -110,6 +122,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
     speech(done);
 
     let audioSeconds = 0;
+    /** @type {number | null} null once a line of the chapter has reported no time */
     let workSeconds = 0;
     for (const lines of planRuns(chunks.slice(done), { speed })) {
       if ((await betweenRuns()) === "pause") {
@@ -136,7 +149,8 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
             speech(at + 1);
           },
         });
-        workSeconds += knownWorkMs(wallMs) / 1000;
+        const workMs = knownWorkMs(wallMs);
+        workSeconds = workSeconds === null || workMs === null ? null : workSeconds + workMs / 1000;
         bytes = await encoder.finish();
       } catch (e) {
         encoder.close();
@@ -159,7 +173,7 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
     const { m4a, seconds } = await deps.joinSegments({ segments: parts, sampleRate, title: item.chapters[c].title, signal });
     await shelf.saveFile(id, chapterFile(c), m4a);
     item = await shelf.updateChapter(id, c, { state: "ready", seconds });
-    deps.recordSpeed?.(entry.id, { audioSeconds, workSeconds });
+    if (workSeconds !== null) deps.recordSpeed?.(entry.id, { audioSeconds, workSeconds });
     await shelf.removeFiles(id, partsFolder(c));
     onProgress?.({ phase: "chapter", chapter: c });
     return "ready";

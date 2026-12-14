@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
-import { fakeRunEngine } from "./helpers/fake-jobs.mjs";
+import { fakeRunEngine, fakeEncodeM4a } from "./helpers/fake-jobs.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
 import { findModel, engineArgs, chunkCharsFor, totalBytes } from "../site/js/catalogue/catalogue.js";
@@ -20,7 +20,7 @@ const TEXT = "One. Two.\n\nThree.";
 function setup({ wallMs } = {}) {
   const runEngine = fakeRunEngine({ sampleRate: entry.sampleRate, wallMs });
   const engineCalls = runEngine.calls;
-  const encodeCalls = [];
+  const encodeM4a = fakeEncodeM4a();
   const deps = {
     shelf: createShelf(createFakeStorage()),
     async ensureModel(_entry, { onProgress }) {
@@ -28,16 +28,10 @@ function setup({ wallMs } = {}) {
       return [{ mount: "/model.gguf", blob: new Blob([]) }];
     },
     runEngine,
-    async encodeM4a({ sampleRate, pcm, title }) {
-      encodeCalls.push({ sampleRate, samples: pcm.length, title });
-      const seconds = pcm.length / sampleRate;
-      // Like the real worker: the PCM buffer moves away, so the caller's copy is empty afterwards.
-      structuredClone(pcm.buffer, { transfer: [pcm.buffer] });
-      return { m4a: new Uint8Array([1, 2, 3]), seconds };
-    },
+    encodeM4a,
   };
   const base = { text: TEXT, entry, language: "en", voice: "M1", speed: 32, deps };
-  return { deps, base, engineCalls, encodeCalls };
+  return { deps, base, engineCalls, encodeCalls: encodeM4a.calls };
 }
 
 const wavSeconds = async (shelf, id) => {
@@ -55,6 +49,20 @@ test("it makes a ready item with both files", async () => {
   assert.ok((await deps.shelf.readFile(item.id, "audio.m4a")).size > 0);
   assert.ok((await deps.shelf.readFile(item.id, "audio.wav")).size > 0);
   assert.ok(Math.abs((await wavSeconds(deps.shelf, item.id)) - item.seconds) < 0.001);
+});
+
+test("the encoder worker builds the WAV, not the page", async () => {
+  const { deps, base, encodeCalls } = setup();
+  let built = null;
+  const encodeM4a = deps.encodeM4a;
+  deps.encodeM4a = async (input) => {
+    const answer = await encodeM4a(input);
+    built = answer.wav;
+    return answer;
+  };
+  const item = await narrate(base);
+  assert.equal(encodeCalls[0].wav, true);
+  assert.deepEqual(new Uint8Array(await (await deps.shelf.readFile(item.id, "audio.wav")).arrayBuffer()), built);
 });
 
 test("the length includes a gap between two chunks", async () => {
@@ -97,14 +105,16 @@ test("progress counts the chunks", async () => {
   assert.equal(events.at(-1).phase, "file");
 });
 
-test("the measured speed counts only the work times that are known", async () => {
-  const { base } = setup({ wallMs: (_run, line) => (line === 0 ? 500 : NaN) });
+test("the measured speed needs the work time of every line", async () => {
+  const { base } = setup({ wallMs: () => 500 });
   const item = await narrate(base);
-  assert.ok(Math.abs(item.measuredSpeed - 2 / 0.5) < 0.01);
+  assert.ok(Math.abs(item.measuredSpeed - 2 / 1) < 0.01);
 
-  const unknown = setup({ wallMs: () => NaN });
-  const without = await narrate(unknown.base);
-  assert.equal("measuredSpeed" in without, false);
+  // A sum of only some lines' times would make the speed look higher than it is.
+  for (const wallMs of [(_run, line) => (line === 0 ? 500 : NaN), () => NaN]) {
+    const without = await narrate(setup({ wallMs }).base);
+    assert.equal("measuredSpeed" in without, false);
+  }
 });
 
 test("an empty text is refused", async () => {
@@ -153,6 +163,20 @@ test("an abort removes the item", async () => {
   const stopped = async () => { throw new ModelStoreError("aborted", "download aborted"); };
   await assert.rejects(narrate({ ...base, deps: { ...deps, ensureModel: stopped } }), { name: "AbortError" });
   assert.equal((await deps.shelf.list()).length, 0);
+});
+
+test("a Cancel during either file write removes the item", async () => {
+  for (const at of ["audio.m4a", "audio.wav"]) {
+    const { deps, base } = setup();
+    const controller = new AbortController();
+    const saveFile = deps.shelf.saveFile;
+    deps.shelf.saveFile = async (id, name, bytes) => {
+      await saveFile(id, name, bytes);
+      if (name === at) controller.abort();
+    };
+    await assert.rejects(narrate({ ...base, signal: controller.signal }), { name: "AbortError" }, at);
+    assert.deepEqual(await deps.shelf.list(), [], at);
+  }
 });
 
 test("a failed model download leaves no item", async () => {
@@ -253,11 +277,11 @@ test("onMeasured gets the summed audio and the engine's own work time of all run
   assert.equal(measures[0].workSeconds, 1.4);
 });
 
-test("onMeasured counts only the work times that are known", async () => {
+test("onMeasured is not called unless every line reported its work time", async () => {
   const { base } = setup({ wallMs: (_run, line) => (line === 0 ? 500 : NaN) });
   const measures = [];
   await narrate({ ...base, onMeasured: (m) => measures.push(m) });
-  assert.equal(measures[0].workSeconds, 0.5);
+  assert.deepEqual(measures, []);
 });
 
 test("the given speed plans the runs", async () => {

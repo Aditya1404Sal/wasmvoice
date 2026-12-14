@@ -2,7 +2,7 @@
 import { supportsLanguage, chunkCharsFor, filesFor } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "./chunker.js";
 import { planRuns } from "../engine/run-plan.js";
-import { parseWav, encodeWav, concatPcm, wavSeconds } from "../audio/wav.js";
+import { parseWav, encodeWav, concatPcm } from "../audio/wav.js";
 import { engineUrlFor } from "../config.js";
 import { ModelStoreError } from "../store/model-store.js";
 import { voiceRun } from "../voices/voice-options.js";
@@ -41,7 +41,8 @@ export function spaceNeeded({ textLength, entry, voice, modelStored }) {
  * @typedef {{
  *   ensureModel: (entry: ModelEntry, options: { voice?: string, onProgress?: Function, signal?: AbortSignal }) => Promise<{ mount: string, blob: Blob }[]>,
  *   runEngine: (options: object) => Promise<{ wallMs: number[] }>,
- *   encodeM4a: (input: { sampleRate: number, pcm: Int16Array, title?: string, signal?: AbortSignal }) => Promise<{ m4a: Uint8Array, seconds: number }>,
+ *   encodeM4a: (input: { sampleRate: number, pcm: Int16Array, title?: string, wav?: boolean, signal?: AbortSignal })
+ *     => Promise<{ m4a: Uint8Array, seconds: number, wav?: Uint8Array }>,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   voiceStore?: ReturnType<typeof import("../voices/voice-store.js").createVoiceStore>,
  * }} NarrationDeps
@@ -56,11 +57,11 @@ export function throwIfAborted(signal) {
 }
 
 /**
- * The engine's own synthesis time: the sum of the known `wallMs` of its lines, without the worker start,
- * the wasm init and the model copy.
- * @param {number[]} wallMs @returns {number} milliseconds
+ * The engine's own synthesis time: the sum of the `wallMs` of its lines, without the worker start, the wasm init
+ * and the model copy. Null unless every line reported its time: a part of them would overstate the speed.
+ * @param {number[]} wallMs @returns {number | null} milliseconds
  */
-export const knownWorkMs = (wallMs) => wallMs.filter(Number.isFinite).reduce((sum, ms) => sum + ms, 0);
+export const knownWorkMs = (wallMs) => (wallMs.every(Number.isFinite) ? wallMs.reduce((sum, ms) => sum + ms, 0) : null);
 
 /**
  * Gets the model's files, for narrations and books. The progress counts all files of the model;
@@ -119,8 +120,8 @@ async function speak({ text, entry, language, speed, files, args, runEngine, onP
     const result = await runEngine({
       engineUrl: engineUrlFor(entry), files, env: entry.env ?? {}, args, lines, signal,
       onLine: ({ index, wav }) => {
-        speechSeconds += wavSeconds(wav);
         const { sampleRate, channels, pcm } = parseWav(wav);
+        speechSeconds += pcm.length / channels / sampleRate; // as wavSeconds, from the one parse
         format = { sampleRate, channels };
         parts[first + index] = pcm;
         doneChunks++;
@@ -157,7 +158,8 @@ export async function makeSample({ text, entry, language, voice, speed, deps, on
 /**
  * Makes one narration. The checks and the model come before the shelf item, so their errors leave no item.
  * After that, an abort removes the item and rejects with an AbortError; any other error marks it failed.
- * `onMeasured` gets the audio seconds and the engine's own synthesis seconds (the sum of the runs' `wallMs`).
+ * `onMeasured` gets the audio seconds and the engine's own synthesis seconds (the sum of the runs' `wallMs`),
+ * only when every line reported its time.
  * @param {{ text: string, entry: ModelEntry, language: string, voice: string, speed: number,
  *   onMeasured?: (measure: { audioSeconds: number, workSeconds: number }) => void,
  *   deps: NarrationDeps, onProgress?: (progress: NarrationProgress) => void, signal?: AbortSignal }} options
@@ -175,16 +177,18 @@ export async function narrate({ text, entry, language, voice, speed, onMeasured,
   try {
     const spoken = await speak({ text, entry, language, speed, files, args, runEngine: deps.runEngine, onProgress, signal });
     onProgress?.({ phase: "file" });
-    const { sampleRate, channels, pcm, seconds } = spoken;
-    // The WAV first: encodeM4a moves the PCM buffer to its worker.
-    const wav = encodeWav({ sampleRate, channels, pcm });
-    const { m4a } = await deps.encodeM4a({ sampleRate, pcm, title: item.title, signal });
+    const { sampleRate, pcm, seconds } = spoken;
+    // The worker builds the WAV too, so the page makes no copy of a long PCM (speak gives mono only).
+    const { m4a, wav } = await deps.encodeM4a({ sampleRate, pcm, title: item.title, wav: true, signal });
     throwIfAborted(signal);
+    // A Cancel during a write ends here too, so the page never says "ready" after it.
     await shelf.saveFile(item.id, "audio.m4a", m4a);
+    throwIfAborted(signal);
     await shelf.saveFile(item.id, "audio.wav", wav);
+    throwIfAborted(signal);
 
     const knownMs = knownWorkMs(spoken.workMs);
-    onMeasured?.({ audioSeconds: spoken.speechSeconds, workSeconds: knownMs / 1000 });
+    if (knownMs !== null) onMeasured?.({ audioSeconds: spoken.speechSeconds, workSeconds: knownMs / 1000 });
     const measured = knownMs > 0 ? { measuredSpeed: spoken.speechSeconds / (knownMs / 1000) } : {};
     return await shelf.update(item.id, { state: "ready", seconds, ...measured });
   } catch (e) {
