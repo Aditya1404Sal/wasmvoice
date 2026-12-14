@@ -17,14 +17,14 @@ const CANNOT_SPEAK = "This voice cannot speak the language of this book. Choose 
 /**
  * Why a book cannot go on with its voice, from the catalogue (not stored): the voice left the catalogue or the
  * person's voices (a voice made from a recording counts as gone), or its model does not speak the book's language
- * (a stage 2 Chinese book stored with Supertonic 3).
+ * (a stage 2 Chinese book stored with Supertonic 3). A ready book needs no voice: a gone voice is no reason.
  * @param {ShelfItem} item @param {ModelEntry | undefined} model
  * @param {import("./choice.js").OwnVoice[]} [ownVoices] the person's voices @returns {string | null}
  */
 export function unusableReason(item, model, ownVoices = []) {
   const known = model && (model.voices.some((v) => v.id === item.voice) ||
     voiceOptions(model, item.language, ownVoices).own.some((v) => v.id === item.voice));
-  if (!known) return GONE;
+  if (!known) return item.state === "ready" ? null : GONE;
   return supportsLanguage(model, item.language) ? null : CANNOT_SPEAK;
 }
 

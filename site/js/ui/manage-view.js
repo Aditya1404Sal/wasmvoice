@@ -41,7 +41,7 @@ export function createManageView({
   const lists = { books: $("manage-books"), narrations: $("manage-narrations"), voices: $("manage-voices"), models: $("manage-models") };
   let seq = 0;
 
-  /** @param {string} sizeText @param {string} [kind] @param {string} [note] why Remove is off */
+  /** @param {string} sizeText @param {string} [kind] @param {string} [note] a line under the row: why Remove is off, or what the row is */
   function row(name, sizeText, label, disabled, onClick, kind, note) {
     const li = document.createElement("li");
     li.className = "manage-row";

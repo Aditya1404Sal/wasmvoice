@@ -31,6 +31,17 @@ test("a book with a described voice that exists is usable", () => {
   assert.match(unusableReason(book("omnivoice-q8-16", "own:v2", "en"), omni, mine), /no longer available/);
 });
 
+test("a ready book needs no voice: no reason, also when its voice is gone or was made from a recording", () => {
+  const mine = [{ id: "v1", name: "Recorded", kind: "clip", transcript: "Hello." }];
+  const omni = findModel(cat, "omnivoice-q8-16");
+  for (const voice of ["own:v1", "own:removed"]) {
+    assert.equal(unusableReason({ ...book("omnivoice-q8-16", voice, "en"), state: "ready" }, omni, mine), null, voice);
+    for (const state of ["converting", "waiting", "paused", "failed"]) {
+      assert.match(unusableReason({ ...book("omnivoice-q8-16", voice, "en"), state }, omni, mine), /no longer available/, `${voice} ${state}`);
+    }
+  }
+});
+
 test("a book whose voice was made from a recording says the voice is no longer available", () => {
   const mine = [{ id: "v1", name: "Recorded", kind: "clip", transcript: "Hello." }];
   for (const id of ["pocket-tts-en-q8", "omnivoice-q8-16"]) {

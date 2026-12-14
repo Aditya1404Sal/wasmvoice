@@ -13,12 +13,16 @@ const LONG_TEXT = Array.from({ length: 24 }, (_, i) => `This is sentence number 
 const BOOK = "gone-voice";
 const BOOK_TEXT = "The baker opened the shop before the sun was up. The first bread came out of the oven at six.\n\n" +
   "In the evening the shelves were empty again. He swept the floor and went home to sleep.\n";
+const PAUSED_BOOK = "Paused Voice Book";
 const OLD_VOICE = { id: "old-recorded-voice", name: "Recorded voice" };
 const OLD_BOOK = "Old Voice Book";
+/** The narrowest readable name in a Manage row, in CSS pixels. */
+const MIN_NAME_PX = 40;
 
-/** Page code: the rows of the Voices list as { name, kind, size, mb, label, disabled, note }. */
+/** Page code: the rows of the Voices list as { name, nameWidth, kind, size, mb, label, disabled, note }. */
 const voiceRows = `[...document.querySelectorAll("#manage-voices .manage-row")].map((li) => ({
   name: li.querySelector(".manage-name").textContent,
+  nameWidth: li.querySelector(".manage-name").getBoundingClientRect().width,
   kind: li.querySelector(".manage-kind")?.textContent ?? "",
   size: li.querySelector(".manage-size").textContent,
   mb: Number(/^(\\d+(?:\\.\\d)?) MB$/.exec(li.querySelector(".manage-size").textContent)?.[1]),
@@ -40,6 +44,20 @@ const folderLeft = (page, id) => page.eval(`(async () => {
     await voices.getDirectoryHandle(${js(id)});
     return true;
   } catch { return false; }
+})()`);
+
+/** Puts a paused OmniVoice book that speaks with `voice` on the shelf, through the page's own shelf. */
+const addPausedBook = (page, title, voice) => page.eval(`(async () => {
+  const [{ createOpfsStorage }, { createShelf }, { findModel }, { chunkCounts }] = await Promise.all([
+    import("/js/store/opfs.js"), import("/js/store/shelf.js"), import("/js/catalogue/catalogue.js"), import("/js/jobs/convert-book.js")]);
+  const entry = findModel(await (await fetch("/catalogue.json")).json(), ${js(OMNI)});
+  const chapters = [{ title: "Only", text: "The lamp in the window burned all night. In the morning the street was white with snow." }];
+  const shelf = createShelf(await createOpfsStorage());
+  const book = { title: ${js(title)}, author: "", language: "en", cover: null, chapters };
+  const item = await shelf.addBook({ book, language: "en", modelId: entry.id, voice: ${js(voice)},
+    chunkCounts: chunkCounts({ chapters, entry, language: "en" }) });
+  await shelf.update(item.id, { state: "paused" });
+  return item.id;
 })()`);
 
 /** Clicks Remove on the voice's row in the open Manage, and waits until the row is gone. */
@@ -111,6 +129,8 @@ export const manageVoiceChecks = [
       const stored = await storedBook(page, BOOK);
       log(`ready with ${stored.modelId} ${stored.voice}`);
       assert.equal(await page.text("#book-status"), "");
+      // A second book with the same voice that still has work to do.
+      await addPausedBook(page, PAUSED_BOOK, voiceId);
 
       await page.click("#manage");
       const rows = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Gone voice"), "the voice in the Voices list");
@@ -118,16 +138,29 @@ export const manageVoiceChecks = [
       await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === "Gone voice"), "the voice row to go away");
       await page.click("#manage-close");
       await page.click("#tab-books");
-      await clickBook(page, BOOK);
-      await waitForBookView(page, BOOK);
+      // The paused book needs the voice for its work: it says the voice is gone and offers Change voice.
+      await clickBook(page, PAUSED_BOOK);
+      await waitForBookView(page, PAUSED_BOOK);
       await page.waitFor(`document.getElementById("book-status").textContent === ${js(GONE)}`, { timeout: 10_000, what: "the gone message" });
       const view = await page.eval(`({
         change: !document.getElementById("book-change-voice").hidden && !document.getElementById("book-change-voice").disabled,
-        voices: document.querySelectorAll("#book-voice option").length,
+        resume: !document.getElementById("book-continue").hidden,
       })`);
-      log(js(view));
-      assert.equal(view.change, true, "Change voice is not offered");
+      log(`the paused book: ${js(view)}`);
+      assert.deepEqual(view, { change: true, resume: false });
+      // The ready book needs no voice: no message, it plays and downloads.
+      await clickBook(page, BOOK);
+      await waitForBookView(page, BOOK);
+      await page.waitFor(`document.getElementById("book-progress").textContent === "Ready."`, { timeout: 10_000, what: "the ready book" });
+      const ready = await page.eval(`({
+        status: document.getElementById("book-status").textContent,
+        download: !document.getElementById("book-download").disabled,
+        play: document.querySelectorAll("#chapters .chapter-play").length,
+      })`);
+      log(`the ready book: ${js(ready)}`);
+      assert.deepEqual({ ...ready, play: ready.play > 0 }, { status: "", download: true, play: true });
       await removeBook(page, BOOK);
+      await removeBook(page, PAUSED_BOOK);
     },
   },
   {
@@ -150,6 +183,8 @@ export const manageVoiceChecks = [
       assert.equal(working, true, "the narration ended before Manage was drawn");
       const of = (name) => { const r = rows.find((x) => x.name === name); return { disabled: r.disabled, note: r.note }; };
       assert.deepEqual(of("Busy voice"), { disabled: true, note: IN_USE });
+      const busyWidth = rows.find((x) => x.name === "Busy voice").nameWidth;
+      assert.ok(busyWidth >= MIN_NAME_PX, `the name of the row In use is ${busyWidth} px wide`);
       assert.deepEqual(of("Idle voice"), { disabled: false, note: "" });
 
       await page.click("#manage-close");
@@ -173,9 +208,7 @@ export const manageVoiceChecks = [
       // As an older version of the site stored it (meta.json, clip.wav, a PocketTTS voice file and its marker), and a
       // paused OmniVoice book that speaks with it; the page's own voice store reads it.
       const listed = await page.eval(`(async () => {
-        const [{ createOpfsStorage }, { createVoiceStore }, { createShelf }, { findModel }, { chunkCounts }] = await Promise.all([
-          import("/js/store/opfs.js"), import("/js/voices/voice-store.js"), import("/js/store/shelf.js"),
-          import("/js/catalogue/catalogue.js"), import("/js/jobs/convert-book.js")]);
+        const [{ createOpfsStorage }, { createVoiceStore }] = await Promise.all([import("/js/store/opfs.js"), import("/js/voices/voice-store.js")]);
         const storage = await createOpfsStorage();
         const dir = "voices/${OLD_VOICE.id}/";
         for (const [name, bytes] of [["clip.wav", 200_000], ["state-pocket-tts-en-q8.safetensors", 500_000]]) {
@@ -185,15 +218,9 @@ export const manageVoiceChecks = [
         await storage.writeJson(dir + "state-pocket-tts-en-q8.json", { bytes: 500_000 });
         await storage.writeJson(dir + "meta.json", { id: ${js(OLD_VOICE.id)}, name: ${js(OLD_VOICE.name)}, kind: "clip",
           transcript: "The lighthouse keeper climbed the narrow stairs at dusk.", clipSeconds: 4, createdAt: new Date().toISOString() });
-        const entry = findModel(await (await fetch("/catalogue.json")).json(), ${js(OMNI)});
-        const chapters = [{ title: "Only", text: "The lamp in the window burned all night. In the morning the street was white with snow." }];
-        const shelf = createShelf(storage);
-        const book = { title: ${js(OLD_BOOK)}, author: "", language: "en", cover: null, chapters };
-        const item = await shelf.addBook({ book, language: "en", modelId: entry.id, voice: ${js(`own:${OLD_VOICE.id}`)},
-          chunkCounts: chunkCounts({ chapters, entry, language: "en" }) });
-        await shelf.update(item.id, { state: "paused" });
         return (await createVoiceStore({ storage }).list()).map((v) => [v.id, v.kind]);
       })()`);
+      await addPausedBook(page, OLD_BOOK, `own:${OLD_VOICE.id}`);
       log(`the voice store lists ${js(listed)}`);
       assert.ok(listed.some(([id, kind]) => id === OLD_VOICE.id && kind === "clip"), "the voice store does not list the old voice");
 
@@ -221,6 +248,7 @@ export const manageVoiceChecks = [
       // 200 000 + 500 000 bytes of files, and the two small JSON files.
       assert.deepEqual({ kind: old.kind, note: old.note, size: old.size, label: old.label, disabled: old.disabled },
         { kind: "", note: FROM_RECORDING, size: "0.7 MB", label: "Remove", disabled: false });
+      assert.ok(old.nameWidth >= MIN_NAME_PX, `the name of the old voice's row is ${old.nameWidth} px wide`);
       const dialogs = page.dialogs.length;
       await removeVoiceRow(page, OLD_VOICE.name);
       assert.deepEqual(page.dialogs.slice(dialogs), [`Remove the voice "${OLD_VOICE.name}"? Books that use it can choose another voice.`]);
