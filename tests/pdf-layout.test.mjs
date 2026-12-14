@@ -546,8 +546,33 @@ test("two columns whose lines do not line up keep the content order", () => {
 });
 
 test("two columns where one ends early keep the content order, also in a programming book", () => {
-  const runs = [...column("L", 50, 30), ...column("R", 320, 10)];
-  assert.deepEqual(read([textContent(runs)]), [columnOrder(runs)]);
+  for (const n of [10, 5]) {
+    const runs = [...column("L", 50, 30), ...column("R", 320, n)];
+    assert.deepEqual(read([textContent(runs)]), [columnOrder(runs)], `30 + ${n} lines`);
+    assert.equal(pdfBook([...CODE_PAGES, textContent(runs)])[3], columnOrder(runs), `30 + ${n} lines`);
+  }
+});
+
+test("two columns that do not line up under a full-width block keep the content order", () => {
+  // A running head and a folio; a full-width line spans the text width.
+  const frame = [{ str: "Journal of Trees, Vol. 3", x: 50, y: 770, size: 8, eol: true }, { str: "17", x: 300, y: 30, size: 8, eol: true }];
+  const full = (str, y, size = 10) => ({ str, x: 50, y, size, width: 490, eol: true });
+  const columns = (n, top) => [...column("L", 50, n).map((r) => ({ ...r, y: r.y - 700 + top })), ...column("R", 320, n, 6).map((r) => ({ ...r, y: r.y - 700 + top }))];
+  // A paper's first page: title, authors and an abstract of 12 lines over two columns.
+  const paper = [
+    ...frame, full("A Study of the Growth of Trees", 740, 16), full("in Cold and Windy Places", 720, 16), full("A. Author, B. Author", 695),
+    ...Array.from({ length: 12 }, (_, j) => full(`Abstract line ${j + 1} runs across the whole width of the page here and on`, 670 - 12 * j)),
+    ...columns(36, 500),
+  ];
+  // A full-width figure at the top with a caption of 3 lines.
+  const figure = [...frame, ...[0, 1, 2].map((j) => full(`Figure 2. Caption line ${j + 1} of the figure, which spans both columns`, 480 - 12 * j)), ...columns(31, 430)];
+  assert.deepEqual(read([textContent(paper), textContent(figure)]), [columnOrder(paper), columnOrder(figure)]);
+});
+
+test("side-by-side listings drawn one after the other keep the content order", () => {
+  const left = Array.from({ length: 12 }, (_, j) => ({ str: `int a${j} = f(${j});`, x: 50, y: 700 - 12 * j, size: 10, mono: true, eol: true }));
+  const right = Array.from({ length: 12 }, (_, j) => ({ str: `val a${j} = f(${j})`, x: 320, y: 700 - 12 * j, size: 10, mono: true, eol: true }));
+  const runs = [{ str: "The two versions side by side.", x: 50, y: 740, eol: true }, ...left, ...right];
   assert.equal(pdfBook([...CODE_PAGES, textContent(runs)])[3], columnOrder(runs));
 });
 
@@ -583,6 +608,11 @@ test("a one-column page reads as before whatever the order of its content stream
   pages.push([[...heading, ...lines(12, 20, 700)], [...lines(12, 20, 700), ...heading]]);
   const epigraph = ["Not all those who wander", "are lost, the old song says."].map((str, j) => ({ str, x: 230, y: 760 - 14 * j, width: 120 }));
   pages.push([[...epigraph, ...lines(13, 3, 720)], [...lines(13, 3, 720), ...epigraph]]);
+  // A right-aligned closing of 5 lines low on the page, drawn after the line below it: the stream rises little.
+  const closing = ["With every good wish", "for the coming year,", "I remain, dear sir,", "your servant always,", "Henry Lane of Leeds"]
+    .map((str, j) => ({ str, x: 230, y: 572 - 14 * j, width: 120 }));
+  const last = lines(15, 1, 502);
+  pages.push([[...lines(14, 12), ...closing, ...last], [...lines(14, 12), ...last, ...closing]]);
   const texts = read(pages.map(([ordered]) => textContent(ordered)));
   assert.deepEqual(read(pages.map(([, stream]) => textContent(stream))), texts);
   for (const text of texts.slice(0, 12)) assert.doesNotMatch(text, /Trees|\n/);

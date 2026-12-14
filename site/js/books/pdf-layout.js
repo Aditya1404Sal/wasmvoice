@@ -32,12 +32,12 @@ const CAP_TOP = 0.8;
 const COLUMN_LINES = 8;
 // A line at most this times the body line spacing from a body line is body text (rule 6).
 const BODY_SPACING = 1.25;
-// A column jump lands this share of the text width right of its left edge, in the top share of its height,
+// A column jump rises this share of the text height and lands this share of the text width right of its left edge,
 // with this many lines and this share of the page's characters on each side.
+const JUMP_RISE = 1 / 3;
 const JUMP_BAND = 1 / 3;
-const JUMP_TOP = 1 / 3;
 const JUMP_LINES = 3;
-const JUMP_SHARE = 0.2;
+const JUMP_SHARE = 0.1;
 
 const MARKER = /^[\d*†‡,]+$/;
 // 1 to 4 digits, or a lower-case roman numeral up to 39.
@@ -197,14 +197,13 @@ function inColumns(lines, groups, code) {
 }
 
 /**
- * A page whose content stream goes down one column, then jumps back up near the top into a band further right,
- * with much text before the jump and in that band after it. Code words do not count.
+ * A page whose content stream goes down one column, then jumps far back up into a band further right,
+ * with much text before the jump and in that band after it.
  */
-function jumpsColumn(words, code) {
+function jumpsColumn(words) {
   const runs = [];
   let [left, right, top, bottom, total] = [Infinity, -Infinity, -Infinity, Infinity, 0];
   for (const w of words) {
-    if (code && w.mono) continue;
     const last = runs.at(-1);
     if (last?.order === w.order) last.n += w.str.length;
     else runs.push({ order: w.order, x: w.x, y: w.y, size: w.size, n: w.str.length });
@@ -215,7 +214,7 @@ function jumpsColumn(words, code) {
     total += w.str.length;
   }
   const band = left + JUMP_BAND * (right - left);
-  const high = top - JUMP_TOP * (top - bottom);
+  const rise = JUMP_RISE * (top - bottom);
   const newLine = (i) => i === 0 || Math.abs(runs[i].y - runs[i - 1].y) > SAME_LINE * runs[i].size;
   const enough = (chars, lines) => lines >= JUMP_LINES && chars >= JUMP_SHARE * total;
   let chars = 0;
@@ -224,7 +223,8 @@ function jumpsColumn(words, code) {
   let end = 0;
   for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
-    if (i >= end && i > 0 && r.y - runs[i - 1].y > r.size && r.y >= high && r.x >= band && enough(chars, lines)) {
+    const up = i > 0 ? r.y - runs[i - 1].y : 0;
+    if (i >= end && up > r.size && up >= rise && r.x >= band && enough(chars, lines)) {
       let after = 0;
       let afterLines = 0;
       for (end = i; end < runs.length && runs[end].x >= band; end++) {
@@ -265,7 +265,7 @@ export function pageLines(content) {
   const lines = all.map(lineOf);
   // Mono lines are code unless they read like prose, as in a book set in a mono font.
   const code = looksLikeCode(lines.filter((l) => l.mono).map(plainOf));
-  if (inColumns(lines, all, code) || jumpsColumn(words, code)) return contentOrder(content.items);
+  if (inColumns(lines, all, code) || jumpsColumn(words)) return contentOrder(content.items);
   return [...lines, ...turned.map((w) => ({ ...lineOf({ words: [w] }), alone: true }))];
 }
 
