@@ -183,8 +183,8 @@ export function createBooksTool({
     }
   }
 
-  /** The "choosing" books of the newest drop, in order; Start opens the pane for the next one. */
-  let dropped = [];
+  /** @type {Map<string, string[]>} the drop of each new book: the ids of the "choosing" books dropped with it, in order */
+  const drops = new Map();
 
   async function addFiles(files) {
     const added = [];
@@ -192,7 +192,7 @@ export function createBooksTool({
       const item = await addFile(file);
       if (item?.state === "choosing") added.push(item.id);
     }
-    dropped = added;
+    for (const id of added) drops.set(id, added);
     if (added.length > 0) await openChoosing(added[0]);
   }
 
@@ -221,7 +221,7 @@ export function createBooksTool({
     });
   }
 
-  /** Start: the choice is saved for books and for this book, the book goes to the queue, and the pane opens for the next one of the drop. */
+  /** Start: the choice is saved for books and for this book, the book goes to the queue, and the pane opens for the next one of its drop. */
   async function start(id, picked) {
     let item = await shelf.get(id);
     if (item?.state !== "choosing") return;
@@ -233,9 +233,10 @@ export function createBooksTool({
     await followChoice(id);
     refreshLater();
     if ((await shelf.get(id))?.state === "choosing") return;
-    dropped = dropped.filter((other) => other !== id);
-    for (const next of dropped) {
-      if ((await shelf.get(next))?.state === "choosing") return openChoosing(next);
+    const drop = drops.get(id) ?? [];
+    drops.delete(id);
+    for (const next of drop) {
+      if (next !== id && (await shelf.get(next))?.state === "choosing") return openChoosing(next);
     }
   }
 
@@ -364,6 +365,7 @@ export function createBooksTool({
     } finally {
       live.delete(item.id);
       errors.delete(item.id);
+      drops.delete(item.id);
       dropCover(item.id);
       refreshLater();
     }

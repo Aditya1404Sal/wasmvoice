@@ -14,8 +14,24 @@ const SECOND = "Drop Second";
 const LANGUAGE = "Choosing French";
 const SHORT = "Short Space";
 const WORKING = /^(waiting|converting|ready)/;
+const DROP_A = ["Drop A One", "Drop A Two"];
+const DROP_B = ["Drop B One", "Drop B Two"];
 
 const hidden = (id) => `document.getElementById(${js(id)}).hidden`;
+/** The files of one drop: a short EPUB for each title. */
+const epubFiles = (titles) => titles.map((t) => ({
+  name: `${t.toLowerCase().replaceAll(" ", "-")}.epub`, base64: Buffer.from(shortBook(t)).toString("base64"),
+}));
+const paneTitle = (title) => `Choose a voice for "${title}"`;
+
+/** Drops the books on the book pane, waits for the pane of the first one, and closes it. */
+async function dropAndClose(page, titles, assert) {
+  assert.deepEqual(await page.eval(DROP_ON("#books-pane", epubFiles(titles))), { dragover: true, drop: true });
+  await page.waitFor(`${visible("voice-pane")} && document.getElementById("voice-title").textContent === ${js(paneTitle(titles[0]))}`,
+    { timeout: 30_000, what: `the pane for ${titles[0]}` });
+  await page.click("#voice-close");
+  await page.waitFor(`!${hidden("books-pane")}`, { timeout: 10_000, what: "the book view" });
+}
 
 export const chooseChecks = [
   {
@@ -68,8 +84,7 @@ export const chooseChecks = [
     timeout: 180_000,
     async run({ page, assert }) {
       // One drop of two files on the book pane.
-      const files = [FIRST, SECOND].map((t) => ({ name: `${t.toLowerCase().replace(" ", "-")}.epub`, base64: Buffer.from(shortBook(t)).toString("base64") }));
-      assert.deepEqual(await page.eval(DROP_ON("#books-pane", files)), { dragover: true, drop: true });
+      assert.deepEqual(await page.eval(DROP_ON("#books-pane", epubFiles([FIRST, SECOND]))), { dragover: true, drop: true });
       await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(`${row(SUPERTONIC)} .voice-chip`)})`,
         { timeout: 30_000, what: "the pane for the first book" });
       await waitForBookView(page, FIRST);
@@ -85,6 +100,33 @@ export const chooseChecks = [
       await page.click("#voice-close");
       await removeBook(page, FIRST);
       await removeBook(page, SECOND);
+    },
+  },
+  {
+    name: "start opens the next book of the same drop",
+    timeout: 180_000,
+    async run({ page, site, assert }) {
+      await page.goto(site);
+      await closeIntro(page);
+      // Drop A, then drop B; then Start on the first book of the older drop A.
+      await dropAndClose(page, DROP_A, assert);
+      await dropAndClose(page, DROP_B, assert);
+      await clickBook(page, DROP_A[0]);
+      await waitForBookView(page, DROP_A[0]);
+      await page.waitFor(`!${hidden("book-start")}`, { timeout: 10_000, what: "the Start button" });
+      await page.click("#book-start");
+      await page.waitFor(visible("voice-pane"), { timeout: 30_000, what: "the pane for the next book" });
+      assert.equal(await page.text("#voice-title"), paneTitle(DROP_A[1]));
+      await waitForBookView(page, DROP_A[1]);
+      // Drop A has no other book that waits: its last Start opens no pane, though drop B still waits.
+      await page.waitFor(`document.querySelector(${js(`${row(SUPERTONIC)} .voice-chip`)}) && !document.getElementById("voice-primary").disabled`,
+        { timeout: 30_000, what: "the pane rows" });
+      await page.click("#voice-primary");
+      await poll(() => storedBook(page, DROP_A[1]), (b) => b?.state !== "choosing", `${DROP_A[1]} to start`, 60_000);
+      await sleep(2000);
+      assert.equal(await page.eval(hidden("voice-pane")), true, "a pane opened for a book of another drop");
+      for (const title of DROP_B) assert.equal((await storedBook(page, title)).state, "choosing");
+      for (const title of [...DROP_A, ...DROP_B]) await removeBook(page, title);
     },
   },
   {
