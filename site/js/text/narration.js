@@ -11,7 +11,7 @@ export const TEXT_MAX_CHARS = 20000;
 export const GAP_SECONDS = 0.15;
 
 export class NarrationError extends Error {
-  /** @param {"empty" | "too-long" | "language" | "space" | "format"} code @param {string} message ("space" comes from app.js) */
+  /** @param {"empty" | "too-long" | "language" | "space" | "busy" | "format"} code @param {string} message ("space" and "busy" come from app.js) */
   constructor(code, message) {
     super(message);
     this.name = "NarrationError";

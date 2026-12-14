@@ -8,6 +8,7 @@ import { importBook } from "../books/import.js";
 import { deviceClass } from "../features.js";
 import { addBookFromFile, bookSpaceNeeded } from "../jobs/add-book.js";
 import { chunkCounts, chapterFile } from "../jobs/convert-book.js";
+import { bookSampleText } from "../text/book-sample.js";
 import { resumePoint } from "../player/playback.js";
 import { createBookView, hasWork } from "./book-view.js";
 import { loadChoice, saveChoice, pickModel } from "./choice.js";
@@ -38,12 +39,14 @@ const $ = (id) => document.getElementById(id);
  *   showTool: (name: "books" | "text") => void,
  *   refreshLater: () => void,
  *   ownVoices?: () => import("./choice.js").OwnVoice[],
+ *   listen: (input: { entry: import("../catalogue/catalogue.js").ModelEntry, language: string, voice: string, text?: string,
+ *     signal: AbortSignal, onProgress: (progress: any) => void }) => Promise<{ wav: Uint8Array }>,
  * }} options `selection` is the page's selected item, shared with app.js; a newer `seq` ends an older selection.
  *   `storage` keeps the person's choice for books; `fallback` is the model of a book that no model speaks;
  *   `ownVoices` gives the person's voices as they are now.
  */
 export function createBooksTool({
-  entryFor, catalogue, storage, recommendFor, openVoicePane, fallback, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater,
+  entryFor, catalogue, storage, recommendFor, openVoicePane, fallback, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, listen,
   ownVoices = () => [],
 }) {
   /** @type {Map<string, import("../jobs/convert-book.js").BookProgress>} the newest progress of a book in work */
@@ -192,6 +195,13 @@ export function createBooksTool({
     if (added.length > 0) await openChoosing(added[0]);
   }
 
+  /** The pane's "Hear it read from your book": the chosen voice reads the first lines of this book. */
+  const bookSampleOf = (id) => async ({ entry, language, voice, signal, onProgress }) => {
+    const text = bookSampleText(await shelf.readBookText(id), entry, language);
+    if (text === null) throw new BookError("empty", "the book has no text to read");
+    return listen({ entry, language, voice, text, signal, onProgress });
+  };
+
   /** Shows the book and opens the voice pane for it; a book that is no longer "choosing" gets no pane. */
   async function openChoosing(id) {
     const item = await shelf.get(id);
@@ -204,6 +214,7 @@ export function createBooksTool({
       title: `Choose a voice for "${item.title}"`,
       current: { modelId: item.modelId, voice: item.voice },
       mode: "new-book",
+      bookSample: bookSampleOf(id),
       onLanguage: (language) => chooseLanguage(id, language),
       onUse: (picked) => start(id, picked).catch(showError),
     });
@@ -310,6 +321,7 @@ export function createBooksTool({
     openVoicePane({
       purpose: "book",
       mode: "book",
+      bookSample: bookSampleOf(item.id),
       language: item.language,
       textLength: item.textLength,
       current: { modelId: item.modelId, voice: item.voice },

@@ -153,7 +153,7 @@ async function start() {
   });
   const books = createBooksTool({
     entryFor, catalogue, storage: localStorage, recommendFor, openVoicePane: voicePane.openVoicePane, fallback: BOOK_FALLBACK,
-    shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, ownVoices: () => ownVoices,
+    shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, ownVoices: () => ownVoices, listen,
   });
 
   const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));
@@ -232,8 +232,8 @@ async function start() {
    * The sample of a voice (Choose a voice): a short job like a narration, with no shelf item and no file.
    * `work` holds its controller, so the Test again button and the next job see a short job at work.
    */
-  async function listen({ entry, language, voice, signal, onProgress }) {
-    if (work !== null) throw new Error("A narration is working. Try again when it is done.");
+  async function listen({ entry, language, voice, text = sampleFor(language), signal, onProgress }) {
+    if (work !== null) throw new NarrationError("busy", "a narration is working");
     busy = true;
     work = new AbortController();
     workVoice = voice;
@@ -241,10 +241,10 @@ async function start() {
     const stop = () => work?.abort();
     signal.addEventListener("abort", stop);
     try {
-      const need = spaceNeeded({ textLength: 0, entry, voice, modelStored: await store.isStored(entry, voice) });
+      const need = spaceNeeded({ textLength: text.length, entry, voice, modelStored: await store.isStored(entry, voice) });
       await checkSpace(need, new Error("There is not enough free space for this sample."));
       return await queue.runShort((jobSignal) => makeSample({
-        text: sampleFor(language), entry, language, voice, speed: speeds.speedOf(entry).speed,
+        text, entry, language, voice, speed: speeds.speedOf(entry).speed,
         deps, signal: jobSignal, onProgress,
       }), { signal: work.signal });
     } finally {

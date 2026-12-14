@@ -268,9 +268,13 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
       return;
     }
     if (sample) {
+      const clip = !!sample.chip;
       stopSample();
-      note.textContent = "Stopped.";
-      return;
+      // A playing chip clip gives way to the book sample; any other sample just stops.
+      if (!clip || shown.mode === "text") {
+        note.textContent = "Stopped.";
+        return;
+      }
     }
     const found = rowsById.get(chosen?.modelId);
     if (!found) return;
@@ -290,6 +294,12 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
         },
       });
       if (sample !== mine) return;
+      if (mine.controller.signal.aborted) {
+        // Stopped while it was made: the bar already said so, nothing plays.
+        sample = null;
+        hear.textContent = hearLabel();
+        return;
+      }
       mine.url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
       note.textContent = "";
       audio.src = mine.url;
@@ -364,7 +374,7 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, clips 
      * @param {{ purpose: "book" | "text", language: string, textLength?: number, current?: Choice, onUse: (choice: Choice) => void,
      *   mode?: "text" | "book" | "new-book", title?: string,
      *   onLanguage?: (language: string) => Promise<{ language: string, current: Choice }>,
-     *   bookSample?: (input: { entry: ModelEntry, voice: string, signal: AbortSignal,
+     *   bookSample?: (input: { entry: ModelEntry, language: string, voice: string, signal: AbortSignal,
      *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }> }} options
      */
     openVoicePane(options) {

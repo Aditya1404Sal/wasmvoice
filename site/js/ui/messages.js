@@ -16,6 +16,7 @@ const MESSAGES = {
   empty: "Type or paste some text first.",
   "too-long": `This text is longer than ${TEXT_MAX_CHARS.toLocaleString("en-US")} characters. Save the text as a .txt file and drop it on the shelf under Audiobooks.`,
   language: "This voice cannot speak that language.",
+  busy: "A narration is working. Try again when it is done.",
   quota: "There is not enough space on this device for the voice model.",
   space: "There is not enough space on this device to save this narration.",
   http: "The download stopped. Try again; it continues where it stopped.",

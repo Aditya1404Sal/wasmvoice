@@ -1,11 +1,19 @@
 // Stage 5 browser checks of the voice pane (site/js/ui/voice-pane.js): a chip for each voice and one bar at the bottom.
 // The checks run in order on one page.
 import { closeIntro, js, poll, sleep } from "./helpers.mjs";
-import { removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
+import { bookState, clickBook, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { chip, row, visible } from "./stage-3-voices.mjs";
+import { TEST_TEXT } from "./texts.mjs";
 
 const OMNI = "omnivoice-q8-16";
 const TITLE = "Pane Book";
+const CONVERTING = "Converting Book";
+const KOKORO = "kokoro-82m-q8";
+const BUSY = "A narration is working. Try again when it is done.";
+const BLOB_PLAYS = `(() => {
+  const a = document.getElementById("voice-audio");
+  return a.src.startsWith("blob:") && !a.paused && a.currentTime > 0 && a.duration > 0.5;
+})()`;
 
 const paneModels = (page) => page.eval(`[...document.querySelectorAll("#voice-rows .voice-row")].map((li) => li.dataset.model)`);
 
@@ -51,7 +59,7 @@ export const paneChecks = [
       assert.equal(await page.eval(`performance.getEntriesByType("resource").some((e) => /\\/hf-mirror\\/.*omni/i.test(e.name))`), false,
         "an OmniVoice file was requested");
       if (!stored) assert.match(await page.text("#voice-bar-note"), /^First use downloads /);
-      assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), true, "no sample button without the book sample");
+      assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), false, "the book sample button is offered");
     },
   },
   {
@@ -70,6 +78,86 @@ export const paneChecks = [
       assert.equal(await mirrorCalls(), before, "a model file was requested");
       await page.click(selector);
       await page.waitFor(`document.getElementById("voice-audio").paused`, { timeout: 2000, what: "the clip to stop" });
+    },
+  },
+  {
+    name: "a clip gives way to the book sample",
+    timeout: 180_000,
+    async run({ page, assert }) {
+      const selector = `${chip(KOKORO, "af_heart")}.has-clip`;
+      await page.click(selector);
+      await page.waitFor(`document.getElementById("voice-audio").currentTime > 0`, { timeout: 5000, what: "the clip to play" });
+      assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), false, "no book sample button");
+      await page.click("#voice-hear");
+      assert.equal(await page.eval(`document.querySelectorAll("#voice-rows .voice-chip.playing").length`), 0, "the clip still plays");
+      assert.equal(await page.text("#voice-hear"), "Stop");
+      assert.notEqual(await page.text("#voice-bar-note"), "Stopped.");
+      await page.waitFor(BLOB_PLAYS, { timeout: 170_000, what: "the book sample to play" });
+      await page.click("#voice-hear");
+      await page.waitFor(`document.getElementById("voice-audio").paused && document.getElementById("voice-bar-note").textContent === "Stopped."`,
+        { timeout: 5000, what: "the sample to stop" });
+    },
+  },
+  {
+    name: "hear it read from your book",
+    timeout: 180_000,
+    async run({ page, assert }) {
+      assert.equal(await page.text("#voice-hear"), "Hear it read from your book");
+      await page.click("#voice-hear");
+      await page.waitFor(BLOB_PLAYS, { timeout: 120_000, what: "the book sample to play" });
+      assert.match(await page.eval(`document.getElementById("voice-audio").src`), /^blob:/);
+      await page.click("#voice-hear");
+      await page.waitFor(`document.getElementById("voice-audio").paused`, { timeout: 5000, what: "the sample to stop" });
+    },
+  },
+  {
+    name: "a narration blocks the book sample",
+    timeout: 240_000,
+    async run({ page, assert }) {
+      // The narration starts from the Text tool under the open pane, so the click on Hear lands while it works.
+      await page.eval(`(() => {
+        const text = document.getElementById("text");
+        text.value = ${js([TEST_TEXT, TEST_TEXT, TEST_TEXT, TEST_TEXT].join("\n\n"))};
+        text.dispatchEvent(new Event("input", { bubbles: true }));
+        document.getElementById("make").click();
+      })()`);
+      await page.waitFor(`document.getElementById("make").disabled`, { timeout: 10_000, what: "the narration to start" });
+      await page.click("#voice-hear");
+      await page.waitFor(`document.getElementById("voice-bar-note").textContent === ${js(BUSY)}`, { timeout: 10_000, what: "the busy message" });
+      assert.equal(await page.text("#voice-hear"), "Hear it read from your book");
+      await page.waitFor(`!document.getElementById("make").disabled`, { timeout: 200_000, what: "the narration to end" });
+      await page.waitFor(`${visible("voice-pane")}`, { timeout: 5000, what: "the pane to stay" }).catch(async () => {
+        await page.click("#tab-books");
+        await clickBook(page, TITLE);
+        await waitForBookView(page, TITLE);
+        await page.click("#book-choose");
+        await page.waitFor(visible("voice-pane"), { timeout: 10_000, what: "the pane of the book" });
+      });
+    },
+  },
+  {
+    name: "while a book converts",
+    timeout: 300_000,
+    async run({ page, tmp, assert }) {
+      await page.click("#voice-close");
+      await page.waitFor(`!document.getElementById("books-pane").hidden`, { timeout: 10_000, what: "the book view" });
+      await page.setFiles("#book-file", [await tmpFile(tmp, "converting-book.epub", shortBook(CONVERTING))]);
+      await waitForBookView(page, CONVERTING);
+      await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-chip").length > 0`,
+        { timeout: 30_000, what: "the pane of the second book" });
+      await page.click(chip(KOKORO, "af_heart"));
+      await page.click("#voice-primary");
+      await page.waitFor(`/^(converting|ready)/.test(${bookState(CONVERTING)})`, { timeout: 120_000, what: "the second book to convert" });
+      await clickBook(page, TITLE);
+      await waitForBookView(page, TITLE);
+      await page.click("#book-choose");
+      await page.waitFor(`${visible("voice-pane")} && !document.getElementById("voice-hear").hidden`, { timeout: 10_000, what: "the pane of the first book" });
+      await page.click(chip(KOKORO, "af_heart"));
+      await page.click("#voice-hear");
+      await page.waitFor(BLOB_PLAYS, { timeout: 180_000, what: "the book sample to play" });
+      assert.match(await page.eval(bookState(CONVERTING)), /^(converting|ready)/);
+      await page.click("#voice-hear");
+      await page.waitFor(`document.getElementById("voice-audio").paused`, { timeout: 5000, what: "the sample to stop" });
     },
   },
   {

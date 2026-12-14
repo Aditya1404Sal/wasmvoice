@@ -1,0 +1,16 @@
+import { chunkCharsFor } from "../catalogue/catalogue.js";
+import { splitIntoChunks } from "./chunker.js";
+
+export const BOOK_SAMPLE_MIN_CHARS = 400;
+
+/**
+ * The text of "Hear it read from your book": the first chunk of the first chapter with a real page of text.
+ * @param {{ title: string, text: string }[]} chapters
+ * @returns {string | null} null when no chapter has text
+ */
+export function bookSampleText(chapters, entry, language) {
+  const texts = chapters.map((c) => c.text.trim());
+  const text = texts.find((t) => t.length >= BOOK_SAMPLE_MIN_CHARS) ?? texts.find((t) => t.length > 0);
+  if (text === undefined) return null;
+  return splitIntoChunks(text, { maxChars: chunkCharsFor(entry, language), locale: language })[0] ?? null;
+}
