@@ -49,8 +49,8 @@
 
 - [ ] **Step 1: Write the failing tests** in `tests/speak-code.test.mjs`:
   - `every symbol has its words`: for each `[symbol, words]` of a literal copy of the spec 6.2 table, `speakCodeLine("a " + symbol + " b")` equals `"a " + words + " b"` (for `'` and `` ` `` use a case where they are not a string: `speakCodeLine("x'")` → `"x tick"`).
-  - `the example line`: `speakCodeLine("case Cons(x,xs) => x + sum(xs)")` → `"case Cons open paren x comma xs close paren arrow x plus sum open paren xs close paren"`.
-  - `names`: `formatResult` → `format Result`; `HTTPServer` → `HTTP Server`; `is_empty` → `is underscore empty`; `_` → `underscore`; `r1` → `r1`.
+  - `the example line`: `speakCodeLine("case Node(l,r) => l + size(r)")` → `"case Node open paren l comma r close paren arrow l plus size open paren r close paren"`.
+  - `names`: `parseHeader` → `parse Header`; `HTTPServer` → `HTTP Server`; `is_empty` → `is underscore empty`; `_` → `underscore`; `r1` → `r1`.
   - `numbers`: `-42` → `minus 42`; `x-1` → `x minus 1`; `f(-1)` → `f open paren minus 1 close paren`; `1.0` → `1.0`.
   - `strings`: `"Hello, World"` → `quote Hello, World, end quote`; `""` → `empty string`; `'ab'` → `quote ab, end quote`; `'a'` → `tick a tick`.
   - `comments`: `x = 1 // the start` → `x equals 1 comment, the start`; `# note` → `comment, note`; `  -- sql note` → `comment, sql note`; `a /* b */ c` → `a comment, b, c`.
@@ -86,10 +86,10 @@
     - `text without markers is unchanged` (`"One.\n\nTwo."`).
     - `a listing`: `markListing(["def f(x) = {", "", "  x + 1", "}"])` → `"Code. def f open paren x close paren equals open brace. x plus 1. close brace. End of code."`; a line whose words are `""` is skipped.
     - `inline code`: `"the type " + markInline("Int => Int") + "."` → `"the type Int arrow Int."`.
-    - `a table with a header` → `"Table. Row 1. Route: /applications. Verb: POST. End of table."`; a cell that already ends with `.` gets no second one; an empty cell is skipped.
+    - `a table with a header` → `"Table. Row 1. Path: /items. Method: GET. End of table."`; a cell that already ends with `.` gets no second one; an empty cell is skipped.
     - `a table without a header`: rows `[["a", "b"], ["c", "d"]]` → `"Table. Row 1. a. b. Row 2. c. d. End of table."`.
     - `inline code in a table cell` is read as words.
-    - `another language` (`"de"`): the listing → `"def f(x) = {. x + 1. }."`, inline code as written, a table row → `"Route: /applications. Verb: POST."` with no `Table.`, `Row` or `End of table.`.
+    - `another language` (`"de"`): the listing → `"def f(x) = {. x + 1. }."`, inline code as written, a table row → `"Path: /items. Method: GET."` with no `Table.`, `Row` or `End of table.`.
     - `an unclosed listing`: `"\uE000x = 1"` → `"Code. x equals 1. End of code."`; no output ever holds a character in U+E000–U+E007.
   - `tests/convert-book.test.mjs`: `chunk counts read code as words` — `chunkCounts` for one chapter `markListing(["a = 1", "b = 2"])` with an entry whose `maxChars` is 300 is `[1]`; `a very long code line is cut into chunks` — a listing with one 2000-character line of `a+` gives chunks that are each at most the entry's `maxChars` (use the same entry/`chunkCharsFor` the file's other tests use).
   - `tests/book-sample.test.mjs`: `the sample reads code as words` — a first chapter of 400+ characters that starts with a listing gives a sample that starts with `"Code. "`.
@@ -111,13 +111,13 @@
 
 - [ ] **Step 1: Write the failing tests** in `tests/pdf-layout.test.mjs` (page height 792, body lines at size 12, 14 units apart):
   - `inline code in its sentence`: runs `"Call"` (x 50), `"foo(x),"` mono at x 80, `"bar"` mono at x 140, `"now."` at x 170, listed in the order foo, now, Call, bar, all on y 700 → `"Call \uE002foo(x),\uE003 \uE002bar\uE003 now."`; a run `"1 (x)"` mono from x 100 with width 30 and a sans `","` at x 106 with width 3 → `"1, (x)"` with marks around `1` and `(x)`.
-  - `headings come first`: a size-16 line at y 760 listed last → the page text starts with it; a size-12 line `"2.5.1 Annonymous functions"` in one font → its own paragraph.
+  - `headings come first`: a size-16 line at y 760 listed last → the page text starts with it; a size-12 line `"4.2.1 Folding small lists"` in one font → its own paragraph.
   - `repeated lines and page numbers go`: 10 pages, each with `"www.example.info"` as the last line and its page number as the line above → neither in any page text.
   - `running titles go`: 40 pages; pages 10-13 have `"Chapter 2 Lists"` at y 770 as the first line → gone from those pages; the same words as a body line at y 400 of page 20 → kept.
   - `a code line at a page edge stays`: 10 pages whose last line is the mono line `"}"` → every page keeps it in its listing.
   - `footnote markers go`: a size-8 `"5"` raised 4 units after `"lambdas."` → `"lambdas."`; a size-8 `"5"` on the baseline → kept.
   - `a listing keeps indentation and empty lines`: mono size-10 lines at x 60, 72, 60 (character width 6) with a 30-unit gap before the third → `markListing(["def foo(x: Int) = {", "  x + 1", "", "}"])`.
-  - `short lines end sentences`: body width set by 20 full lines; then lines `"List data type"`, `"data constructor"` → `"List data type. data constructor"` (the rule acts where two lines join).
+  - `short lines end sentences`: body width set by 20 full lines; then lines `"Tree data type"`, `"leaf constructor"` → `"Tree data type. leaf constructor"` (the rule acts where two lines join).
   - `a paragraph across a page break` joins onto the earlier page when the next page starts with a lower-case word; not when the first page's paragraph ends with `.` and the next starts with a capital.
   - `footnote prefix`: a size-9 block `"Footnote 5mThe name"` → `"Footnote 5: The name"`.
   - `missing font style`: an item whose `fontName` has no `styles` entry → its text is in the page text as prose.
@@ -133,15 +133,15 @@
 - Modify: `site/js/books/pdf-layout.js` (rule 12), `site/js/books/pdf.js` (`parsePdf` l.48-62), `site/js/books/pdf-chapters.js` (remove `joinPageText`), `tests/pdf-chapters.test.mjs` (remove the `joinPageText` tests), `tests/helpers/pdf.mjs` (`makePdf` page runs), `tests/pdf-layout.test.mjs`, `tests/browser/stage-5-pdf.mjs`
 
 **Interfaces:**
-- Consumes: Task 3 `pdfPageTexts`, `textContent`; Task 2 `markTable`, `codeOnlyInProgrammingBooks`, `speechText`.
-- Produces: `parsePdf` reads every page's `getTextContent()` (items and styles), calls `pdfPageTexts`, then `pdfChapters({ pageTexts, outline })`, then `codeOnlyInProgrammingBooks`. `makePdf({ pages })` also takes a page as an array of runs `{ text, x, y, size?, mono? }` (Helvetica, or Courier when `mono`); a page as an array of strings works as today.
+- Consumes: Task 3 `pageLines(content) -> Line[]` and `pdfPageTexts(pages: Line[][]) -> string[]` (API split by ruling T3-C3), `textContent`; Task 2 `markTable`, `codeOnlyInProgrammingBooks`, `speechText`.
+- Produces: `parsePdf` turns each page's `getTextContent()` into `pageLines` at once and keeps only the lines, calls `pdfPageTexts` once at the end, then `pdfChapters({ pageTexts, outline })`, then `codeOnlyInProgrammingBooks`. `makePdf({ pages })` also takes a page as an array of runs `{ text, x, y, size?, mono? }` (Helvetica, or Courier when `mono`); a page as an array of strings works as today.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `tests/pdf-layout.test.mjs`: `a table`: 4 lines with cells at x 50, 200, 350 (gaps over 1.5 × size) → `markTable({ header: ["Route", "Verb", "Purpose"], rows: [...3 rows] })`; `a list of words is not a table`: 4 lines with 2 cells whose starts do not line up → paragraphs; `1000 pages in under 3 s`: 1000 synthetic pages of 40 lines → `pdfPageTexts` returns 1000 texts within 3000 ms.
-  - `tests/browser/stage-5-pdf.mjs` `a PDF listing is read as code`: a generated PDF (3 pages, each with a Helvetica sentence and a 3-line Courier listing such as `val example = List(1,2,3)`) imports; the stored chapter text, read in the page with `createShelf(...).readBookText(id)` as `storedBook` reads the shelf, gives a `speechText(text, "en")` (imported in the page from `/js/text/speech-text.js`) that contains `"Code. val example equals List open paren 1 comma 2 comma 3 close paren."`.
+  - `tests/pdf-layout.test.mjs`: `a table`: 4 lines with cells at x 50, 200, 350 (gaps over 1.5 × size) → `markTable({ header: ["Path", "Method", "Use"], rows: [...3 rows] })`; `a list of words is not a table`: 4 lines with 2 cells whose starts do not line up → paragraphs; `1000 pages in under 3 s`: 1000 synthetic pages of 40 lines → `pdfPageTexts(contents.map(pageLines))` returns 1000 texts within 3000 ms; `a code-heavy book keeps its code` (ruling T3-I2b): 10 pages where mono lines such as `val sample = Seq(4,5,6)` are more than half of the characters → listings stay listings; the all-Courier prose book of Task 3 still reads as prose.
+  - `tests/browser/stage-5-pdf.mjs` `a PDF listing is read as code`: a generated PDF (3 pages, each with a Helvetica sentence and a 3-line Courier listing such as `val sample = Seq(4,5,6)`) imports; the stored chapter text, read in the page with `createShelf(...).readBookText(id)` as `storedBook` reads the shelf, gives a `speechText(text, "en")` (imported in the page from `/js/text/speech-text.js`) that contains `"Code. val sample equals Seq open paren 4 comma 5 comma 6 close paren."`.
   - Same file, `a PDF novel keeps its letter as text`: one Courier letter block (`Dear Sir,` / `I write to you about the house.`) among Helvetica pages → its speech text contains `"Dear Sir, I write to you about the house."` and no `"Code."`.
 - [ ] **Step 2: Run** `node --test tests/pdf-layout.test.mjs` and `npm run check -- --only stage-5` → the new tests FAIL.
-- [ ] **Step 3: Implement** rule 12 in `pdf-layout.js`, the `parsePdf` change, `makePdf` runs (a second font object `/F2` Courier), and remove `joinPageText`.
+- [ ] **Step 3: Implement** rule 12 in `pdf-layout.js`; ruling T3-I2b (mono is the body font only when mono characters are more than half of the book AND all mono text together does not look like code, `looksLikeCode` from `marks.js`); the `parsePdf` change, `makePdf` runs (a second font object `/F2` Courier), and remove `joinPageText`.
 - [ ] **Step 4: Run** `npm test` → all pass; `npm run check -- --only stage-5` → pass; `npm run check` → pass.
 - [ ] **Step 5: Commit:** `git commit -s -m "feat: PDF books read code and tables"`
 

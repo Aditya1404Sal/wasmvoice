@@ -12,8 +12,8 @@ His decisions in the same conversation:
 - **"Before the test deploy"**: this work is built inside plan 5, before the deploy task.
 
 Today the site reads code badly. Checked on two real programming books (local files only, never in the repo):
-- **A PDF (304 pages, Manning).** Inline code moves to the end of its line ("In this code, , , , and(x: Int) => x + 1 …"). Section headings come after their text. The page number sticks to the last word ("is 824"). A watermark line and the page numbers repeat on every page. Footnote markers stay in the text.
-- **An EPUB (Pragmatic Bookshelf, converted by Calibre).** Every code line becomes a paragraph of its own, and the symbols are not read. Listings are `<table class="processedcode">` with `td.codeline` cells; their CSS has `font-family: UbuntuMono` and `white-space: pre-wrap`. There is no `<pre>` and no `<code>`. A real table ("Route / Verb / Purpose") is read as "Route Verb Purpose /applications POST Create a new application", with no headers.
+- **A PDF (304 pages, Manning).** Inline code moves to the end of its line, after the sentence it belongs to. Section headings come after their text. The page number sticks to the last word of the page. A watermark line and the page numbers repeat on every page. Footnote markers stay in the text.
+- **An EPUB (Pragmatic Bookshelf, converted by Calibre).** Every code line becomes a paragraph of its own, and the symbols are not read. Listings are `<table class="processedcode">` with `td.codeline` cells; their CSS has `font-family: UbuntuMono` and `white-space: pre-wrap`. There is no `<pre>` and no `<code>`. A real table is read with all its cells run together and no headers.
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -42,7 +42,7 @@ Today the site reads code badly. Checked on two real programming books (local fi
 |---|---|---|---|
 | What | Rebuild lines and code from the positions and fonts that pdf.js already gives | Render pages to images, run the 8.1M ONNX model with onnxruntime-web | A 3.3B model |
 | New library | None | onnxruntime-web + a 100 MB model package | Server GPU |
-| Code on the test pages | Every character right, inline code in place, indentation kept | Prose right; listings damaged: `List[+A]` → `List[+A)`, `object List {` → `object List ( @`, lost `}` lines, merged lines, `x` → `X` | Not run: it cannot run in a browser |
+| Code on the test pages | Every character right, inline code in place, indentation kept | Prose right; listings damaged: a `]` read as `)`, a `{` read as `( @`, lost `}` lines, merged lines, a lower-case letter read as upper case | Not run: it cannot run in a browser |
 | Speed (304 pages) | 0.44 s in Node on this Mac | About 1 s per page, native | — |
 | Fits the v1 spec | Yes | Needs the owner's yes for the library | No: the site has no server |
 
@@ -107,7 +107,7 @@ The importer decides this after it has read the whole book, and removes the code
 - **Comments**: from `//` to the line end, from `#` or `--` at the line start (after indentation), and `/* … */` inside the line read `comment, <the text as it is>`.
 - **Strings**: text in `"…"`, and in `'…'` when it is longer than one character, reads `quote <the text as it is>, end quote`. An empty string reads `empty string`.
 - **Numbers**: as written; a minus sign right before a number, when no name, number, `)` or `]` comes before it, reads `minus`.
-- **Names**: camelCase splits at each capital (`formatResult` → `format Result`, `HTTPServer` → `HTTP Server`); `_` inside a name reads `underscore`; a name that is only `_` reads `underscore`.
+- **Names**: camelCase splits at each capital (`parseHeader` → `parse Header`, `HTTPServer` → `HTTP Server`); `_` inside a name reads `underscore`; a name that is only `_` reads `underscore`.
 - **Symbols**, longest first:
 
 | Symbol | Words | Symbol | Words | Symbol | Words |
@@ -133,7 +133,7 @@ The importer decides this after it has read the whole book, and removes the code
 
 - Any other character is read as it is.
 
-Example: `case Cons(x,xs) => x + sum(xs)` reads `case Cons open paren x comma xs close paren arrow x plus sum open paren xs close paren.`
+Example: `case Node(l,r) => l + size(r)` reads `case Node open paren l comma r close paren arrow l plus size open paren r close paren.`
 
 ### 6.3 Inline code
 
@@ -145,7 +145,7 @@ Symbol words and the words `Code.`, `End of code.`, `Table.`, `Row`, `End of tab
 
 ## 7. Tables as words
 
-`Table.` Then for each row after the header: `Row <n>.` and for each non-empty cell `<header>: <cell>.` (or `<cell>.` when the table has no header). Then `End of table.` Inline code in a cell is read as in 6.3. Example: `Table. Row 1. Route: /applications. Verb: POST. Purpose: Create a new application. … End of table.`
+`Table.` Then for each row after the header: `Row <n>.` and for each non-empty cell `<header>: <cell>.` (or `<cell>.` when the table has no header). Then `End of table.` Inline code in a cell is read as in 6.3. Example: `Table. Row 1. Path: /items. Method: GET. Use: List the items. … End of table.`
 
 ## 8. Tests
 
