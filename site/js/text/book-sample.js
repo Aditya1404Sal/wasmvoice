@@ -1,5 +1,6 @@
 import { chunkCharsFor } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "./chunker.js";
+import { speechText } from "./speech-text.js";
 
 export const BOOK_SAMPLE_MIN_CHARS = 400;
 
@@ -12,5 +13,5 @@ export function bookSampleText(chapters, entry, language) {
   const texts = chapters.map((c) => c.text.trim());
   const text = texts.find((t) => t.length >= BOOK_SAMPLE_MIN_CHARS) ?? texts.find((t) => t.length > 0);
   if (text === undefined) return null;
-  return splitIntoChunks(text, { maxChars: chunkCharsFor(entry, language), locale: language })[0] ?? null;
+  return splitIntoChunks(speechText(text, language), { maxChars: chunkCharsFor(entry, language), locale: language })[0] ?? null;
 }

@@ -7,6 +7,8 @@ import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
 import { findModel, engineArgs, chunkCharsFor } from "../site/js/catalogue/catalogue.js";
 import { splitIntoChunks } from "../site/js/text/chunker.js";
+import { speechText } from "../site/js/text/speech-text.js";
+import { markListing } from "../site/js/text/marks.js";
 import { engineUrlFor } from "../site/js/config.js";
 import { GAP_SECONDS } from "../site/js/text/narration.js";
 import {
@@ -307,4 +309,18 @@ test("recordSpeed counts only the work times that are known", async () => {
   deps.recordSpeed = (id, measure) => recorded.push(measure.workSeconds);
   await convertBook({ id: item.id, deps });
   assert.deepEqual(recorded, [0.4, 0.4]);
+});
+
+test("chunk counts read code as words", () => {
+  const chapters = [{ text: markListing(["a = 1", "b = 2"]) }];
+  assert.deepEqual(chunkCounts({ chapters, entry: { ...entry, maxChars: 300 }, language: "en" }), [1]);
+});
+
+test("a very long code line is cut into chunks", () => {
+  const text = markListing(["a+".repeat(1000)]);
+  const max = chunkCharsFor(entry, "en");
+  const counts = chunkCounts({ chapters: [{ text }], entry, language: "en" });
+  assert.ok(counts[0] > 1);
+  const chunks = splitIntoChunks(speechText(text, "en"), { maxChars: max, locale: "en" });
+  assert.ok(chunks.every((c) => c.length <= max));
 });

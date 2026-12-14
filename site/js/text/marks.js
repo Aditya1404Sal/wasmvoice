@@ -1,0 +1,61 @@
+// Private-use markers the importers put in chapter text; they are never shown or spoken.
+export const LISTING_START = "\uE000";
+export const LISTING_END = "\uE001";
+export const INLINE_START = "\uE002";
+export const INLINE_END = "\uE003";
+export const TABLE_START = "\uE004";
+export const TABLE_END = "\uE005";
+export const CELL = "\uE006";
+export const HEADER = "\uE007";
+
+export const CODE_SYMBOL_SHARE = 0.03;
+export const PROGRAMMING_BOOK_LISTINGS = 3;
+
+const CODE_SYMBOLS = new Set("(){}[]<>=;/\\|&*+_$#@^~%");
+const LISTING = new RegExp(`${LISTING_START}([^${LISTING_END}]*)(?:${LISTING_END}|$)`, "g");
+const INLINE = new RegExp(`${INLINE_START}([^${INLINE_END}]*)(?:${INLINE_END}|$)`, "g");
+
+/** @param {string[]} lines @returns {string} */
+export const markListing = (lines) => LISTING_START + lines.join("\n") + LISTING_END;
+
+/** @param {string} code @returns {string} */
+export const markInline = (code) => INLINE_START + code + INLINE_END;
+
+/** @param {{ header: string[] | null, rows: string[][] }} table @returns {string} */
+export function markTable({ header, rows }) {
+  const lines = rows.map((row) => row.join(CELL));
+  if (header) lines.unshift(HEADER + header.join(CELL));
+  return TABLE_START + lines.join("\n") + TABLE_END;
+}
+
+/** @param {string[]} lines @returns {boolean} symbols are at least 3 % of the non-space characters */
+export function looksLikeCode(lines) {
+  const chars = [...lines.join("")].filter((c) => !/\s/.test(c));
+  if (chars.length === 0) return false;
+  return chars.filter((c) => CODE_SYMBOLS.has(c)).length / chars.length >= CODE_SYMBOL_SHARE;
+}
+
+/**
+ * Each non-empty line trimmed, ended with a full stop unless it ends with `. ! ? : ; ,`, joined by spaces.
+ * @param {string[]} lines @returns {string}
+ */
+export const plainSentences = (lines) =>
+  lines.map((l) => l.trim()).filter(Boolean).map((l) => (/[.!?:;,]$/.test(l) ? l : `${l}.`)).join(" ");
+
+/**
+ * A book with fewer than 3 code-like listings is not a programming book: its listings become plain text
+ * and its inline code plain words. Tables stay.
+ * @param {{ title: string, text: string }[]} chapters
+ * @returns {{ title: string, text: string }[]}
+ */
+export function codeOnlyInProgrammingBooks(chapters) {
+  let listings = 0;
+  for (const { text } of chapters) {
+    for (const m of text.matchAll(LISTING)) if (looksLikeCode(m[1].split("\n"))) listings++;
+  }
+  if (listings >= PROGRAMMING_BOOK_LISTINGS) return chapters;
+  return chapters.map((c) => ({
+    ...c,
+    text: c.text.replace(LISTING, (_, body) => plainSentences(body.split("\n"))).replace(INLINE, "$1"),
+  }));
+}
