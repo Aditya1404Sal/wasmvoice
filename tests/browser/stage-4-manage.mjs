@@ -119,8 +119,7 @@ export const manageVoiceChecks = [
       await page.click("#tab-books");
       await page.setFiles("#book-file", [await tmpFile(tmp, `${BOOK}.txt`, BOOK_TEXT)]);
       await waitForBookView(page, BOOK);
-      // The book's own voice: the OmniVoice row of Choose a voice, with the described voice.
-      await page.click("#book-change-voice");
+      // The book's own voice: the OmniVoice row of Choose a voice (open for the new book), with the described voice.
       await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(row(OMNI))})`, { timeout: 10_000, what: "the OmniVoice row" });
       await page.choose(`${row(OMNI)} .voice-voice`, voiceId);
       await page.click(`${row(OMNI)} .voice-use`);

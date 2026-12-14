@@ -9,7 +9,7 @@ import { READY, js, mark, openTextTool, poll, sleep, storageMb, waitForEnd, watc
 import {
   AUDIO, CHECK_BOOK, CHECK_CHAPTERS, PLAYER_TITLE, audioTime, avfoundationChapters, ffprobeTags, bookRows, bookState, bookTitleButton,
   chapterMark, chapterRows, checkBook, clickBook, endSlowReads, ffprobeChapters, playButton, slowNextRead, stateOf, storedBook,
-  tmpFile, waitForBookView, waitForReady, waitForStart, waitUntilPlaying,
+  closeChoosePane, startNewBook, tmpFile, waitForBookView, waitForReady, waitForStart, waitUntilPlaying,
 } from "./book-helpers.mjs";
 import { TEST_TEXT, TEST_TITLE } from "./texts.mjs";
 
@@ -124,7 +124,7 @@ export const bookChecks = [
     async run({ page, tmp, assert, log }) {
       const before = await bookRows(page);
       await page.setFiles("#book-file", [await tmpFile(tmp, "the-test-machine.epub", checkBook())]);
-      await waitForBookView(page, CHECK_BOOK);
+      await startNewBook(page, CHECK_BOOK);
       assert.equal(await page.eval(`document.getElementById("books-pane").hidden`), false);
       const facts = await page.text("#book-facts");
       log(`facts: ${facts}`);
@@ -273,7 +273,7 @@ export const bookChecks = [
     timeout: 420_000,
     async run({ page, tmp, assert, log }) {
       await page.setFiles("#book-file", [await tmpFile(tmp, "two-chapters.txt", twoChaptersTxt())]);
-      await waitForBookView(page, "two-chapters");
+      await startNewBook(page, "two-chapters");
       assert.deepEqual((await chapterRows(page)).map((r) => r.title), ["1 · CHAPTER I", "2 · CHAPTER II"]);
       await waitForReady(page, "two-chapters", 360_000);
       log(`shelf: ${await stateOf(page, "two-chapters")}`);
@@ -284,7 +284,7 @@ export const bookChecks = [
     timeout: 420_000,
     async run({ page, tmp, assert, log }) {
       await page.setFiles("#book-file", [await tmpFile(tmp, "le-livre.epub", frenchBook())]);
-      await waitForBookView(page, "Le Livre");
+      await startNewBook(page, "Le Livre");
       assert.equal(await page.eval(`document.getElementById("book-language").selectedOptions[0]?.textContent`), "French");
       await waitForReady(page, "Le Livre", 360_000);
       const state = await stateOf(page, "Le Livre");
@@ -333,7 +333,7 @@ export const realEpubCheck = {
     const expected = book.chapters.map((c, i) => `${i + 1} · ${c.title}`);
     const before = (await bookRows(page)).length;
     await page.setFiles("#book-file", [options.epub]);
-    await waitForBookView(page, book.title);
+    await closeChoosePane(page, book.title);
     await page.waitFor(`document.querySelectorAll("#chapters li.chapter").length === ${expected.length}`,
       { timeout: 10_000, what: `${expected.length} chapter rows` });
     const titles = (await chapterRows(page)).map((r) => r.title);

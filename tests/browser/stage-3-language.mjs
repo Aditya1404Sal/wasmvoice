@@ -1,7 +1,7 @@
 // Stage 3 browser checks of the language of a text (site/js/text/language-guess.js, ui/text-tool.js, jobs/add-book.js).
 // Headless Chrome reports the language detector as "downloadable", so these checks exercise the guess from the letters.
 import { closeIntro, js, openTextTool, poll, sleep } from "./helpers.mjs";
-import { removeBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
+import { closeChoosePane, removeBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 
 // A TXT book is titled by its file name.
 const GREEK_BOOK = "greek";
@@ -19,7 +19,7 @@ export const languageChecks = [
       await page.goto(site);
       await closeIntro(page);
       await page.setFiles("#book-file", [await tmpFile(tmp, "greek.txt", GREEK)]);
-      await waitForBookView(page, GREEK_BOOK);
+      await closeChoosePane(page, GREEK_BOOK);
       const book = await poll(() => storedBook(page, GREEK_BOOK), Boolean, "the stored book");
       log(`stored language ${book.language}, model ${book.modelId}`);
       assert.equal(book.language, "el");

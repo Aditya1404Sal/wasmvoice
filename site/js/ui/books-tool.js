@@ -25,7 +25,7 @@ const $ = (id) => document.getElementById(id);
  *   catalogue: { models: import("../catalogue/catalogue.js").ModelEntry[] },
  *   storage: Storage,
  *   recommendFor: (input: { purpose: "book", language: string }) => { recommendedId: string | null },
- *   openVoicePane: (options: { purpose: "book", language: string, textLength?: number, current?: Choice,
+ *   openVoicePane: (options: { purpose: "book", language: string, textLength?: number, current?: Choice, title?: string,
  *     onUse: (choice: Choice) => void }) => void,
  *   fallback: Choice,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
@@ -65,6 +65,8 @@ export function createBooksTool({
     onVoice: (item, voice) => change(item, { voice }).catch(showError),
     onLanguage: (item, language) => changeLanguage(item, language).catch(showError),
     onChangeVoice: (item) => chooseVoice(item),
+    onChoose: (item) => openChoosing(item.id).catch(showError),
+    onStart: (item) => start(item.id, { modelId: item.modelId, voice: item.voice }).catch(showError),
   });
 
   function showError(error) {
@@ -105,12 +107,12 @@ export function createBooksTool({
     await checkSpace(need, new BookError("space", "the free space cannot hold this audiobook"));
   }
 
-  /** The space check, then the queue. When the space is short, the book is paused and keeps the message. */
+  /** The space check, then the queue. When the space is short, the book is paused (a "choosing" book keeps waiting) and keeps the message. */
   async function startBook(item) {
     try {
       await checkBookSpace(item);
     } catch (e) {
-      if (item.state !== "paused") await shelf.update(item.id, { state: "paused" });
+      if (item.state !== "paused" && item.state !== "choosing") await shelf.update(item.id, { state: "paused" });
       setError(item.id, e);
       refreshLater();
       return;
@@ -155,6 +157,7 @@ export function createBooksTool({
     await player.playBook({ item, chapter, readChapter: readerOf(item.id), cover: cover?.blob ?? null });
   }
 
+  /** @returns {Promise<ShelfItem | null>} the new book, or null when the file is no book */
   async function addFile(file) {
     showTool("books");
     view.clearStatus();
@@ -166,16 +169,79 @@ export function createBooksTool({
       });
       await select(item);
       if (error) setError(item.id, error);
-      else await startBook(item);
+      return item;
     } catch (e) {
       showError(e);
+      return null;
     } finally {
       refreshLater();
     }
   }
 
+  /** The "choosing" books of the newest drop, in order; Start opens the pane for the next one. */
+  let dropped = [];
+
   async function addFiles(files) {
-    for (const file of files) await addFile(file);
+    const added = [];
+    for (const file of files) {
+      const item = await addFile(file);
+      if (item?.state === "choosing") added.push(item.id);
+    }
+    dropped = added;
+    if (added.length > 0) await openChoosing(added[0]);
+  }
+
+  /** Shows the book and opens the voice pane for it; a book that is no longer "choosing" gets no pane. */
+  async function openChoosing(id) {
+    const item = await shelf.get(id);
+    if (item?.state !== "choosing") return;
+    await select(item);
+    openVoicePane({
+      purpose: "book",
+      language: item.language,
+      textLength: item.textLength,
+      title: item.title,
+      current: { modelId: item.modelId, voice: item.voice },
+      onUse: (picked) => start(id, picked).catch(showError),
+    });
+  }
+
+  /** Start: the choice is saved for books and for this book, the book goes to the queue, and the pane opens for the next one of the drop. */
+  async function start(id, picked) {
+    let item = await shelf.get(id);
+    if (item?.state !== "choosing") return;
+    choice = picked;
+    saveChoice(storage, "book", picked);
+    if (picked.modelId !== item.modelId || picked.voice !== item.voice) item = await setChoiceOf(item, picked);
+    clearError(id);
+    await startBook(item);
+    await followChoice(id);
+    refreshLater();
+    if ((await shelf.get(id))?.state === "choosing") return;
+    dropped = dropped.filter((other) => other !== id);
+    for (const next of dropped) {
+      if ((await shelf.get(next))?.state === "choosing") return openChoosing(next);
+    }
+  }
+
+  /** @param {ShelfItem} item a "choosing" book @param {{ modelId: string, voice: string, language?: string }} next */
+  async function setChoiceOf(item, { modelId, voice, language = item.language }) {
+    const counts = chunkCounts({ chapters: await shelf.readBookText(item.id), entry: entryFor(modelId), language });
+    return shelf.setChoice(item.id, { modelId, voice, language, chunkCounts: counts });
+  }
+
+  /** Every other "choosing" book takes the newest saved choice, by the rule of a new book. */
+  async function followChoice(exceptId) {
+    for (const item of await shelf.list()) {
+      if (item.kind !== "book" || item.state !== "choosing" || item.id === exceptId) continue;
+      const picked = pickModel(catalogue, {
+        purpose: "book", language: item.language, deviceClass: deviceClass(), choice, ownVoices: ownVoices(),
+        recommendation: recommendFor({ purpose: "book", language: item.language }),
+      });
+      if (!picked || (picked.modelId === item.modelId && picked.voice === item.voice)) continue;
+      // The book may have started in the meantime.
+      await setChoiceOf(item, picked).catch(() => {});
+    }
   }
 
   /**
@@ -188,6 +254,12 @@ export function createBooksTool({
     if (!fresh) return refreshLater();
     const { modelId = fresh.modelId, voice = fresh.voice, language = fresh.language } = next;
     if (modelId === fresh.modelId && voice === fresh.voice && language === fresh.language) return refreshLater();
+    if (fresh.state === "choosing") {
+      // No work exists: nothing to ask, no space check, no queue.
+      clearError(fresh.id);
+      await setChoiceOf(fresh, { modelId, voice, language });
+      return refreshLater();
+    }
     if (hasWork(fresh)) {
       const what = language !== fresh.language ? "language" : "voice";
       // No: the next drawing sets the lists back to the book's own values.
@@ -230,6 +302,7 @@ export function createBooksTool({
         choice = picked;
         saveChoice(storage, "book", picked);
         change(item, picked).catch(showError);
+        followChoice(item.id).then(refreshLater, showError);
       },
     });
   }

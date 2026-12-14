@@ -206,3 +206,41 @@ export const storedBook = (page, title) => page.eval(`(async () => {
   const items = await createShelf(await createOpfsStorage()).list();
   return items.find((i) => i.kind === "book" && i.title === ${js(title)}) ?? null;
 })()`);
+
+/**
+ * Starts a new book that waits in "choosing": waits for its book view, closes the voice pane, and clicks Start.
+ * It returns when the book is waiting, converting or ready.
+ */
+export async function startNewBook(page, title) {
+  await waitForBookView(page, title);
+  await page.waitFor(`document.getElementById("book-progress").textContent === "This book waits for a voice."`,
+    { timeout: 30_000, what: `${title}: waiting for a voice` });
+  // The pane opens a moment after the book view shows; a book after a reload has none.
+  await page.waitFor(`!document.getElementById("voice-pane").hidden`, { timeout: 5_000, what: "the voice pane" }).catch(() => {});
+  if (await page.eval(`!document.getElementById("voice-pane").hidden`)) await page.click("#voice-close");
+  await page.waitFor(`!document.getElementById("book-start").hidden`, { timeout: 10_000, what: "the Start button" });
+  await page.click("#book-start");
+  await page.waitFor(`/^(waiting|converting|ready)/.test(${bookState(title)})`, { timeout: 60_000, what: `${title} to start` });
+}
+
+/** Closes the voice pane of a new book without starting it, and waits for the book view. */
+export async function closeChoosePane(page, title) {
+  await waitForBookView(page, title);
+  await page.waitFor(`!document.getElementById("voice-pane").hidden`, { timeout: 10_000, what: "the voice pane" });
+  await page.click("#voice-close");
+  await page.waitFor(`!document.getElementById("books-pane").hidden`, { timeout: 10_000, what: "the book view" });
+}
+
+/** Page code: drops the files on the element, outside the drop zone; returns whether dragover and drop were prevented. */
+export const DROP_ON = (selector, files) => `(() => {
+  const data = new DataTransfer();
+  for (const { name, base64 } of ${js(files)}) {
+    data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name, { type: "application/epub+zip" }));
+  }
+  const target = document.querySelector(${js(selector)});
+  const over = new DragEvent("dragover", { dataTransfer: data, bubbles: true, cancelable: true });
+  target.dispatchEvent(over);
+  const drop = new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true });
+  target.dispatchEvent(drop);
+  return { dragover: over.defaultPrevented, drop: drop.defaultPrevented };
+})()`;

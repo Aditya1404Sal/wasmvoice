@@ -91,11 +91,11 @@ function markText(chapter, live) {
  *   onDownload: (item: ShelfItem) => Promise<void>, onRemove: (item: ShelfItem) => void,
  *   onPlay: (item: ShelfItem, chapter: number) => void, onRetry: (item: ShelfItem, chapter: number) => void,
  *   onVoice: (item: ShelfItem, voice: string) => void, onLanguage: (item: ShelfItem, language: string) => void,
- *   onChangeVoice: (item: ShelfItem) => void, ownVoices?: () => import("./choice.js").OwnVoice[] }} handlers
+ *   onChangeVoice: (item: ShelfItem) => void, onChoose: (item: ShelfItem) => void, onStart: (item: ShelfItem) => void, ownVoices?: () => import("./choice.js").OwnVoice[] }} handlers
  *   `ownVoices` gives the person's voices as they are now
  */
 export function createBookView({
-  entryFor, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onVoice, onLanguage, onChangeVoice, ownVoices = () => [],
+  entryFor, catalogue, onPause, onContinue, onDownload, onRemove, onPlay, onRetry, onVoice, onLanguage, onChangeVoice, onChoose, onStart, ownVoices = () => [],
 }) {
   const status = $("book-status");
   const empty = $("book-empty");
@@ -125,6 +125,13 @@ export function createBookView({
   voice.onchange = () => onVoice(current, voice.value);
   language.onchange = () => onLanguage(current, language.value);
   $("book-change-voice").onclick = () => onChangeVoice(current);
+  const choose = $("book-choose");
+  const start = $("book-start");
+  choose.onclick = () => onChoose(current);
+  start.onclick = () => {
+    start.disabled = true;
+    onStart(current);
+  };
   pause.onclick = () => {
     pause.disabled = true;
     onPause(current);
@@ -231,6 +238,12 @@ export function createBookView({
       // Continue would fail at once while the voice is gone or cannot speak the book's language.
       resume.hidden = item.state !== "paused" || reason !== null;
       resume.disabled = false;
+      const choosing = item.state === "choosing";
+      $("book-change-voice").hidden = choosing;
+      choose.hidden = !choosing;
+      start.hidden = !choosing;
+      start.disabled = reason !== null;
+      start.textContent = `Start with ${model?.name ?? ""} · ${voice.selectedOptions[0]?.textContent ?? ""}`;
       download.disabled = item.state !== "ready" || building.has(item.id);
       progress.textContent = progressText(item, live);
 

@@ -50,7 +50,8 @@ export const bookChecks = [
       const added = await poll(() => storedBook(page, FRENCH), Boolean, "the stored book");
       log(`added with ${added.modelId} ${added.voice}; the view says ${js(await page.text("#book-model"))}`);
 
-      await openBookPane(page);
+      // The pane of a new book is open: Choose a voice for the book.
+      await page.waitFor(`${visible("voice-pane")} && document.querySelector("#voice-rows .voice-row")`, { timeout: 10_000, what: "the rows of Choose a voice" });
       assert.equal(await page.text("#voice-for"), "For a book in French");
       assert.equal(await page.eval(`document.getElementById("books-pane").hidden`), true, "the book view shows under the pane");
       const rows = await paneRows(page);
@@ -82,7 +83,8 @@ export const bookChecks = [
       await page.choose(`${row(KOKORO)} .voice-voice`, "ff_siwis");
       await page.click(`${row(KOKORO)} .voice-use`);
       assert.equal(await page.eval(visible("books-pane")), true, "the pane did not close");
-      assert.deepEqual(await storedChoice(page, "book"), { modelId: KOKORO, voice: "ff_siwis" });
+      // The book starts after a storage read: the choice is saved a moment after the click.
+      assert.deepEqual(await poll(() => storedChoice(page, "book"), Boolean, "the saved choice"), { modelId: KOKORO, voice: "ff_siwis" });
 
       // The first model may have made the whole short book already: the states come from storage, after the reset.
       const changed = await poll(() => storedBook(page, FRENCH), (b) => b?.modelId === KOKORO, "the book on Kokoro", 30_000);

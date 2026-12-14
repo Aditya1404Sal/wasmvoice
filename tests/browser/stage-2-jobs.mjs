@@ -3,8 +3,8 @@
 // the background. They build on the earlier stage 2 checks; stage-2.check.mjs runs them in order.
 import { READY, js, poll, sleep, waitForEnd, watchStatus } from "./helpers.mjs";
 import {
-  AUDIO, CHECK_BOOK, CHECK_CHAPTERS, EMPTY_BAR, PLAYER_TITLE, bookState, checkBook, chapterMark, chapterRows, clickBook,
-  percentOf, playButton, removeBook, shortBook, stateOf, storedBook, tmpFile, waitForBookView, waitForReady, waitForStart,
+  AUDIO, DROP_ON, CHECK_BOOK, CHECK_CHAPTERS, EMPTY_BAR, PLAYER_TITLE, bookState, checkBook, chapterMark, chapterRows, clickBook,
+  percentOf, playButton, removeBook, shortBook, startNewBook, stateOf, storedBook, tmpFile, waitForBookView, waitForReady, waitForStart,
   waitUntilPlaying,
 } from "./book-helpers.mjs";
 
@@ -69,20 +69,6 @@ const restoreText = (page, { id, chapters }) => page.eval(`(async () => {
   await (await createOpfsStorage()).writeJson(${js(`shelf/${id}/book.json`)}, { chapters: ${js(chapters)} });
 })()`);
 
-/** Page code: drops the files on the element, outside the drop zone; returns whether dragover and drop were prevented. */
-const DROP_ON = (selector, files) => `(() => {
-  const data = new DataTransfer();
-  for (const { name, base64 } of ${js(files)}) {
-    data.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], name, { type: "application/epub+zip" }));
-  }
-  const target = document.querySelector(${js(selector)});
-  const over = new DragEvent("dragover", { dataTransfer: data, bubbles: true, cancelable: true });
-  target.dispatchEvent(over);
-  const drop = new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true });
-  target.dispatchEvent(drop);
-  return { dragover: over.defaultPrevented, drop: drop.defaultPrevented };
-})()`;
-
 const converting = /^converting · \d+%$/;
 
 export const jobChecks = [
@@ -92,7 +78,7 @@ export const jobChecks = [
     async run({ page, tmp, assert, log }) {
       const title = "Reload Book";
       await page.setFiles("#book-file", [await tmpFile(tmp, "reload-book.epub", checkBook(title))]);
-      await waitForBookView(page, title);
+      await startNewBook(page, title);
       await page.waitFor(`(() => { const m = /^◐ (\\d+)%$/.exec(${chapterMark(2)}); return m && Number(m[1]) > 0; })()`,
         { timeout: 180_000, what: "chapter 2 of Reload Book: ◐ N% with N > 0" });
       const before = await percentOf(page, title, "converting", 10_000);
@@ -122,7 +108,7 @@ export const jobChecks = [
     async run({ page, tmp, assert, log }) {
       const title = "Busy Book";
       await page.setFiles("#book-file", [await tmpFile(tmp, "busy-book.epub", checkBook(title))]);
-      await waitForBookView(page, title);
+      await startNewBook(page, title);
       await percentOf(page, title, "converting", 60_000);
       await page.click("#tab-text");
       await page.fill("#text", TWO_SENTENCES);
@@ -149,7 +135,7 @@ export const jobChecks = [
     async run({ page, tmp, assert, log }) {
       const title = "Playing Book";
       await page.setFiles("#book-file", [await tmpFile(tmp, "playing-book.epub", checkBook(title))]);
-      await waitForBookView(page, title);
+      await startNewBook(page, title);
       await page.waitFor(`${chapterMark(1)} === "✓" && ${converting}.test(${bookState(title)})`,
         { timeout: 240_000, what: `chapter 1 of ${title} ✓ while the book converts` });
       // Make a narration, then play the chapter (slowly, so that it lasts) before the narration ends.
@@ -186,6 +172,8 @@ export const jobChecks = [
       const files = titles.map((t) => ({ name: `${t.toLowerCase().replace(" ", "-")}.epub`, base64: Buffer.from(shortBook(t)).toString("base64") }));
       const prevented = await page.eval(DROP_ON("#books-pane", files));
       assert.deepEqual(prevented, { dragover: true, drop: true });
+      // The pane opens for the first book; its Start opens the pane for the second.
+      for (const t of titles) await startNewBook(page, t);
 
       const samples = [];
       const deadline = Date.now() + 240_000;
@@ -337,7 +325,7 @@ export const jobChecks = [
         await waitForStart(page);
         assert.equal(await page.eval(`navigator.userAgentData?.mobile`), true);
         await page.setFiles("#book-file", [await tmpFile(tmp, "phone-book.epub", checkBook(title))]);
-        await waitForBookView(page, title);
+        await startNewBook(page, title);
         await percentOf(page, title, "converting", 60_000);
         await setVisibility(page, "hidden");
         const paused = await percentOf(page, title, "paused", 60_000);
