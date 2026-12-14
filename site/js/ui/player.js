@@ -3,6 +3,7 @@
 import {
   SPEEDS, SKIP_SECONDS, SAVE_EVERY_SECONDS, nextChapter, previousChapter, skipTo, formatClock,
 } from "../player/playback.js";
+import { roman } from "./roman.js";
 
 const $ = (id) => document.getElementById(id);
 const HINT = "Select a book or a narration on the shelf to play it.";
@@ -51,7 +52,7 @@ export function createPlayer({ onPosition }) {
     return urls[name];
   }
 
-  const chapterTitle = () => `${book.chapter + 1} · ${book.item.chapters[book.chapter].title}`;
+  const chapterTitle = () => `${roman(book.chapter + 1)} · ${book.item.chapters[book.chapter].title}`;
 
   function save() {
     if (!book || !ready) return;
@@ -87,7 +88,11 @@ export function createPlayer({ onPosition }) {
     for (const el of [playButton, back, forward, seek]) el.disabled = !on;
   }
 
-  const syncPlay = () => { playButton.textContent = audio.paused ? "Play" : "Pause"; };
+  // The text stays the button's name; the class picks the drawn play or pause mark.
+  const syncPlay = () => {
+    playButton.textContent = audio.paused ? "Play" : "Pause";
+    playButton.classList.toggle("playing", !audio.paused);
+  };
 
   function syncTime() {
     const duration = Number.isFinite(audio.duration) ? audio.duration : 0;

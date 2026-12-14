@@ -67,7 +67,7 @@ export const playerChecks = [
         await clickBook(page, HARNESS.title);
         await waitForBookView(page, HARNESS.title);
         // A selected book waits at its place without playing.
-        await page.waitFor(`${PLAYER_TITLE} === "1 · Sine One" && ${AUDIO}.paused && !document.getElementById("play").disabled`,
+        await page.waitFor(`${PLAYER_TITLE} === "I · Sine One" && ${AUDIO}.paused && !document.getElementById("play").disabled`,
           { timeout: 10_000, what: "the book loaded in the player, not playing" });
 
         await page.choose("#speed", "2");
@@ -84,9 +84,9 @@ export const playerChecks = [
 
         // The lock screen's track buttons move between chapters.
         await page.eval(`window.__actions.nexttrack()`);
-        await page.waitFor(`${PLAYER_TITLE} === "2 · Sine Two" && !${AUDIO}.paused`, { timeout: 10_000, what: "nexttrack" });
+        await page.waitFor(`${PLAYER_TITLE} === "II · Sine Two" && !${AUDIO}.paused`, { timeout: 10_000, what: "nexttrack" });
         await page.eval(`window.__actions.previoustrack()`);
-        await page.waitFor(`${PLAYER_TITLE} === "1 · Sine One" && !${AUDIO}.paused`, { timeout: 10_000, what: "previoustrack" });
+        await page.waitFor(`${PLAYER_TITLE} === "I · Sine One" && !${AUDIO}.paused`, { timeout: 10_000, what: "previoustrack" });
 
         // The position is saved every 10 s while it plays, without a pause (the end of the chapter is 25 s).
         const ten = await poll(() => storedBook(page, HARNESS.title),
@@ -94,7 +94,7 @@ export const playerChecks = [
         log(`saved while playing: ${js(ten.position)}`);
 
         // Chapter 1 ends, chapter 2 plays at the same speed; chapter 3 is not made yet.
-        await page.waitFor(`${PLAYER_TITLE} === "2 · Sine Two"`, { timeout: 30_000, what: "the next chapter" });
+        await page.waitFor(`${PLAYER_TITLE} === "II · Sine Two"`, { timeout: 30_000, what: "the next chapter" });
         assert.equal(await page.eval(`${AUDIO}.playbackRate`), 2);
         await page.waitFor(`${PLAYER_TITLE} === "Chapter 3 is not ready yet." && ${AUDIO}.paused`, { timeout: 15_000, what: "Chapter 3 is not ready yet." });
         await page.click("#play");
@@ -109,7 +109,7 @@ export const playerChecks = [
         const after = await storedBook(page, HARNESS.title);
         assert.deepEqual(after.position, before.position, "the checkpoints kept the stored position");
         await page.click("#play");
-        await page.waitFor(`${PLAYER_TITLE} === "3 · Made Later" && !${AUDIO}.paused && ${AUDIO}.duration > 1`,
+        await page.waitFor(`${PLAYER_TITLE} === "III · Made Later" && !${AUDIO}.paused && ${AUDIO}.duration > 1`,
           { timeout: 10_000, what: "#play to go on to chapter 3" });
         await page.fill("#seek", String((await page.eval(`${AUDIO}.duration`)) - 0.5));
         await page.waitFor(`${PLAYER_TITLE} === "The end of the book." && ${AUDIO}.paused`, { timeout: 15_000, what: "The end of the book." });
@@ -134,14 +134,14 @@ export const playerChecks = [
       await waitForBookView(page, HARNESS.title);
       const { id } = await storedBook(page, HARNESS.title);
       await page.click(playButton(1));
-      await page.waitFor(`${PLAYER_TITLE} === "1 · Sine One"`, { timeout: 10_000, what: "chapter 1 in the player" });
+      await page.waitFor(`${PLAYER_TITLE} === "I · Sine One"`, { timeout: 10_000, what: "chapter 1 in the player" });
       await waitUntilPlaying(page);
       const t0 = await audioTime(page);
       await clickBook(page, HARNESS.title);
       await sleep(1500);
       const kept = await page.eval(`({ paused: ${AUDIO}.paused, title: ${PLAYER_TITLE}, time: ${AUDIO}.currentTime })`);
       log(`before the select ${t0.toFixed(2)} s, after ${js(kept)}`);
-      assert.deepEqual([kept.paused, kept.title], [false, "1 · Sine One"]);
+      assert.deepEqual([kept.paused, kept.title], [false, "I · Sine One"]);
       assert.ok(kept.time > t0, `the time went from ${t0} s to ${kept.time} s`);
 
       const dialogs = page.dialogs.length;

@@ -3,6 +3,8 @@ import { languagesFor, supportsLanguage } from "../catalogue/catalogue.js";
 import { deviceClass } from "../features.js";
 import { bookPercent } from "../jobs/convert-book.js";
 import { formatClock } from "../player/playback.js";
+import { coverElement } from "./cover.js";
+import { roman } from "./roman.js";
 import { fillLanguages, fillVoices, showLicence, modelLine } from "./text-tool.js";
 import { formatLength, languageName } from "./shelf-view.js";
 import { messageFor, VOICE_GONE as GONE } from "./messages.js";
@@ -171,26 +173,34 @@ export function createBookView({
     return b;
   }
 
+  function span(className, text) {
+    const s = document.createElement("span");
+    s.className = className;
+    s.textContent = text;
+    return s;
+  }
+
+  /** A Contents line: mark, "IV · title", a dotted leader, the length or the state, and its button. */
   function chapterRow(item, chapter, index, live) {
     const li = document.createElement("li");
     li.className = "chapter";
-    const mark = document.createElement("span");
-    mark.className = `chapter-mark ${chapter.state}`;
-    mark.textContent = markText(chapter, live?.chapter === index ? live : null);
-    const title = document.createElement("span");
-    title.className = "chapter-title";
-    title.textContent = `${index + 1} · ${chapter.title}`;
-    li.append(mark, title);
+    li.append(
+      span(`chapter-mark ${chapter.state}`, markText(chapter, live?.chapter === index ? live : null)),
+      span("chapter-title", `${roman(index + 1)} · ${chapter.title}`),
+      span("leader", ""),
+    );
     if (chapter.state === "ready") {
-      const length = document.createElement("span");
-      length.className = "chapter-length";
-      length.textContent = formatClock(chapter.seconds);
-      li.append(length, button("chapter-play", "Play", () => onPlay(item, index)));
-    } else if (chapter.state === "failed") {
-      li.append(button("chapter-retry", "Try again", (event) => {
-        event.currentTarget.disabled = true;
-        onRetry(item, index);
-      }));
+      const play = button("chapter-play", "", () => onPlay(item, index));
+      play.setAttribute("aria-label", `Play chapter ${index + 1}`);
+      li.append(span("chapter-length", formatClock(chapter.seconds)), play);
+    } else {
+      li.append(span(`chapter-state ${chapter.state}`, chapter.state));
+      if (chapter.state === "failed") {
+        li.append(button("chapter-retry", "Try again", (event) => {
+          event.currentTarget.disabled = true;
+          onRetry(item, index);
+        }));
+      }
     }
     return li;
   }
@@ -210,9 +220,12 @@ export function createBookView({
       current = item;
       empty.hidden = true;
       book.hidden = false;
-      cover.hidden = !coverUrl;
-      if (coverUrl) cover.src = coverUrl;
-      else cover.removeAttribute("src");
+      // The cover is made again only when it changes, so an image does not flash on every redraw.
+      const coverKey = JSON.stringify([item.title, item.author ?? "", coverUrl]);
+      if (cover.dataset.key !== coverKey) {
+        cover.dataset.key = coverKey;
+        cover.replaceChildren(coverElement({ title: item.title, author: item.author, imageUrl: coverUrl, size: "book" }));
+      }
       $("book-title").textContent = item.title;
       $("book-facts").textContent = facts(item);
 
@@ -272,6 +285,11 @@ export function createBookView({
         const mark = rows[live.chapter].querySelector(".chapter-mark");
         mark.className = "chapter-mark converting";
         mark.textContent = markText(current.chapters[live.chapter], live);
+        const state = rows[live.chapter].querySelector(".chapter-state");
+        if (state) {
+          state.className = "chapter-state converting";
+          state.textContent = "converting";
+        }
       }
     },
 

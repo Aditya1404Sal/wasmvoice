@@ -262,7 +262,7 @@ async function main(argv) {
               }
             }
             const ctx = {
-              page, browser: opened.browser, site, options, tmp, assert, audioFacts,
+              page, browser: opened.browser, site, options, tmp, assert, audioFacts, reportDir,
               log: (message) => { log.push(String(message)); console.log(`      · ${message}`); },
             };
             const limit = checkTimeout(check);

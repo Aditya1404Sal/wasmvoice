@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
 import { parseEpub } from "../../site/js/books/epub.js";
+import { roman } from "../../site/js/ui/roman.js";
 import { makeEpub } from "../helpers/epub.mjs";
 import { READY, js, mark, openTextTool, poll, sleep, storageMb, waitForEnd, watchStatus } from "./helpers.mjs";
 import {
@@ -274,7 +275,7 @@ export const bookChecks = [
     async run({ page, tmp, assert, log }) {
       await page.setFiles("#book-file", [await tmpFile(tmp, "two-chapters.txt", twoChaptersTxt())]);
       await startNewBook(page, "two-chapters");
-      assert.deepEqual((await chapterRows(page)).map((r) => r.title), ["1 · CHAPTER I", "2 · CHAPTER II"]);
+      assert.deepEqual((await chapterRows(page)).map((r) => r.title), ["I · CHAPTER I", "II · CHAPTER II"]);
       await waitForReady(page, "two-chapters", 360_000);
       log(`shelf: ${await stateOf(page, "two-chapters")}`);
     },
@@ -330,7 +331,7 @@ export const realEpubCheck = {
   timeout: 180_000,
   async run({ page, options, assert, log }) {
     const book = await parseEpub(new Uint8Array(await readFile(options.epub)), { fileName: basename(options.epub) });
-    const expected = book.chapters.map((c, i) => `${i + 1} · ${c.title}`);
+    const expected = book.chapters.map((c, i) => `${roman(i + 1)} · ${c.title}`);
     const before = (await bookRows(page)).length;
     await page.setFiles("#book-file", [options.epub]);
     await closeChoosePane(page, book.title);

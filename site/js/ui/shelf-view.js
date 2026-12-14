@@ -1,6 +1,7 @@
 // The shelf: the books, the narrations and the storage line.
 import { bookPercent } from "../jobs/convert-book.js";
 
+import { coverElement } from "./cover.js";
 import { languageName } from "./language-names.js";
 
 export { languageName };
@@ -38,14 +39,14 @@ export function createShelfView({ onSelect, onRemove }) {
 
   function row(item, { selected, busy, cover }) {
     const li = document.createElement("li");
-    li.className = ["item", selected && "selected", cover && "with-cover"].filter(Boolean).join(" ");
+    li.className = selected ? "item selected" : "item";
 
-    if (cover) {
-      const img = document.createElement("img");
-      img.className = "item-cover";
-      img.src = cover;
-      img.alt = "";
-      li.append(img);
+    // A book shows its cover, or a cloth cover; a click on it opens the book like its title.
+    if (item.kind === "book") {
+      const shown = coverElement({ title: item.title, author: item.author, imageUrl: cover, size: "shelf" });
+      shown.classList.add("item-cover");
+      shown.onclick = () => onSelect(item);
+      li.append(shown);
     }
 
     const title = document.createElement("button");

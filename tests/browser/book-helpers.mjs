@@ -70,7 +70,7 @@ export const SINE_CHAPTER = `async (sampleRate, seconds, title) => {
 
 // The books of the checks, built in ctx.tmp.
 export const CHECK_BOOK = "The Test Machine";
-export const CHECK_CHAPTERS = ["1 · The Beginning", "2 · The Long Middle", "3 · The End"];
+export const CHECK_CHAPTERS = ["I · The Beginning", "II · The Long Middle", "III · The End"];
 const PLACES = ["the workshop", "the garden", "the long hall", "the river bank", "the hill above the town", "the old library", "the station", "the quiet square", "the orchard"];
 /** About 240 characters: one chunk of Supertonic 3. */
 const middleParagraph = (i) =>
