@@ -73,7 +73,7 @@
 **Interfaces:**
 - Consumes: Task 1 `speakCodeLine`, `speakInlineCode`; `primary(language)` from `site/js/catalogue/catalogue.js`.
 - Produces (`marks.js`):
-  - Markers: `LISTING_START ""`, `LISTING_END ""`, `INLINE_START ""`, `INLINE_END ""`, `TABLE_START ""`, `TABLE_END ""`, `CELL ""`, `HEADER ""`. A listing is its lines joined by `"\n"` between `LISTING_START` and `LISTING_END`. A table is its rows joined by `"\n"`, cells joined by `CELL`, the header row (if any) first and prefixed by `HEADER`, between `TABLE_START` and `TABLE_END`. Listings and tables are always their own paragraph (blank lines around them).
+  - Markers: `LISTING_START "\uE000"`, `LISTING_END "\uE001"`, `INLINE_START "\uE002"`, `INLINE_END "\uE003"`, `TABLE_START "\uE004"`, `TABLE_END "\uE005"`, `CELL "\uE006"`, `HEADER "\uE007"`. A listing is its lines joined by `"\n"` between `LISTING_START` and `LISTING_END`. A table is its rows joined by `"\n"`, cells joined by `CELL`, the header row (if any) first and prefixed by `HEADER`, between `TABLE_START` and `TABLE_END`. Listings and tables are always their own paragraph (blank lines around them).
   - `markListing(lines: string[]) -> string`, `markInline(code: string) -> string`, `markTable({ header: string[] | null, rows: string[][] }) -> string`.
   - `looksLikeCode(lines: string[]) -> boolean` — spec 5.3: the characters `( ) { } [ ] < > = ; / \ | & * + _ $ # @ ^ ~ %` are at least `CODE_SYMBOL_SHARE = 0.03` of the non-space characters.
   - `codeOnlyInProgrammingBooks(chapters: { title: string, text: string }[]) -> { title: string, text: string }[]` — counts listings that look like code in all chapters; when fewer than `PROGRAMMING_BOOK_LISTINGS = 3`, each listing becomes plain text (its non-empty lines, trimmed, each ending with `.` unless it ends with `. ! ? : ; ,`, joined by `" "`) and inline markers go (their text stays). Tables stay.
@@ -81,7 +81,7 @@
 - Produces (`convert-book.js`): `chunksOf` splits `speechText(text, language)`; `bookSampleText` chooses its chapter as today, then splits `speechText(text, language)`.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `tests/marks.test.mjs`: `markListing(["a", "", "b"])` → `"a\n\nb"`; `markTable({ header: ["H1", "H2"], rows: [["a", "b"]] })` → `"H1H2\nab"`; `looksLikeCode(["val x = f(1)"])` true, `looksLikeCode(["Dear Sir, I write to you."])` false; `a book with 3 code listings keeps them`; `a book with 2 code listings loses the markers` (output text has no character in U+E000–U+E007, listing lines become `"line one. line two."`); `tables stay in every book`.
+  - `tests/marks.test.mjs`: `markListing(["a", "", "b"])` → `"\uE000a\n\nb\uE001"`; `markTable({ header: ["H1", "H2"], rows: [["a", "b"]] })` → `"\uE004\uE007H1\uE006H2\na\uE006b\uE005"`; `looksLikeCode(["val x = f(1)"])` true, `looksLikeCode(["Dear Sir, I write to you."])` false; `a book with 3 code listings keeps them`; `a book with 2 code listings loses the markers` (output text has no character in U+E000–U+E007, listing lines become `"line one. line two."`); `tables stay in every book`.
   - `tests/speech-text.test.mjs` (language `"en"` unless named):
     - `text without markers is unchanged` (`"One.\n\nTwo."`).
     - `a listing`: `markListing(["def f(x) = {", "", "  x + 1", "}"])` → `"Code. def f open paren x close paren equals open brace. x plus 1. close brace. End of code."`; a line whose words are `""` is skipped.
@@ -90,7 +90,7 @@
     - `a table without a header`: rows `[["a", "b"], ["c", "d"]]` → `"Table. Row 1. a. b. Row 2. c. d. End of table."`.
     - `inline code in a table cell` is read as words.
     - `another language` (`"de"`): the listing → `"def f(x) = {. x + 1. }."`, inline code as written, a table row → `"Route: /applications. Verb: POST."` with no `Table.`, `Row` or `End of table.`.
-    - `an unclosed listing`: `"x = 1"` → `"Code. x equals 1. End of code."`; no output ever holds a character in U+E000–U+E007.
+    - `an unclosed listing`: `"\uE000x = 1"` → `"Code. x equals 1. End of code."`; no output ever holds a character in U+E000–U+E007.
   - `tests/convert-book.test.mjs`: `chunk counts read code as words` — `chunkCounts` for one chapter `markListing(["a = 1", "b = 2"])` with an entry whose `maxChars` is 300 is `[1]`; `a very long code line is cut into chunks` — a listing with one 2000-character line of `a+` gives chunks that are each at most the entry's `maxChars` (use the same entry/`chunkCharsFor` the file's other tests use).
   - `tests/book-sample.test.mjs`: `the sample reads code as words` — a first chapter of 400+ characters that starts with a listing gives a sample that starts with `"Code. "`.
 - [ ] **Step 2: Run** `node --test tests/marks.test.mjs tests/speech-text.test.mjs tests/convert-book.test.mjs tests/book-sample.test.mjs` → FAIL.
@@ -110,7 +110,7 @@
 - Produces (test helper): `textContent(runs: { str: string, x: number, y: number, size?: number, mono?: boolean, width?: number, rotate?: boolean }[]) -> { items, styles }` — items shaped like pdf.js (`str`, `transform [size,0,0,size,x,y]` or a 90° rotation when `rotate`, `width` default `str.length * size * (mono ? 0.6 : 0.5)`, `height`, `fontName` `"f_mono"` or `"f_sans"`, `hasEOL: false`); `styles` `{ f_sans: { fontFamily: "sans-serif" }, f_mono: { fontFamily: "monospace" } }`. Default `size` 12.
 
 - [ ] **Step 1: Write the failing tests** in `tests/pdf-layout.test.mjs` (page height 792, body lines at size 12, 14 units apart):
-  - `inline code in its sentence`: runs `"Call"` (x 50), `"foo(x),"` mono at x 80, `"bar"` mono at x 140, `"now."` at x 170, listed in the order foo, now, Call, bar, all on y 700 → `"Call foo(x), bar now."`; a run `"1 (x)"` mono from x 100 with width 30 and a sans `","` at x 106 with width 3 → `"1, (x)"` with marks around `1` and `(x)`.
+  - `inline code in its sentence`: runs `"Call"` (x 50), `"foo(x),"` mono at x 80, `"bar"` mono at x 140, `"now."` at x 170, listed in the order foo, now, Call, bar, all on y 700 → `"Call \uE002foo(x),\uE003 \uE002bar\uE003 now."`; a run `"1 (x)"` mono from x 100 with width 30 and a sans `","` at x 106 with width 3 → `"1, (x)"` with marks around `1` and `(x)`.
   - `headings come first`: a size-16 line at y 760 listed last → the page text starts with it; a size-12 line `"2.5.1 Annonymous functions"` in one font → its own paragraph.
   - `repeated lines and page numbers go`: 10 pages, each with `"www.example.info"` as the last line and its page number as the line above → neither in any page text.
   - `running titles go`: 40 pages; pages 10-13 have `"Chapter 2 Lists"` at y 770 as the first line → gone from those pages; the same words as a body line at y 400 of page 20 → kept.
