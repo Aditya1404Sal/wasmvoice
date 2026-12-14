@@ -55,6 +55,12 @@ test("site/_headers sends the isolation headers that tools/serve.mjs sends", () 
     assert.ok(text.includes(h), h);
 });
 
+test("site/_headers turns the microphone off for every path", () => {
+  const text = readFileSync(join(REPO, "site/_headers"), "utf8");
+  assert.match(text, /^\/\*\n(?:  .*\n)*  Permissions-Policy: microphone=\(\)\n/m);
+  assert.match(readFileSync(join(out, "_headers"), "utf8"), /^\/\*\n(?:  .*\n)*  Permissions-Policy: microphone=\(\)\n/m);
+});
+
 test("the test target's deploy folder says noindex, the live one does not", () => {
   assert.match(readFileSync(join(out, "_headers"), "utf8"), /^\/\*\n(?:  .*\n)*  X-Robots-Tag: noindex\n/m);
   const live = stageSite("live", join(tmp, "live"));
@@ -275,7 +281,8 @@ test("the scan rules for the email, Ruling and subagent ignore case", () => {
 
 /** A server that answers like Workers: .html paths redirect (307) to the path without .html; every answer has the headers. */
 function workersLike(dir, { headersOn404 = true, extra = {} } = {}) {
-  const H = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "cross-origin", ...extra };
+  const H = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "cross-origin",
+    "Permissions-Policy": "microphone=()", ...extra };
   const server = http.createServer((req, res) => {
     const path = req.url.split("?")[0];
     if (path.endsWith(".html") && path !== "/index.html") { res.writeHead(307, { ...H, Location: path.slice(0, -5) }); return res.end(); }
@@ -306,6 +313,7 @@ test("smoke.sh passes on a Workers-like site with redirects", async () => {
     assert.ok(r.stdout.includes("ok   /catalogue.json status 200"));
     assert.ok(r.stdout.includes("ok   /engine/kokoro_tts/espeak-ng-data.bin cross-origin-resource-policy"));
     assert.ok(r.stdout.includes("ok   /no-such-file-wasmvoice-smoke status 404"));
+    assert.ok(r.stdout.includes("ok   / permissions-policy microphone=()"));
     assert.ok(!r.stdout.includes("FAIL"));
   } finally { server.close(); }
 });
@@ -328,6 +336,15 @@ test("smoke.sh fails on the test site without noindex", async () => {
     assert.equal(r.status, 1);
     assert.match(r.stdout, /FAIL \/ x-robots-tag/);
     assert.equal((await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "live"])).status, 0);
+  } finally { server.close(); }
+});
+
+test("smoke.sh fails when the page does not turn the microphone off", async () => {
+  const server = await workersLike(out, { extra: { ...NOINDEX, "Permissions-Policy": "camera=()" } });
+  try {
+    const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /FAIL \/ permissions-policy: got 'camera=\(\)', want microphone=\(\)/);
   } finally { server.close(); }
 });
 

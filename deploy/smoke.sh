@@ -1,7 +1,8 @@
 #!/bin/bash
 # Checks a deployed site from outside. Each path is fetched once, redirects are followed (at most 2), and the final
-# answer must have the wanted status and all three isolation headers (a 404 included). The test site must also answer
-# X-Robots-Tag: noindex. A note says whether Cloudflare's Network Error Logging headers are on the page (they stay on).
+# answer must have the wanted status and all three isolation headers (a 404 included). The page must answer
+# Permissions-Policy: microphone=(), and the test site X-Robots-Tag: noindex. A note says whether Cloudflare's Network
+# Error Logging headers are on the page (they stay on).
 #   smoke.sh <base URL> [test|live]      (default: test when the host starts with "test.")
 set -uo pipefail
 B=${1:?base URL}; B=${B%/}; fail=0
@@ -31,6 +32,8 @@ probe / 200
 for name in nel report-to; do
   [ -n "$(header "$name")" ] && note "/ $name header present (Cloudflare's Network Error Logging)" || note "/ no $name header"
 done
+[ "$(header permissions-policy)" = "microphone=()" ] && ok "/ permissions-policy microphone=()" \
+  || bad "/ permissions-policy: got '$(header permissions-policy)', want microphone=()"
 if [ "$T" = test ]; then
   [ "$(header x-robots-tag)" = noindex ] && ok "/ x-robots-tag noindex" || bad "/ x-robots-tag: got '$(header x-robots-tag)', want noindex"
 fi
