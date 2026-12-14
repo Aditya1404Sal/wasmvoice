@@ -4,11 +4,11 @@ import { buildM4a } from "./mp4.js";
 import { aacBitrate } from "./bitrate.js";
 
 /**
- * @param {{ sampleRate: number, pcm: Int16Array, title?: string, createEncoder?: typeof createAacEncoder }} input
+ * @param {{ sampleRate: number, pcm: Int16Array, title?: string, bitrate?: number, createEncoder?: typeof createAacEncoder }} input
  * @returns {Promise<{ m4a: Uint8Array, seconds: number }>}
  */
-export async function pcmToM4a({ sampleRate, pcm, title, createEncoder = createAacEncoder }) {
-  const encoder = await createEncoder({ sampleRate, bitrate: aacBitrate(sampleRate) });
+export async function pcmToM4a({ sampleRate, pcm, title, bitrate, createEncoder = createAacEncoder }) {
+  const encoder = await createEncoder({ sampleRate, bitrate: bitrate ?? aacBitrate(sampleRate) });
   try {
     const frames = [];
     for (let at = 0; at < pcm.length; at += sampleRate) {

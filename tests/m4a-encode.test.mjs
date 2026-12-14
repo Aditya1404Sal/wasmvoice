@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pcmToM4a } from "../site/js/audio/m4a-encode.js";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
+import { aacBitrate } from "../site/js/audio/bitrate.js";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
 const createEncoder = (options) => createAacEncoder({ ...options, loadModule });
@@ -50,4 +51,13 @@ test("the encoder is closed when building fails", async () => {
   });
   await assert.rejects(pcmToM4a({ sampleRate: 24000, pcm: tone(24000, 1), createEncoder: failing }), /encode failed/);
   assert.equal(closed, 1);
+});
+
+test("a given bitrate reaches the encoder; without one the default bitrate does", async () => {
+  const seen = [];
+  const spy = (options) => { seen.push(options.bitrate); return createEncoder(options); };
+  await pcmToM4a({ sampleRate: 24000, pcm: tone(24000, 0.5), bitrate: 48000, createEncoder: spy });
+  await pcmToM4a({ sampleRate: 24000, pcm: tone(24000, 0.5), createEncoder: spy });
+  assert.equal(seen[0], 48000);
+  assert.equal(seen[1], aacBitrate(24000));
 });

@@ -290,7 +290,7 @@ function workersLike(dir, { headersOn404 = true, extra = {} } = {}) {
     if (!file.includes(".") ) file += ".html";
     const full = join(dir, file);
     if (file.startsWith("/lab") || !existsSync(full) || !statSync(full).isFile()) { res.writeHead(404, headersOn404 ? H : {}); return res.end(); }
-    res.writeHead(200, H); res.end(readFileSync(full));
+    res.writeHead(200, file.endsWith(".m4a") ? { ...H, "Content-Type": "audio/mp4" } : H); res.end(readFileSync(full));
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
@@ -311,6 +311,8 @@ test("smoke.sh passes on a Workers-like site with redirects", async () => {
     assert.ok(r.stdout.includes("note / no nel header"));
     assert.ok(r.stdout.includes("ok   /notices.html status 200"));
     assert.ok(r.stdout.includes("ok   /catalogue.json status 200"));
+    assert.ok(r.stdout.includes("ok   /clips/clips.json status 200"));
+    assert.match(r.stdout, /ok   \/clips\/.*\.m4a content-type audio\/mp4/);
     assert.ok(r.stdout.includes("ok   /engine/kokoro_tts/espeak-ng-data.bin cross-origin-resource-policy"));
     assert.ok(r.stdout.includes("ok   /no-such-file-wasmvoice-smoke status 404"));
     assert.ok(r.stdout.includes("ok   / permissions-policy microphone=()"));

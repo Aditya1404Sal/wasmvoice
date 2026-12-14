@@ -1,5 +1,5 @@
 // Module worker, one task for each worker. Every message has a type; any error is answered with { error }.
-//   { type: "m4a", sampleRate, pcm, title }                     -> { m4a, seconds }
+//   { type: "m4a", sampleRate, pcm, title, bitrate? }           -> { m4a, seconds }
 //   { type: "segment", sampleRate }, then { type: "wav", wav } and { type: "silence", samples } in any number,
 //   then { type: "finish" }                                     -> { segment }
 //   { type: "join", segments: Blob[], sampleRate, title }       -> { m4a, seconds }

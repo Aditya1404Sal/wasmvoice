@@ -55,6 +55,24 @@ export const paneChecks = [
     },
   },
   {
+    name: "a clip chip plays at once",
+    timeout: 60_000,
+    async run({ page, assert }) {
+      const KOKORO = "kokoro-82m-q8";
+      const mirrorCalls = () => page.eval(`performance.getEntriesByType("resource").filter((e) => e.name.includes("/hf-mirror/")).length`);
+      const before = await mirrorCalls();
+      const selector = `${row(KOKORO)} .voice-chip.has-clip[data-voice="af_heart"]`;
+      assert.equal(await page.eval(`document.querySelector(${js(selector)}) !== null`), true, "no Kokoro chip with a clip");
+      await page.click(selector);
+      await page.waitFor(`document.getElementById("voice-audio").currentTime > 0`, { timeout: 2000, what: "the clip to play" });
+      assert.match(await page.eval(`document.getElementById("voice-audio").src`), /\/clips\/kokoro-82m-q8\/en\/af_heart\.m4a$/);
+      assert.equal(await page.eval(`document.querySelector(${js(selector)}).getAttribute("aria-checked")`), "true");
+      assert.equal(await mirrorCalls(), before, "a model file was requested");
+      await page.click(selector);
+      await page.waitFor(`document.getElementById("voice-audio").paused`, { timeout: 2000, what: "the clip to stop" });
+    },
+  },
+  {
     name: "language list for a new book",
     timeout: 120_000,
     async run({ page, assert }) {
@@ -82,6 +100,8 @@ export const paneChecks = [
         { timeout: 10_000, what: "the pane from the Text tool" });
       assert.equal(await page.text("#voice-primary"), "Use this voice");
       assert.equal(await page.text("#voice-hear"), "Listen");
+      // A voice with a ready clip needs no Listen button; a chip without a clip does.
+      await page.click(chip(OMNI, "auto"));
       assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), false);
       assert.equal(await page.eval(`document.getElementById("voice-language-field").hidden`), true);
       assert.equal(await page.text("#voice-title"), "Choose a voice");

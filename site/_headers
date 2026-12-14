@@ -3,3 +3,6 @@
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: cross-origin
   Permissions-Policy: microphone=()
+
+/clips/*
+  Cache-Control: public, max-age=86400

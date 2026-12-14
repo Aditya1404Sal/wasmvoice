@@ -44,6 +44,10 @@ if [ "${SIZE:-0}" -gt 0 ] && [ "${SIZE:-0}" -lt 26214400 ]; then ok "engine wasm
 probe /engine/kokoro_tts/espeak-ng-data.bin 200
 probe /engine/kokoro_tts/README.txt 200
 probe /catalogue.json 200
+probe /clips/clips.json 200
+clip=$(curl -sS "$B/clips/clips.json" | node -e 'const c=JSON.parse(require("fs").readFileSync(0,"utf8")).clips;const m=Object.keys(c)[0],l=Object.keys(c[m])[0],v=Object.keys(c[m][l])[0];console.log(`/clips/${m}/${l}/${v}.m4a`)')
+probe "$clip" 200
+[ "$(header content-type)" = audio/mp4 ] && ok "$clip content-type audio/mp4" || bad "$clip content-type: got '$(header content-type)', want audio/mp4"
 probe /source/index.html 200
 probe /no-such-file-wasmvoice-smoke 404
 # Every local file the notices link (the licence texts, the build files, the source index).
