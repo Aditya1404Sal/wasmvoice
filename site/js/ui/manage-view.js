@@ -114,11 +114,13 @@ export function createManageView({
       row(listName(catalogue, entry, languageName), megabytes(sum(files)), "Remove the files", jobRuns(), () => store.remove(entry))));
   }
 
-  $("manage").onclick = () => {
+  const open = () => {
     onOpen();
     pane.hidden = false;
     draw().catch((e) => console.error(e));
   };
+  // Manage on the shelf, and in the footer line on a phone.
+  for (const id of ["manage", "manage-phone"]) $(id).onclick = open;
   $("manage-close").onclick = () => onClose();
 
   return {

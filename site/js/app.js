@@ -147,11 +147,16 @@ async function start() {
   const panes = { books: $("books-pane"), text: $("text-pane") };
   let current = "books";
   const hideTools = () => { for (const key of Object.keys(panes)) panes[key].hidden = true; };
+  // body.pane-open: on a phone the mini player hides while the voice pane is open.
   const voicePane = createVoicePane({
     catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice,
-    onOpen: () => { manage.hide(); hideTools(); },
+    onOpen: () => { manage.hide(); hideTools(); document.body.classList.add("pane-open"); },
     onClose: () => showTool(current),
   });
+  const hideVoicePane = () => {
+    voicePane.hide();
+    document.body.classList.remove("pane-open");
+  };
 
   const tool = createTextTool({
     catalogue, storage: localStorage, ownVoices: () => ownVoices, recommendFor, openVoicePane: voicePane.openVoicePane,
@@ -164,11 +169,13 @@ async function start() {
 
   const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));
 
+  /** Shows a tool; body.tool-books or body.tool-text picks where a phone puts the shelf. */
   function showTool(name) {
     current = name;
     manage.hide();
-    voicePane.hide();
+    hideVoicePane();
     for (const key of Object.keys(tabs)) {
+      document.body.classList.toggle(`tool-${key}`, key === name);
       tabs[key].classList.toggle("on", key === name);
       if (key === name) tabs[key].setAttribute("aria-current", "page");
       else tabs[key].removeAttribute("aria-current");
@@ -184,7 +191,7 @@ async function start() {
     voices: voiceStore, removeVoice,
     jobVoices: (items) => [items.find((i) => i.id === queue.converting())?.voice ?? null, workVoice],
     removeItem: (item) => (item.kind === "book" ? books.remove(item) : remove(item)),
-    onOpen: () => { voicePane.hide(); hideTools(); },
+    onOpen: () => { hideVoicePane(); hideTools(); },
     onClose: () => showTool(current),
     refreshLater,
   });

@@ -43,6 +43,15 @@ test("the palette has the values of spec 5.1 in light and dark", () => {
   assert.match(light.serif ?? "", /^"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif$/);
 });
 
+test("the mini player's tokens have the values of spec 5.1, the same in dark, and its progress reads on it", () => {
+  assert.equal(light["mini-bg"]?.toUpperCase(), "#2A2420");
+  assert.equal(light["mini-progress"]?.toUpperCase(), "#9CC7B8");
+  // The dark block sets neither, so dark keeps the light values.
+  assert.deepEqual([dark["mini-bg"], dark["mini-progress"]], [undefined, undefined]);
+  const ratio = contrastRatio(light["mini-progress"], light["mini-bg"]);
+  assert.ok(ratio >= 4.5, `--mini-progress on --mini-bg: ${ratio.toFixed(2)}:1`);
+});
+
 for (const [name, palette] of [["light", light], ["dark", dark]]) {
   test(`every text pair of the ${name} palette has a contrast of 4.5:1 or more`, () => {
     for (const [fg, bg] of PAIRS) {

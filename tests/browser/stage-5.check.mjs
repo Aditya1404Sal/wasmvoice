@@ -4,6 +4,7 @@ import { chooseChecks } from "./stage-5-choose.mjs";
 import { lookChecks } from "./stage-5-look.mjs";
 import { paneChecks } from "./stage-5-pane.mjs";
 import { pdfChecks } from "./stage-5-pdf.mjs";
+import { phoneChecks } from "./stage-5-phone.mjs";
 import { wakeChecks } from "./stage-5-wake.mjs";
 
-export const checks = [...chooseChecks, ...paneChecks, ...pdfChecks, ...wakeChecks, ...lookChecks];
+export const checks = [...chooseChecks, ...paneChecks, ...pdfChecks, ...wakeChecks, ...lookChecks, ...phoneChecks];

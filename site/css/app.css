@@ -16,6 +16,9 @@
   --leader: #B9AC98;
   --shadow: rgba(60, 40, 20, 0.25);
   --spine: rgba(0, 0, 0, 0.18);
+  /* The phone's mini player and its progress line: the same in dark. */
+  --mini-bg: #2A2420;
+  --mini-progress: #9CC7B8;
   --serif: "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light dark;
@@ -213,6 +216,9 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .storage-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin: 0; }
 .storage-line button { padding: 0 4px; }
 .site-links { display: flex; gap: 16px; margin-top: auto; padding-top: 8px; }
+/* "+ Add a book" and the footer line are the phone's (the 640 px query); here the row is the list alone. */
+.books-row { display: contents; }
+#add-book, .page-foot { display: none; }
 
 /* Covers: the book's image, or cloth in the colours of cover.js with the title, a rule and the author. */
 .cover { display: block; width: 100%; aspect-ratio: 2 / 3; border-radius: 3px 6px 6px 3px; background-color: var(--line); object-fit: cover; box-shadow: 0 2px 6px var(--shadow); }
@@ -254,9 +260,10 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 
 /* The book view: the head, the progress and buttons, the Contents. */
 .tool { grid-area: tool; width: 100%; max-width: 860px; padding: 36px 48px; }
-.book-head { display: flex; gap: 32px; align-items: flex-end; }
+/* A narrow window puts the info under the cover rather than squeezing it beside it. */
+.book-head { display: flex; flex-wrap: wrap; gap: 24px 32px; align-items: flex-end; }
 .book-cover { flex: none; }
-.book-info { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.book-info { flex: 1 1 320px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .book-info p { margin: 0; }
 .book-title { margin: 0; font-family: var(--serif); font-size: 44px; line-height: 1.05; font-weight: 600; overflow-wrap: anywhere; text-wrap: balance; }
 .book-info .choices { margin-top: 6px; }
@@ -411,6 +418,7 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .clock { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .player label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
 .player a { font-size: 14px; }
+#player-open, .player-mini-progress { display: none; }
 
 .loading, .unsupported { max-width: 640px; margin: 40px auto; padding: 0 20px; }
 .unsupported h1 { font-family: var(--serif); font-weight: 600; }
@@ -440,22 +448,139 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
   .player { padding: 10px 20px; gap: 8px 16px; }
 }
 
-/* A narrow screen: one column. */
-@media (max-width: 720px) {
+/* A phone (up to 640 px): the header on two lines, one row of covers, the tool, a footer line, and a dark mini
+   player fixed at the bottom that opens as a sheet. The width picks this layout, not the device class. */
+@media (max-width: 640px) {
   .app {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr auto;
-    grid-template-areas: "top" "shelf" "tool" "player";
+    grid-template-areas: "top" "shelf" "tool" "foot";
+    padding-bottom: 96px;
   }
-  .top { padding: 0 16px; gap: 0 16px; }
-  .tabs { margin-left: 0; }
-  .shelf { padding: 20px 16px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .tool { padding: 20px 16px; }
-  .book-head { gap: 20px; }
-  .cover-book { width: 110px; }
+  /* The Text tool: the narrations follow the text box, and the books row hides. */
+  .tool-text .app { grid-template-rows: auto 1fr auto auto; grid-template-areas: "top" "tool" "shelf" "foot"; }
+  .tool-books #shelf-heading, .tool-books #shelf-list, .tool-text .books-row { display: none; }
+
+  .top { gap: 4px 12px; min-height: 0; padding: 10px 20px 0; }
+  .logo-mark { width: 22px; height: 22px; }
+  .name-text { font-size: 21px; }
+  .tabs { order: 1; flex-basis: 100%; gap: 20px; margin-left: 0; }
+  .tab { min-height: 44px; }
+  .device-line { gap: 4px 10px; }
+  #device-note:empty { display: none; }
+  .device { font-size: 12px; }
+  #device-again { padding: 0 14px; }
+
+  /* The shelf: a row of covers that scrolls sideways; the padding keeps the selection ring inside it. */
+  .shelf { gap: 10px; padding: 16px 20px 4px; border-right: 0; }
+  #books-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .books-row { display: flex; align-items: flex-start; gap: 12px; }
+  #books-list { display: flex; flex-direction: row; gap: 12px; flex: 0 1 auto; min-width: 0; margin: -6px; padding: 6px; overflow-x: auto; }
+  #books-list > li.muted { align-self: center; white-space: nowrap; }
+  #books-list .item { position: relative; flex: none; width: 72px; }
+  #books-list .item-cover { margin-bottom: 6px; }
+  #books-list .cloth-cover { padding: 8px 6px; }
+  /* The title button lies over the cover: the cover is the button, and the title stays its name. */
+  #books-list .item-title { position: absolute; top: 0; left: 0; width: 100%; aspect-ratio: 2 / 3; border-radius: 3px 6px 6px 3px; color: transparent; overflow: hidden; }
+  #books-list .item-title:hover:not(:disabled) { text-decoration: none; }
+  #books-list .item-state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 11px; line-height: 1.3; }
+  #books-list .remove { display: none; }
+  #add-book {
+    display: block;
+    flex: none;
+    width: 72px;
+    height: 108px;
+    padding: 0 6px;
+    border: 1.5px dashed var(--leader);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  #add-book:hover { border-color: var(--accent); color: var(--accent); }
+  .drop, .storage-line, .site-links { display: none; }
+
+  .tool { padding: 14px 20px 24px; }
+  .book-cover { display: none; }
   .book-title { font-size: 30px; }
-  .contents { padding: 6px 14px; }
-  .player { padding: 10px 16px; gap: 8px 14px; }
+  .book-progress { margin-top: 18px; }
+  .contents { margin-top: 18px; padding: 4px 16px; }
+  .contents-title { font-size: 18px; }
+  .chapter { min-height: 46px; }
+  .chapter-title { font-size: 16px; }
+  .chapter-play { margin-left: 8px; }
+  .pane-title { font-size: 26px; }
+  .voice-row { padding: 14px 16px; }
+
+  /* Manage, Notices and Privacy: a footer line at the end of the page, above the mini player's space. */
+  .page-foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; padding: 6px 20px; border-top: 1px solid var(--line); }
+  .page-foot .link { padding: 0 4px; }
+
+  /* The mini player: play or pause, the title, the clock and a thin progress line. #player-open covers it. */
+  .player {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 1fr auto auto 1fr;
+    grid-template-areas: ". buttons" "title buttons" "clock buttons" ". buttons";
+    gap: 0 12px;
+    height: 68px;
+    padding: 0 11px 0 18px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--mini-bg);
+    color: #F5EFE4;
+    box-shadow: 0 8px 22px rgba(42, 36, 32, 0.3);
+  }
+  .player-title { grid-area: title; }
+  .player-buttons { grid-area: buttons; }
+  .clock { grid-area: clock; }
+  .player:not(.open) :is(.skip, .seek, label, a) { display: none; }
+  .player:not(.open) .player-title.muted { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: #CFC4B2; font-size: 13px; line-height: 1.35; }
+  .player:not(.open) .player-title.muted ~ .clock { display: none; }
+  .player:not(.open) .clock { font-size: 12px; color: #CFC4B2; }
+  .player:not(.open) :focus-visible { outline-color: var(--mini-progress); }
+  .player:not(.open) .play { position: relative; z-index: 1; width: 46px; height: 46px; border-color: #F5EFE4; background: #F5EFE4; color: var(--mini-bg); box-shadow: none; }
+  .player:not(.open) .play:hover:not(:disabled) { border-color: #FFFFFF; background: #FFFFFF; }
+  .player:not(.open) .play:disabled { border-color: #4A423B; background: #4A423B; color: #CFC4B2; }
+  .player:not(.open) .play::before { width: 13px; height: 15px; margin-left: 3px; }
+  .player:not(.open) .play.playing::before { width: 12px; height: 14px; margin-left: 0; }
+  .player-mini-progress { position: absolute; top: 0; left: 18px; right: 18px; display: block; height: 2px; background: rgba(245, 239, 228, 0.2); }
+  .player-mini-progress::before { content: ""; display: block; width: calc(var(--progress, 0) * 100%); height: 100%; background: var(--mini-progress); }
+  #player-open { position: absolute; inset: 0; display: block; padding: 0; border: 0; border-radius: inherit; background: transparent; color: inherit; }
+  .player:not(.open) #player-open svg { display: none; }
+
+  /* The sheet: every control of the player, in the page's own colours. */
+  .player.open {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 14px 18px;
+    height: auto;
+    padding: 56px 20px 24px;
+    border-top: 1px solid var(--line);
+    border-radius: 18px 18px 0 0;
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: 0 -10px 30px var(--shadow);
+  }
+  .player.open .player-title { flex: 1 1 100%; text-align: center; white-space: normal; font-size: 16px; }
+  .player.open .seek { flex: 1 1 100%; }
+  .player.open .player-mini-progress { display: none; }
+  .player.open #player-open { inset: 8px 10px auto auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
+  .player.open #player-open:hover { background: var(--bg); }
+
+  /* The voice pane takes the whole screen: the mini player hides, its space goes. */
+  .pane-open .player { display: none; }
+  .pane-open .app { padding-bottom: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

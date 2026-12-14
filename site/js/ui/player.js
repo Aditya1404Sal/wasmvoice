@@ -17,6 +17,9 @@ const fileBase = (title) => title.replace(/[^\p{L}\p{N} _-]+/gu, "").trim().slic
  * @param {{ onPosition: (bookId: string, position: { chapter: number, seconds: number }) => void }} options
  */
 export function createPlayer({ onPosition }) {
+  const bar = $("player");
+  const openButton = $("player-open");
+  const progress = bar.querySelector(".player-mini-progress");
   const title = $("player-title");
   const audio = $("audio");
   const playButton = $("play");
@@ -99,6 +102,8 @@ export function createPlayer({ onPosition }) {
     seek.max = String(duration);
     seek.value = String(Math.min(audio.currentTime, duration));
     clock.textContent = `${formatClock(audio.currentTime)} / ${formatClock(duration)}`;
+    // The phone's mini player draws its thin progress line from this fraction.
+    progress.style.setProperty("--progress", String(duration > 0 ? Math.min(audio.currentTime / duration, 1) : 0));
   }
 
   function jump(delta) {
@@ -183,6 +188,8 @@ export function createPlayer({ onPosition }) {
     localStorage.setItem(SPEED_KEY, speed.value);
   };
 
+  // On a phone, the mini player opens as a sheet with all the controls.
+  openButton.onclick = () => openButton.setAttribute("aria-expanded", String(bar.classList.toggle("open")));
   playButton.onclick = () => (audio.paused ? play() : audio.pause());
   back.onclick = () => jump(-SKIP_SECONDS);
   forward.onclick = () => jump(SKIP_SECONDS);

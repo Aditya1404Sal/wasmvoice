@@ -11,7 +11,7 @@ import { visible } from "./stage-3-voices.mjs";
 
 const READY = "The Quiet Orchard";
 const CHOOSING = "A Winter Journey";
-const SCHEME = (value) => ({ features: [{ name: "prefers-color-scheme", value }] });
+export const SCHEME = (value) => ({ features: [{ name: "prefers-color-scheme", value }] });
 const BACKGROUND = `getComputedStyle(document.body).backgroundColor`;
 
 /** Page code: the shelf row of a book. */
@@ -33,7 +33,7 @@ const controls = (ids) => `(() => {
   return { count, small };
 })()`;
 
-async function measure(page, ids, assert, log, what) {
+export async function measure(page, ids, assert, log, what) {
   const { count, small } = await page.eval(controls(ids));
   log(`${what}: ${count} controls`);
   assert.ok(count > 0, `${what}: no control measured`);
@@ -41,7 +41,7 @@ async function measure(page, ids, assert, log, what) {
 }
 
 /** A screenshot without a hover, after the colour transitions of a palette change have ended. */
-async function screenshot(page, reportDir, name, log) {
+export async function screenshot(page, reportDir, name, log) {
   await mkdir(reportDir, { recursive: true });
   await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
   await page.eval(`window.scrollTo(0, 0)`);

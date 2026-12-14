@@ -371,11 +371,11 @@ export function createBooksTool({
     }
   }
 
-  // A book file: chosen with the button, or dropped anywhere on the page. A file dropped outside the
-  // zone would otherwise open in the tab and end the work in it.
+  // A book file: chosen with a button (the drop zone's, or "+ Add a book" on a phone), or dropped anywhere on
+  // the page. A file dropped outside the zone would otherwise open in the tab and end the work in it.
   const drop = $("drop");
   const fileInput = $("book-file");
-  $("choose-book").onclick = () => fileInput.click();
+  for (const id of ["choose-book", "add-book"]) $(id).onclick = () => fileInput.click();
   fileInput.onchange = () => {
     const files = [...fileInput.files];
     fileInput.value = "";
