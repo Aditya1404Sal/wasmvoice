@@ -2,6 +2,8 @@ import { primary } from "../catalogue/catalogue.js";
 import { BookError, cleanChapters } from "./book.js";
 import { readZip, unzip } from "./zip.js";
 import { gutenbergBounds } from "./txt.js";
+import { codeClasses, isCodeElement, isListingElement, isInlineCode, listingLines, codeTableLines, tableOf } from "./epub-code.js";
+import { markListing, markInline, markTable, codeOnlyInProgrammingBooks } from "../text/marks.js";
 import { parseXml, children, descendants, first, attr, textOf, localName } from "./xml.js";
 
 const FONT_OBFUSCATION = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
@@ -53,10 +55,18 @@ export async function parseEpub(bytes, { fileName, inflate }) {
     .map((ref) => items.get(attr(ref, "idref")))
     .filter((item) => item && HTML_TYPES.includes(item.mediaType));
 
+  const sheets = [];
+  for (const item of items.values()) {
+    const data = item.mediaType === "text/css" ? await readEntry(item.path).catch(skipUnlessDrm) : null;
+    if (data) sheets.push(new TextDecoder("utf-8").decode(data));
+  }
+  const sheetClasses = codeClasses(sheets);
+
   const docs = [];
   for (const item of spine) {
     const root = await readXml(item.path).catch(skipUnlessDrm);
-    docs.push({ path: item.path, ...(root ? extractBlocks(root) : { blocks: [], ids: new Map(), heading: "" }) });
+    const classes = root ? new Set([...sheetClasses, ...codeClasses(descendants(root, "style").map(textOf))]) : sheetClasses;
+    docs.push({ path: item.path, ...(root ? extractBlocks(root, classes) : { blocks: [], ids: new Map(), heading: "" }) });
   }
 
   const tocEntries = (await navEntries(items, readXml)) ?? (await ncxEntries(items, spineEl, readXml)) ?? [];
@@ -65,7 +75,7 @@ export async function parseEpub(bytes, { fileName, inflate }) {
   const title = collapse(textOf(first(opf, "title") ?? { children: [] })) || fileName.replace(/\.[^./\\]*$/, "");
   const author = descendants(opf, "creator").map((el) => collapse(textOf(el))).filter(Boolean).join(", ");
   const language = primary(collapse(textOf(first(opf, "language") ?? { children: [] }))) || null;
-  const book = { title, author, language, chapters: cleanChapters(trimGutenberg(chapters)), cover: await readCover(opf, items, readEntry) };
+  const book = { title, author, language, chapters: codeOnlyInProgrammingBooks(cleanChapters(trimGutenberg(chapters))), cover: await readCover(opf, items, readEntry) };
   if (!book.chapters.length) throw new BookError("empty", "the book has no text");
   return book;
 }
@@ -165,9 +175,11 @@ async function readCover(opf, items, readEntry) {
 
 /**
  * The text blocks of a document, the block each id starts in, and its first heading.
+ * Code listings, inline code and tables become marked blocks.
  * @param {import("./xml.js").XmlElement} root
+ * @param {Set<string>} [classes] CSS classes with a monospace font
  */
-function extractBlocks(root) {
+function extractBlocks(root, classes = new Set()) {
   const blocks = [];
   const ids = new Map();
   let heading = "";
@@ -177,18 +189,71 @@ function extractBlocks(root) {
     buffer = "";
     if (text) blocks.push(text);
   };
+  const skipped = (el) => SKIPPED.has(localName(el.name).toLowerCase()) || tokens(epubType(el)).some((t) => SKIPPED_TYPES.includes(t));
+  const registerIds = (el) => {
+    if (el.attrs.id !== undefined && !ids.has(el.attrs.id)) ids.set(el.attrs.id, blocks.length);
+    for (const c of el.children) if (typeof c !== "string") registerIds(c);
+  };
+  const listingOf = (el) => {
+    if (localName(el.name).toLowerCase() === "table") return codeTableLines(el, classes);
+    return isListingElement(el, classes) ? listingLines(el) : null;
+  };
+  const tableBlock = (el) => {
+    const table = tableOf(el, classes);
+    if (!table) return false;
+    registerIds(el);
+    const caption = el.children.find((c) => typeof c !== "string" && localName(c.name).toLowerCase() === "caption");
+    const text = caption ? collapse(listingLines(caption).join(" ")) : "";
+    if (text) blocks.push(text);
+    blocks.push(markTable(table));
+    return true;
+  };
   const walk = (el) => {
     const local = localName(el.name).toLowerCase();
     const id = el.attrs.id;
     if (id !== undefined && !ids.has(id)) ids.set(id, blocks.length);
-    if (SKIPPED.has(local) || tokens(epubType(el)).some((t) => SKIPPED_TYPES.includes(t))) return;
+    if (skipped(el)) return;
     const isBlock = BLOCKS.has(local);
     if (isBlock) flush();
     const before = blocks.length;
+    let run = null; // lines of the code blocks one after the other
+    const endRun = () => {
+      if (run) blocks.push(markListing(run));
+      run = null;
+    };
     for (const child of el.children) {
-      if (typeof child === "string") buffer += child;
-      else walk(child);
+      if (typeof child === "string") {
+        if (run && !child.trim()) continue;
+        endRun();
+        buffer += child;
+        continue;
+      }
+      if (skipped(child)) {
+        walk(child);
+        continue;
+      }
+      const lines = listingOf(child);
+      if (lines) {
+        if (!run) {
+          flush();
+          run = [];
+        }
+        registerIds(child);
+        run.push(...lines);
+        continue;
+      }
+      endRun();
+      const name = localName(child.name).toLowerCase();
+      if (name === "table") {
+        flush();
+        if (!tableBlock(child)) walk(child);
+      } else if (!BLOCKS.has(name) && isInlineCode(child, classes)) {
+        const code = collapse(listingLines(child).join(" "));
+        if (code) buffer += markInline(code);
+        registerIds(child);
+      } else walk(child);
     }
+    endRun();
     if (isBlock) flush();
     else if (local === "td" || local === "th") buffer += " ";
     if (!heading && /^h[123]$/.test(local) && blocks.length > before) heading = blocks[before];

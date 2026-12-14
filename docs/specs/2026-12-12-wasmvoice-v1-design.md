@@ -268,6 +268,8 @@ On the owner's Mac this gives Supertonic 3 for both purposes, and marks OmniVoic
 - **Chunks:** the text is split at sentence ends with the browser's `Intl.Segmenter`, then joined into chunks below the model's limit (for example 300 characters for Supertonic 3). One chunk is one line for the engine.
 - **Not known:** how well each model reads numbers, dates and abbreviations. The builder tests one paragraph for each model and reports the result. A small normaliser for English is added only if the test shows a need.
 
+**(2026-12-14, code and tables design)** Programming books read code and tables as words: see docs/specs/2026-12-14-wasmvoice-code-and-tables.md.
+
 ### 6.6 Conversion jobs
 
 - Only one engine works at a time.

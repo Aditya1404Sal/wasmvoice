@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { parseEpub } from "../site/js/books/epub.js";
 import { makeEpub } from "./helpers/epub.mjs";
 import { makeZip } from "./helpers/zip.mjs";
+import { markListing, markInline, markTable } from "../site/js/text/marks.js";
 
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
 const ch = (title, n = 2, extra = {}) => ({
@@ -175,4 +176,82 @@ test("a Project Gutenberg EPUB keeps the text between its markers and no licence
   assert.match(all, /Opening words\./);
   assert.match(all, /Second chapter text\./);
   assert.doesNotMatch(all, /Release date|Title: |START OF|END OF|Licence terms|LICENSE/);
+});
+
+// Code and tables. A programming book needs 3 listings that look like code.
+const listings = Array.from({ length: 3 }, (_, i) => `<pre>def f${i}(x) = {\n  x + 1\n}</pre>`).join("<p>Next.</p>");
+const codeBook = (html, css) => read(makeEpub({ toc: "nav", css, chapters: [{ title: "One", html: html + "<p>Next.</p>" + listings }] }));
+const chapterText = (book) => book.chapters[0].text.replace(/^One\n\n/, "");
+
+test("pre is a listing", async () => {
+  const text = chapterText(await codeBook("<p>Intro text here.</p>"));
+  assert.ok(text.includes(markListing(["def f0(x) = {", "  x + 1", "}"])));
+});
+
+test("a Calibre code table is a listing of the code cells", async () => {
+  const rows = ["val a = f(1)", "val b = g(a)", "val c = h(b)"].map((c, i) => `<tr><td class="codeinfo"><span> </span></td><td class="codeline">${c}</td></tr>`);
+  const html = `<table class="processedcode">${rows.join("")}</table>`;
+  const text = chapterText(await codeBook(html, ".codeline, .codeinfo { font-family: UbuntuMono }"));
+  assert.ok(text.includes(markListing(["val a = f(1)", "val b = g(a)", "val c = h(b)"])));
+});
+
+test("line numbers in a code table are dropped", async () => {
+  const rows = ["a = f(1)", "b = g(a)"].map((c, i) => `<tr><td class="codeinfo">${i + 1}</td><td class="codeline">${c}</td></tr>`);
+  const text = chapterText(await codeBook(`<table>${rows.join("")}</table>`, ".codeline, .codeinfo { font-family: monospace }"));
+  assert.ok(text.includes(markListing(["a = f(1)", "b = g(a)"])));
+});
+
+test("one div per code line is one listing", async () => {
+  const html = `<div class="cl">a = f(1);</div><div class="cl">b = g(a);</div><div class="cl">c = h(b);</div>`;
+  const text = chapterText(await codeBook(html, ".cl{font-family:monospace}"));
+  assert.ok(text.includes(markListing(["a = f(1);", "b = g(a);", "c = h(b);"])));
+});
+
+test("inline code", async () => {
+  const text = chapterText(await codeBook("<p>Call <code>f(x)</code> now.</p>"));
+  assert.ok(text.includes("Call " + markInline("f(x)") + " now."));
+});
+
+test("a poem stays text", async () => {
+  const text = chapterText(await codeBook('<p class="verse">Roses</p>', ".verse{white-space:pre-wrap}"));
+  assert.ok(text.includes("Roses"));
+  assert.ok(!text.includes(markListing(["Roses"])));
+});
+
+test("one code element is a listing, and br splits lines", async () => {
+  const text = chapterText(await codeBook("<p><code>x = f(1)</code></p><div class=\"code\">a = 1<br/>b = 2</div>"));
+  assert.ok(text.includes(markListing(["x = f(1)", "a = 1", "b = 2"])));
+});
+
+test("a novel keeps its pre as text", async () => {
+  const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html: "<pre>Dear Sir,\nI write.</pre>" }] }));
+  assert.equal(chapterText(book), "Dear Sir, I write.");
+  assert.ok(!/[\uE000-\uE007]/.test(chapterText(book)));
+});
+
+const table = (inner) => read(makeEpub({ toc: "nav", chapters: [{ title: "One", html: `<table>${inner}</table>` }] })).then(chapterText);
+
+test("tables: thead gives the header", async () => {
+  const text = await table("<thead><tr><td>Name</td><td>Size</td></tr></thead><tbody><tr><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr></tbody>");
+  assert.equal(text, markTable({ header: ["Name", "Size"], rows: [["a", "1"], ["b", "2"]] }));
+});
+
+test("tables: a first row of th is the header", async () => {
+  const text = await table("<tr><th>Name</th><th>Size</th></tr><tr><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr>");
+  assert.equal(text, markTable({ header: ["Name", "Size"], rows: [["a", "1"], ["b", "2"]] }));
+});
+
+test("tables: no header gives a null header", async () => {
+  const text = await table("<tr><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr>");
+  assert.equal(text, markTable({ header: null, rows: [["a", "1"], ["b", "2"]] }));
+});
+
+test("tables: a one-column table is plain text", async () => {
+  const text = await table("<tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr>");
+  assert.equal(text, "a\n\nb\n\nc");
+});
+
+test("tables: a caption is a paragraph before the table", async () => {
+  const text = await table("<caption>Sizes</caption><tr><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr>");
+  assert.equal(text, "Sizes\n\n" + markTable({ header: null, rows: [["a", "1"], ["b", "2"]] }));
 });
