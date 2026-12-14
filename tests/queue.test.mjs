@@ -7,7 +7,7 @@ import { ModelStoreError } from "../site/js/store/model-store.js";
 import { createJobQueue } from "../site/js/jobs/queue.js";
 import { convertBook } from "../site/js/jobs/convert-book.js";
 import { fakeRunEngine, fakeAudio } from "./helpers/fake-jobs.mjs";
-import { EngineRunError } from "../site/js/engine/run-controller.js";
+import { EngineRunError, EngineStartError } from "../site/js/engine/run-controller.js";
 
 const macrotask = () => new Promise((resolve) => setImmediate(resolve));
 const abortError = () => new DOMException("Aborted", "AbortError");
@@ -596,7 +596,8 @@ test("a release while the hold's pause is being written queues the book again", 
   assert.deepEqual(log, ["A:0", "A:0", "A:1", "A:2", "B:0", "B:1"]);
 });
 
-test("Try again on a chapter while its book converts leaves the book converting until it is ready", async () => {
+test("Try again on a chapter while its book converts leaves the book converting until it is ready", async (t) => {
+  t.mock.method(console, "error", () => {});
   const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
   const entry = { ...catalogue.models.find((m) => m.id === "supertonic-3-f16"), referenceSpeed: 0.001 };
   const shelf = createShelf(createFakeStorage());
@@ -638,6 +639,37 @@ test("Try again on a chapter while its book converts leaves the book converting 
   assert.equal((await shelf.get(item.id)).state, "ready");
   assert.ok(retried && states.length > 0, "the retry happened while the book converted");
   assert.deepEqual([...new Set(states)], ["converting"]);
+});
+
+test("an engine that cannot start pauses the book once, with its chapters waiting", async () => {
+  const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
+  const entry = { ...catalogue.models.find((m) => m.id === "supertonic-3-f16"), referenceSpeed: 0.001 };
+  const shelf = createShelf(createFakeStorage());
+  const chapters = [1, 2, 3].map((n) => ({ title: `C${n}`, text: "A.\n\nBb." }));
+  const item = await shelf.addBook({
+    book: { title: "B", author: "", language: "en", cover: null, chapters },
+    language: "en", modelId: entry.id, voice: "M1", chunkCounts: [2, 2, 2],
+  });
+  const audio = fakeAudio();
+  let calls = 0;
+  const deps = {
+    shelf, entryFor: () => entry, ensureModel: async () => [],
+    runEngine: async () => {
+      calls++;
+      throw new EngineRunError("[object Object]", null, [], false);
+    },
+    openSegmentEncoder: audio.openSegmentEncoder, joinSegments: audio.joinSegments,
+  };
+  const changes = [];
+  const queue = createJobQueue({ shelf, convertBook: (id, o) => convertBook({ id, deps, ...o }), onChange: (c) => changes.push(c) });
+  await queue.enqueueBook(item.id);
+  for (let i = 0; i < 2000 && (await shelf.get(item.id)).state !== "paused"; i++) await macrotask();
+  await settle();
+  const stored = await shelf.get(item.id);
+  assert.equal(stored.state, "paused");
+  assert.deepEqual(stored.chapters.map((c) => c.state), ["waiting", "waiting", "waiting"]);
+  assert.equal(calls, 1);
+  assert.equal(changes.filter((c) => c.error instanceof EngineStartError).length, 1);
 });
 
 test("a storage error inside release does not stop the next book from starting", async () => {

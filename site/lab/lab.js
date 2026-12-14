@@ -22,7 +22,7 @@ const TEXTS = {
 const GAP_SECONDS = 0.15;
 const BACKGROUND_MS = 120_000;
 const MIRROR_KEY = "wasmvoice.mirror";
-const PHASES = { starting: "starting the engine", mounting: "copying the model into the engine", working: "making speech" };
+const PHASES = { mounting: "copying the model into the engine", working: "making speech" };
 
 const $ = (id) => document.getElementById(id);
 const mib = (bytes) => (bytes / 1048576).toFixed(0);

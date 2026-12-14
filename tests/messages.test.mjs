@@ -5,6 +5,7 @@ import { NarrationError } from "../site/js/text/narration.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
 import { messageFor } from "../site/js/ui/messages.js";
 import { VoiceError } from "../site/js/voices/voice-store.js";
+import { EngineRunError, EngineStartError } from "../site/js/engine/run-controller.js";
 
 test("every BookError code is one plain sentence, without the technical text", () => {
   const codes = ["type", "pdf", "pdf-damaged", "zip", "epub", "drm", "empty", "language", "space"];
@@ -45,4 +46,10 @@ test("a voice that is gone or that the model cannot use gets a plain sentence", 
 
 test("the too-long text message points to a .txt file on the shelf", () => {
   assert.match(messageFor(new NarrationError("too-long", "x")), /Save the text as a \.txt file and drop it on the shelf under Audiobooks\./);
+});
+
+test("an engine that cannot start asks for a reload; a stopped engine keeps its message", () => {
+  const start = new EngineStartError({ cause: new EngineRunError("x", null, [], false) });
+  assert.equal(messageFor(start, { book: true }), "The voice engine could not start. Reload the page, then press Continue.");
+  assert.equal(messageFor(new EngineRunError("x", 1, [])), "The voice engine stopped. Try again.");
 });

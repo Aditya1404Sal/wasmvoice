@@ -44,10 +44,12 @@ self.onmessage = async ({ data }) => {
     if (tail.length > LOG_TAIL) tail.shift();
     logSource.listener?.(line);
   };
+  let controller = null;
   try {
-    const { runBatch, EngineRunError } = await import("./run-controller.js");
+    controller = await import("./run-controller.js");
+    const { runBatch, EngineRunError, messageOf, thrownStatus } = controller;
 
-    self.postMessage({ type: "status", phase: "starting" });
+    // No message before the engine exists: the page reads an error without one as an engine that could not start.
     const t0 = performance.now();
     const module = await createAudioCpp({
       mainScriptUrlOrBlob: new URL(engineUrl + "audiocpp_cli.js", self.location.href).href,
@@ -79,7 +81,7 @@ self.onmessage = async ({ data }) => {
     try {
       status = await module.callMain([...data.args]);
     } catch (e) {
-      throw new EngineRunError(e?.message || String(e), null, tail);
+      throw new EngineRunError(messageOf(e), thrownStatus(e), tail);
     }
     if (status !== 0) throw new EngineRunError(`engine exited with status ${status}`, status, tail);
     const files = collect.map((path) => {
@@ -91,10 +93,11 @@ self.onmessage = async ({ data }) => {
     });
     self.postMessage({ type: "done", wallMs: [], initMs, mountMs, files }, files.map((f) => f.bytes.buffer));
   } catch (e) {
+    // When run-controller.js did not load, String gives the message.
     self.postMessage({
       type: "error",
-      message: e?.message || String(e),
-      status: e?.status ?? null,
+      message: controller ? controller.messageOf(e) : String(e),
+      status: controller ? controller.thrownStatus(e) : null,
       logTail: e?.logTail ?? tail,
     });
   }

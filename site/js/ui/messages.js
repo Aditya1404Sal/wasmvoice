@@ -1,7 +1,7 @@
 // The plain messages that the page shows for an error.
 import { NarrationError, TEXT_MAX_CHARS } from "../text/narration.js";
 import { ModelStoreError } from "../store/model-store.js";
-import { EngineRunError } from "../engine/run-controller.js";
+import { EngineRunError, EngineStartError } from "../engine/run-controller.js";
 import { BookError } from "../books/book.js";
 import { VoiceError } from "../voices/voice-store.js";
 
@@ -49,6 +49,7 @@ export function messageFor(error, { book = false } = {}) {
   if (error instanceof BookError && BOOK_MESSAGES[error.code]) return BOOK_MESSAGES[error.code];
   if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
   if (error instanceof VoiceError && VOICE_MESSAGES[error.code]) return VOICE_MESSAGES[error.code];
+  if (error instanceof EngineStartError) return "The voice engine could not start. Reload the page, then press Continue.";
   if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
   return `Something went wrong: ${error?.message ?? error}`;
 }

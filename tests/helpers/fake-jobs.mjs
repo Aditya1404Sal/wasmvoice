@@ -2,19 +2,23 @@
 import { encodeWav, parseWav } from "../../site/js/audio/wav.js";
 import { EngineRunError } from "../../site/js/engine/run-controller.js";
 
+/** The log tail of the fake engine's failure. */
+export const FAKE_LOG_TAIL = ["[TIMING] request.line_1.wall_ms 100", "error: device lost"];
+
 /**
  * A fake `runEngine`. Each line gives a WAV of one second at `sampleRate` whose samples hold the line's length,
  * so a test can see which line went where. `calls` records the options of every call.
- * @param {{ sampleRate: number, failAtCall?: number, onCall?: (options: object, call: number) => void,
- *   wallMs?: (run: number, line: number) => number }} options `failAtCall` and `call` count from 1
+ * @param {{ sampleRate: number, failAtCall?: number, started?: boolean, onCall?: (options: object, call: number) => void,
+ *   wallMs?: (run: number, line: number) => number }} options `failAtCall` and `call` count from 1; `started` is the
+ *   failure's EngineRunError.started
  */
-export function fakeRunEngine({ sampleRate, failAtCall, onCall, wallMs = () => 100 }) {
+export function fakeRunEngine({ sampleRate, failAtCall, started = true, onCall, wallMs = () => 100 }) {
   const calls = [];
   const runEngine = async (options) => {
     calls.push(options);
     onCall?.(options, calls.length);
     if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    if (calls.length === failAtCall) throw new EngineRunError("device lost", 1, []);
+    if (calls.length === failAtCall) throw new EngineRunError("device lost", 1, [...FAKE_LOG_TAIL], started);
     const times = options.lines.map((line, index) => {
       const pcm = new Int16Array(sampleRate).fill(line.length);
       const ms = wallMs(calls.length - 1, index);

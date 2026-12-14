@@ -5,7 +5,7 @@ const WORKER_URL = "/js/engine/engine-worker.js";
 
 /**
  * @typedef {{ mount: string, blob: Blob }} MountFile
- * @typedef {"starting" | "mounting" | "working"} Phase
+ * @typedef {"mounting" | "working"} Phase
  */
 
 /**
@@ -25,17 +25,24 @@ function runInWorker(engineUrl, message, { onLine, onStatus, signal } = {}) {
     const fail = (error) => { end(); reject(error); };
     const onAbort = () => fail(new DOMException("Aborted", "AbortError"));
     signal?.addEventListener("abort", onAbort, { once: true });
+    // The worker's first message comes once the engine exists: a failure before it means the engine never started.
+    let heard = false;
+    const failRun = (message, status, logTail) => fail(new EngineRunError(message, status, logTail, heard));
 
     worker.onerror = (event) => {
-      if (!settled) fail(new EngineRunError(event.message || "the engine worker failed", null, []));
+      if (!settled) failRun(event.message || "the engine worker failed", null, []);
+    };
+    worker.onmessageerror = () => {
+      if (!settled) failRun("the engine worker sent a message that could not be read", null, []);
     };
     worker.onmessage = ({ data }) => {
       if (settled) return;
+      if (data.type === "error") return failRun(data.message, data.status, data.logTail);
+      heard = true;
       if (data.type === "status") onStatus?.(data.phase);
       else if (data.type === "line") {
         try { onLine?.({ index: data.index, wav: data.wav, wallMs: data.wallMs }); } catch (e) { fail(e); }
       } else if (data.type === "done") { end(); resolve(data); }
-      else if (data.type === "error") fail(new EngineRunError(data.message, data.status, data.logTail));
     };
     worker.postMessage(message);
   });

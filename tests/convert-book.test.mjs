@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
-import { fakeRunEngine, fakeAudio } from "./helpers/fake-jobs.mjs";
+import { fakeRunEngine, fakeAudio, FAKE_LOG_TAIL } from "./helpers/fake-jobs.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
 import { findModel, engineArgs, chunkCharsFor } from "../site/js/catalogue/catalogue.js";
@@ -23,7 +23,7 @@ const segmentBytes = (pushes) => new TextEncoder().encode(JSON.stringify(pushes)
 const jsonOf = async (blob) => JSON.parse(await blob.text());
 
 /** One book on a fake shelf, and fake deps that record their calls. */
-async function setup({ chapters = TWO_CHAPTERS, language = "en", failAtCall, onCall, wallMs } = {}) {
+async function setup({ chapters = TWO_CHAPTERS, language = "en", failAtCall, started, onCall, wallMs } = {}) {
   const storage = createFakeStorage();
   const shelf = createShelf(storage);
   const book = {
@@ -33,7 +33,7 @@ async function setup({ chapters = TWO_CHAPTERS, language = "en", failAtCall, onC
   const item = await shelf.addBook({
     book, language, modelId: entry.id, voice: "M1", chunkCounts: chunkCounts({ chapters: book.chapters, entry, language }),
   });
-  const runEngine = fakeRunEngine({ sampleRate: entry.sampleRate, failAtCall, onCall, wallMs });
+  const runEngine = fakeRunEngine({ sampleRate: entry.sampleRate, failAtCall, started, onCall, wallMs });
   const audio = fakeAudio();
   const modelCalls = [];
   const deps = {
@@ -184,7 +184,8 @@ test("a pause at a run boundary keeps the work", async () => {
   assert.deepEqual(await files("parts/"), ["parts/001/0001.bin"]);
 });
 
-test("an engine failure fails that chapter and the next chapter goes on", async () => {
+test("an engine failure fails that chapter and the next chapter goes on", async (t) => {
+  t.mock.method(console, "error", () => {});
   const { job, shelf, item, audio, files } = await setup({ failAtCall: 1 });
   assert.equal(await convertBook(job), "failed");
   const stored = await shelf.get(item.id);
@@ -192,6 +193,31 @@ test("an engine failure fails that chapter and the next chapter goes on", async 
   assert.deepEqual(stored.chapters.map((c) => c.state), ["failed", "ready"]);
   assert.deepEqual(audio.log.slice(0, 2), ["open", "close"]);
   assert.deepEqual(await files(), ["book.json", "chapter-002.m4a", "meta.json"]);
+});
+
+test("a failed chapter keeps the reason, and a new try drops it", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const { job, shelf, item } = await setup({ chapters: ["A.", "Bb."], failAtCall: 1 });
+  assert.equal(await convertBook(job), "failed");
+  const failed = (await shelf.get(item.id)).chapters[0];
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.error, "device lost\nerror: device lost");
+  assert.equal(logged.mock.callCount(), 1);
+  const [error, tail] = logged.mock.calls[0].arguments;
+  assert.deepEqual([error.message, tail], ["device lost", FAKE_LOG_TAIL]);
+
+  await shelf.updateChapter(item.id, 0, { state: "waiting" });
+  assert.equal(await convertBook(job), "ready");
+  assert.ok(!("error" in (await shelf.get(item.id)).chapters[0]));
+});
+
+test("an engine that never starts pauses the book once", async () => {
+  const { job, shelf, item, engineCalls } = await setup({ failAtCall: 1, started: false });
+  await assert.rejects(convertBook(job), (e) =>
+    e.name === "EngineStartError" && e.message === "the voice engine could not start" && e.cause?.started === false);
+  assert.equal(engineCalls.length, 1);
+  const stored = await shelf.get(item.id);
+  assert.ok(stored.chapters.every((c) => c.state !== "failed" && !("error" in c)), JSON.stringify(stored.chapters));
 });
 
 test("ready and failed chapters are skipped", async () => {

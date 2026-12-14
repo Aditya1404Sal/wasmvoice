@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runBatch, EngineRunError } from "../site/js/engine/run-controller.js";
+import { runBatch, EngineRunError, EngineStartError, messageOf } from "../site/js/engine/run-controller.js";
 import { parseWav } from "../site/js/audio/wav.js";
 import { createFakeEngine } from "./helpers/fake-engine.mjs";
 
@@ -61,11 +61,82 @@ test("a gap in the log still delivers every line in order", async () => {
   await runBatch(e.module, e.logSource, { args: [], lines: ["a", "b", "c"] }, (l) => seen.push(l));
   assert.deepEqual(seen.map((l) => l.index), [0, 1, 2]);
 });
-test("an error from onLine reaches the caller", async () => {
+test("an error from onLine reaches the caller with the log tail", async () => {
   const boom = new Error("consumer bug");
   const e = createFakeEngine();
   await assert.rejects(
     runBatch(e.module, e.logSource, { args: [], lines: ["a", "b", "c"] }, (l) => { if (l.index === 1) throw boom; }),
-    (err) => err === boom);
+    (err) => err instanceof EngineRunError && err.cause === boom && err.message === "consumer bug" && err.status === 0 &&
+      err.logTail.some((l) => l.includes("request.line_3")));
   assert.equal(e.logSource.listener, null);
+});
+
+test("messageOf gives a readable message for anything thrown", () => {
+  assert.equal(messageOf(new RangeError("too big")), "too big");
+  assert.equal(messageOf(new Error("")), "Error");
+  assert.equal(messageOf({ name: "ExitStatus", message: "Program terminated with exit(3)", status: 3 }), "Program terminated with exit(3)");
+  assert.equal(messageOf(new Event("error")), "error");
+  assert.equal(messageOf(Object.assign(new Event("error"), { message: "Uncaught RangeError: no memory" })), "error: Uncaught RangeError: no memory");
+  assert.equal(messageOf({ code: 42 }), '{"code":42}');
+  assert.equal(messageOf({ text: "x".repeat(500) }).length, 200);
+  assert.equal(messageOf("plain text"), "plain text");
+  assert.equal(messageOf(undefined), "undefined");
+  assert.equal(messageOf(null), "null");
+  const loop = {};
+  loop.self = loop;
+  assert.equal(typeof messageOf(loop), "string");
+});
+
+test("an engine run error counts as started unless it says otherwise", () => {
+  assert.equal(new EngineRunError("x", 1, []).started, true);
+  assert.equal(new EngineRunError("x", null, [], false).started, false);
+  const start = new EngineStartError({ cause: new Error("x") });
+  assert.ok(start instanceof Error);
+  assert.deepEqual([start.name, start.message, start.cause.message], ["EngineStartError", "the voice engine could not start", "x"]);
+});
+
+test("an empty list of lines is refused before the engine starts", async () => {
+  const e = createFakeEngine();
+  await assert.rejects(runBatch(e.module, e.logSource, { args: [], lines: [] }, () => {}), TypeError);
+  assert.equal(e.record.args, null);
+});
+
+test("the lines file is removed after the run, also after a failure", async () => {
+  const { engine } = await run();
+  assert.ok(!engine.fsPaths().includes("/lines.txt"));
+  const failing = createFakeEngine({ failAtLine: 2 });
+  await assert.rejects(runBatch(failing.module, failing.logSource, { args: [], lines: ["a", "b"] }, () => {}), EngineRunError);
+  assert.ok(!failing.fsPaths().includes("/lines.txt"));
+});
+
+test("files left in the out folder are not taken for this run's lines", async () => {
+  const e = createFakeEngine({ failAtLine: 1 });
+  e.module.FS.writeFile("/out/line_1.wav", Uint8Array.of(1));
+  e.module.FS.writeFile("/out/line_2.wav", Uint8Array.of(2));
+  const seen = [];
+  await assert.rejects(runBatch(e.module, e.logSource, { args: [], lines: ["a", "b"] }, (l) => seen.push(l)), EngineRunError);
+  assert.deepEqual(seen, []);
+});
+
+test("after a crash, a file the engine still has open is not delivered", async () => {
+  const e = createFakeEngine({ crashWhileWriting: 2 });
+  const seen = [];
+  await assert.rejects(runBatch(e.module, e.logSource, { args: [], lines: ["a", "b", "c"] }, (l) => seen.push(l)),
+    (err) => err instanceof EngineRunError && err.message === "unreachable");
+  assert.deepEqual(seen.map((l) => l.index), [0]);
+});
+
+test("a read error that ends the delivery is kept as the cause", async () => {
+  const e = createFakeEngine({ readErrorAt: 2 });
+  await assert.rejects(runBatch(e.module, e.logSource, { args: [], lines: ["a", "b", "c"] }, () => {}),
+    (err) => err instanceof EngineRunError && err.message === "engine finished with 1 of 3 lines" && /EIO/.test(err.cause?.message));
+});
+
+test("a thrown exit keeps its status, and a thrown object gives a readable reason", async () => {
+  const exit = createFakeEngine({ throwValue: { name: "ExitStatus", message: "Program terminated with exit(3)", status: 3 } });
+  await assert.rejects(runBatch(exit.module, exit.logSource, { args: [], lines: ["a"] }, () => {}),
+    (err) => err instanceof EngineRunError && err.status === 3 && err.message === "Program terminated with exit(3)");
+  const object = createFakeEngine({ throwValue: { code: "OOM" } });
+  await assert.rejects(runBatch(object.module, object.logSource, { args: [], lines: ["a"] }, () => {}),
+    (err) => err instanceof EngineRunError && err.status === null && err.message === '{"code":"OOM"}');
 });

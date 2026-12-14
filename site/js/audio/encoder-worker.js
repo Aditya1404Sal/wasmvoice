@@ -9,6 +9,7 @@ import { pcmToM4a } from "./m4a-encode.js";
 import { m4bParts } from "./m4b.js";
 import { createSegmentEncoder } from "./segment-encode.js";
 import { joinSegmentBytes } from "./segment.js";
+import { messageOf } from "../engine/run-controller.js";
 
 let segmentEncoder = null;
 // Messages are handled one after the other, so a wav sent right after "segment" finds the encoder.
@@ -57,6 +58,6 @@ self.onmessage = ({ data }) => {
   queue = queue.then(() => handle(data)).catch((e) => {
     segmentEncoder?.close();
     segmentEncoder = null;
-    self.postMessage({ error: e?.message || String(e) });
+    self.postMessage({ error: messageOf(e) });
   });
 };

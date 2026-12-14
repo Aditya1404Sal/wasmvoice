@@ -196,10 +196,13 @@ export function createBookView({
     } else {
       li.append(span(`chapter-state ${chapter.state}`, chapter.state));
       if (chapter.state === "failed") {
-        li.append(button("chapter-retry", "Try again", (event) => {
+        const retry = button("chapter-retry", "Try again", (event) => {
           event.currentTarget.disabled = true;
           onRetry(item, index);
-        }));
+        });
+        // The engine's reason, for the person who wants to know why.
+        if (chapter.error) retry.title = chapter.error;
+        li.append(retry);
       }
     }
     return li;

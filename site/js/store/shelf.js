@@ -8,7 +8,8 @@
  *   author?: string, cover?: string | null, textLength?: number, chapters?: ShelfChapter[],
  *   position?: { chapter: number, seconds: number } }} ShelfItem
  * @typedef {{ title: string, chunks: number, done: number, segments: number,
- *   state: "waiting" | "converting" | "ready" | "failed", seconds: number | null }} ShelfChapter
+ *   state: "waiting" | "converting" | "ready" | "failed", seconds: number | null, error?: string }} ShelfChapter
+ *   `error`: a failed chapter's reason, the engine's message and its last log line
  */
 
 const TITLE_LENGTH = 40;

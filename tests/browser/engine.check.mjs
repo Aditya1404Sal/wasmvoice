@@ -1,6 +1,8 @@
 // Engine checks: every run's worker gives its memory back, so a long book keeps converting, and a run of each
 // engine family ends. A book of a few hundred chunks makes dozens of runs, each in a new engine worker.
+// Then the engine failures as the page shows them (engine-failures.mjs).
 import { closeIntro } from "./helpers.mjs";
+import { failureChecks } from "./engine-failures.mjs";
 
 const RUNS = 60;
 const LINES = ["The server answered in time.", "Libraries"];
@@ -73,4 +75,5 @@ export const checks = [
     timeout: 8 * 60_000,
     run: (ctx) => runsOf(ctx, "omnivoice-q8-16", "auto", 2),
   },
+  ...failureChecks,
 ];

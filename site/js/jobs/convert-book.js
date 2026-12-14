@@ -3,7 +3,7 @@
 import { supportsLanguage, chunkCharsFor } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "../text/chunker.js";
 import { planRuns } from "../engine/run-plan.js";
-import { EngineRunError } from "../engine/run-controller.js";
+import { EngineRunError, EngineStartError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
 import { wavSeconds } from "../audio/wav.js";
 import { BookError } from "../books/book.js";
@@ -68,9 +68,13 @@ export function bookPercent(item) {
 
 const withDone = (item, index, done) => ({ chapters: item.chapters.map((c, i) => (i === index ? { ...c, done } : c)) });
 
+/** A failed chapter's reason: the engine's message and its last log line. */
+const reasonOf = (error) => [error.message, error.logTail?.at(-1)].filter(Boolean).join("\n");
+
 /**
  * Converts the chapters that are not ready and not failed, in order. A checkpoint (`done`, `segments`) is saved
- * after every run; a segment file beyond the checkpoint is made again. An abort rejects with an AbortError.
+ * after every run; a segment file beyond the checkpoint is made again. An abort rejects with an AbortError; an
+ * engine that could not start rejects with an EngineStartError, and no chapter is marked failed.
  * @param {{ id: string, deps: BookDeps, signal?: AbortSignal, betweenRuns?: () => Promise<"go" | "pause">,
  *   onProgress?: (progress: BookProgress) => void }} options
  * @returns {Promise<"ready" | "failed" | "paused">}
@@ -97,7 +101,8 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
     const stored = item.chapters[c];
     // Work done at another chunk size does not match these chunks: the chapter starts again.
     const restart = stored.chunks !== chunks.length && stored.done > 0 ? { done: 0, segments: 0 } : {};
-    item = await shelf.updateChapter(id, c, { chunks: chunks.length, state: "converting", ...restart });
+    // A new try drops the reason of an earlier failure.
+    item = await shelf.updateChapter(id, c, { chunks: chunks.length, state: "converting", error: undefined, ...restart });
     let { done, segments } = item.chapters[c];
     const speech = (doneChunks) => onProgress?.({
       phase: "speech", chapter: c, doneChunks, totalChunks: chunks.length, percent: bookPercent(withDone(item, c, doneChunks)),
@@ -137,7 +142,10 @@ export async function convertBook({ id, deps, signal, betweenRuns = async () => 
         encoder.close();
         throwIfAborted(signal);
         if (!(e instanceof EngineRunError)) throw e;
-        item = await shelf.updateChapter(id, c, { state: "failed" });
+        // An engine that never started would fail every chapter alike: the book stops once instead.
+        if (!e.started) throw new EngineStartError({ cause: e });
+        console.error(e, e.logTail);
+        item = await shelf.updateChapter(id, c, { state: "failed", error: reasonOf(e) });
         return "failed";
       }
       // A crash between these two writes leaves a segment beyond the checkpoint: that run is made again.
