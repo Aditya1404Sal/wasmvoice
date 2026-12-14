@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
+import { speechText } from "../site/js/text/speech-text.js";
+import { markListing } from "../site/js/text/marks.js";
 
 const base = { kind: "narration", language: "en", modelId: "m", voice: "M1", text: "hello" };
 const setup = () => {
@@ -89,6 +91,14 @@ test("addBook stores the text, the cover and the chapters", async () => {
   assert.deepEqual(await shelf.get(item.id), item);
   assert.deepEqual(await shelf.readBookText(item.id), book.chapters);
   assert.deepEqual(await bytes(await shelf.readFile(item.id, "cover.jpg")), [1, 2]);
+});
+
+test("a book's textLength is the length of the text the voice reads", async () => {
+  const { shelf } = setup();
+  const text = markListing(["f(x)", "g(y)"]);
+  const item = await shelf.addBook({ ...addBase, book: { ...book, chapters: [{ title: "One", text }] }, chunkCounts: [1] });
+  assert.equal(item.textLength, speechText(text, "en").length);
+  assert.ok(item.textLength > 2 * text.length);
 });
 
 test("a book that could not be saved is not listed", async () => {

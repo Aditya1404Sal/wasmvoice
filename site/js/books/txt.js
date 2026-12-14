@@ -1,4 +1,5 @@
 import { cleanChapters, splitIntoParts } from "./book.js";
+import { stripMarks } from "../text/marks.js";
 
 const WORDS = "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty";
 const WORD_HEADING = new RegExp(`^(chapter|part|book)\\s+([0-9]+|[ivxlcdm]+|${WORDS})\\b`, "i");
@@ -12,7 +13,8 @@ const ROMAN_HEADING = /^[IVXLC]+\.?$|^[IVXLC]+\.\s+\S.*$/;
  * @returns {import("./book.js").Book}
  */
 export function parseTxt(bytes, { fileName }) {
-  const all = new TextDecoder("utf-8").decode(bytes).replace(/\r\n?/g, "\n");
+  // The book's own private-use characters go, so speech never takes one for a code marker.
+  const all = stripMarks(new TextDecoder("utf-8").decode(bytes)).replace(/\r\n?/g, "\n");
   const { body, title: gTitle, author } = stripGutenberg(all);
   const title = gTitle || fileName.replace(/\.[^./\\]*$/, "");
   const paragraphs = body.split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean);

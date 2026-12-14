@@ -15,6 +15,19 @@ const CODE_SYMBOLS = new Set("(){}[]<>=;/\\|&*+_$#@^~%");
 const LISTING = new RegExp(`${LISTING_START}([^${LISTING_END}]*)(?:${LISTING_END}|$)`, "g");
 const INLINE = new RegExp(`${INLINE_START}([^${INLINE_END}]*)(?:${INLINE_END}|$)`, "g");
 const TABLE = new RegExp(`${TABLE_START}([^${TABLE_END}]*)(?:${TABLE_END}|$)`, "g");
+const MARKS = /[\uE000-\uE007]/g;
+const LISTING_MIN_LINES = 2;
+const LISTING_MIN_CHARS = 30;
+
+/** A book's own text without the characters the markers use, so none of them is taken for a marker. */
+export const stripMarks = (text) => text.replace(MARKS, "");
+
+/** A listing has a letter or digit, and 2 non-blank lines or 30 non-space characters. @param {string[]} lines */
+export function isListing(lines) {
+  const chars = lines.join("").replace(/\s/g, "");
+  const enough = lines.filter((l) => l.trim()).length >= LISTING_MIN_LINES || chars.length >= LISTING_MIN_CHARS;
+  return enough && /[\p{L}\p{N}]/u.test(chars);
+}
 
 /** @param {string[]} lines @returns {string} */
 export const markListing = (lines) => LISTING_START + lines.join("\n") + LISTING_END;
@@ -48,8 +61,9 @@ const plainRows = (body) =>
   plainSentences(body.split("\n").map((row) => row.replace(HEADER, "").split(CELL).filter((cell) => cell.trim()).join(" ")));
 
 /**
- * A book with fewer than 3 code-like listings is not a programming book: its listings become plain text
- * and its inline code plain words. Tables stay, unless `plainTables` (tables found by layout) makes them plain rows.
+ * A book with fewer than 3 code-like listings (each one a listing by `isListing`) is not a programming book:
+ * its listings become plain text and its inline code plain words. Tables stay, unless `plainTables`
+ * (tables found by layout) makes them plain rows.
  * @param {{ title: string, text: string }[]} chapters
  * @param {{ plainTables?: boolean }} [options]
  * @returns {{ title: string, text: string }[]}
@@ -57,7 +71,10 @@ const plainRows = (body) =>
 export function codeOnlyInProgrammingBooks(chapters, { plainTables = false } = {}) {
   let listings = 0;
   for (const { text } of chapters) {
-    for (const m of text.matchAll(LISTING)) if (looksLikeCode(m[1].split("\n"))) listings++;
+    for (const m of text.matchAll(LISTING)) {
+      const lines = m[1].split("\n");
+      if (isListing(lines) && looksLikeCode(lines)) listings++;
+    }
   }
   if (listings >= PROGRAMMING_BOOK_LISTINGS) return chapters;
   return chapters.map((c) => {

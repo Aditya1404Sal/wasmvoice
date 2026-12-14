@@ -5,7 +5,8 @@ import {
 } from "../site/js/text/marks.js";
 
 const MARKS = /[-]/;
-const code = (n) => Array.from({ length: n }, () => markListing(["val x = f(1)"])).join("\n\n");
+// A listing that counts for the gate: it looks like code and has 2 lines.
+const code = (n) => Array.from({ length: n }, () => markListing(["val x = f(1)", "val y = g(x)"])).join("\n\n");
 const book = (text) => [{ title: "One", text }];
 
 test("a listing is its lines between markers", () => {
@@ -57,4 +58,12 @@ test("tables stay in every book", () => {
   assert.ok(out[0].text.includes(table));
   assert.ok(!out[0].text.includes(LISTING_START));
   assert.ok(out[0].text.includes(TABLE_START));
+});
+
+test("a listing counts for the gate only with a letter or digit, and 2 lines or 30 characters", () => {
+  const three = (lines) => Array.from({ length: 3 }, () => markListing(lines)).join("\n\n");
+  assert.ok(!MARKS.test(codeOnlyInProgrammingBooks(book(three(["* * *"])))[0].text));
+  assert.ok(!MARKS.test(codeOnlyInProgrammingBooks(book(three(["f(x) + 1"])))[0].text));
+  assert.deepEqual(codeOnlyInProgrammingBooks(book(three(["f(x)", "g(y)"]))), book(three(["f(x)", "g(y)"])));
+  assert.deepEqual(codeOnlyInProgrammingBooks(book(three(["val total = items.map(price).sum()"]))), book(three(["val total = items.map(price).sum()"])));
 });

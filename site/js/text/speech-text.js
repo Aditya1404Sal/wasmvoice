@@ -16,7 +16,7 @@ function listing(body, english) {
   const lines = body.split("\n");
   if (!english) return plainSentences(lines);
   const spoken = lines.map(speakCodeLine).filter(Boolean).map(stop);
-  return ["Code.", ...spoken, "End of code."].join(" ");
+  return spoken.length ? ["Code.", ...spoken, "End of code."].join(" ") : "";
 }
 
 function table(body, english) {

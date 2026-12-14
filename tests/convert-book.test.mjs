@@ -324,3 +324,13 @@ test("a very long code line is cut into chunks", () => {
   const chunks = splitIntoChunks(speechText(text, "en"), { maxChars: max, locale: "en" });
   assert.ok(chunks.every((c) => c.length <= max));
 });
+
+test("the engine reads a listing as words, with no marker", async () => {
+  const chapter = `A short intro.\n\n${markListing(["val total = sum(items)", "println(total)"])}`;
+  const { job, engineCalls } = await setup({ chapters: [chapter] });
+  assert.equal(await convertBook(job), "ready");
+  const lines = engineCalls.flatMap((c) => c.lines);
+  assert.ok(lines.some((l) => l.includes("open paren")), lines.join(" | "));
+  assert.ok(lines.every((l) => !/[\uE000-\uE007]/.test(l)), lines.join(" | "));
+  assert.deepEqual(chunkCounts({ chapters: [{ text: chapter }], entry, language: "en" }), [lines.length]);
+});

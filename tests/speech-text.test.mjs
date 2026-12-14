@@ -50,3 +50,8 @@ test("an unclosed listing", () => {
   assert.equal(speechText("x = 1", "en"), "Code. x equals 1. End of code.");
   assert.ok(!MARKS.test(speechText("abcdx", "en")));
 });
+
+test("a listing with no spoken line is empty", () => {
+  assert.equal(speechText(`Before.\n\n${markListing(["+----+", "+====+"])}\n\nAfter.`, "en"), "Before.\n\n\n\nAfter.");
+  assert.equal(speechText(markListing([]), "en"), "");
+});

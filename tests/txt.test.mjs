@@ -77,3 +77,8 @@ test("splitIntoParts cuts at a blank line, then a sentence end, then a space, th
   assert.deepEqual(splitIntoParts("aaaaaaaaaaaa", 5), ["aaaaa", "aaaaa", "aa"]);
   assert.equal(new BookError("empty", "x").name, "BookError");
 });
+
+test("private-use characters in the text are removed", () => {
+  const book = parseTxt(txt("An ornament \uE000 sits here.\n\nThen \uE002 more (prose) follows."), { fileName: "a.txt" });
+  assert.equal(book.chapters[0].text, "An ornament  sits here.\n\nThen  more (prose) follows.");
+});

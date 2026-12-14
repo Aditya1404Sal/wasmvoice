@@ -1,3 +1,5 @@
+import { speechText } from "../text/speech-text.js";
+
 /**
  * The shelf keeps narrations (and later books) in storage: one folder for each
  * item, `shelf/<id>/meta.json` plus its audio files.
@@ -102,7 +104,8 @@ export function createShelf(storage) {
         voice,
         state: "choosing",
         seconds: null,
-        textLength: book.chapters.reduce((n, c) => n + c.text.length, 0),
+        // What the voice reads: code and tables as words are longer than their marked text.
+        textLength: book.chapters.reduce((n, c) => n + speechText(c.text, language).length, 0),
         chapters: book.chapters.map((c, i) => ({
           title: c.title, chunks: chunkCounts[i], done: 0, segments: 0, state: "waiting", seconds: null,
         })),
