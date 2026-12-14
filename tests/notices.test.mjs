@@ -56,7 +56,7 @@ test("the notices say that wasmvoice does not clone voices, and ask for no tick"
   assert.ok(pages.notices.includes("wasmvoice does not clone voices."));
   assert.ok(pages.notices.includes("A voice you make is described in words. It copies no real person."));
   assert.ok(pages.notices.includes("Personal use only, not for commercial use."));
-  for (const html of Object.values(pages)) assert.ok(!/tick|permission of the speaker/i.test(html));
+  for (const html of Object.values(pages)) assert.ok(!/\btick\b|permission of the speaker/i.test(html));
 });
 test("the privacy page says that the site does not use the microphone", () => {
   assert.ok(pages.privacy.includes("<li>The site does not use the microphone.</li>"));

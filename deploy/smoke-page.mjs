@@ -13,6 +13,12 @@ try {
   await page.goto(base);
   report(await page.eval("crossOriginIsolated") === true, "crossOriginIsolated is true");
   report(await page.eval(`!document.querySelector("main.unsupported")`), "the cannot-run message is hidden");
+  // The site turns the microphone off (Permissions-Policy: microphone=()); this Chrome is given no permission, so the
+  // rejection alone would also come without the header: the page's policy is checked as well.
+  const microphone = await page.eval(`navigator.mediaDevices.getUserMedia({ audio: true })
+    .then((stream) => { stream.getTracks().forEach((t) => t.stop()); return "allowed"; }, (e) => e.name)`);
+  report(microphone === "NotAllowedError", `getUserMedia({ audio: true }) rejects with NotAllowedError (${microphone})`);
+  report(await page.eval(`document.featurePolicy?.allowsFeature("microphone")`) === false, "the page's policy turns the microphone off");
   await page.waitFor(`document.getElementById("app")?.hidden === false`, { timeout: 30_000, what: "the page to start" });
   report(true, "the page started");
   // The first visit runs the device test (about two seconds); the device line then reads "This computer: ...".

@@ -44,6 +44,8 @@ Run these steps of `docs/try/stage-0.md` (same server, same lab page). Its steps
 - Part A steps 19 to 22: the real download from Hugging Face (local copy off), then `Copy results`.
 - Part B steps 1 to 10: the device check, the three small models and your own voice on the Android phone.
 
+**(2026-12-14)** The lab no longer has `Voice clip`, `Own voice with PocketTTS` and `Own voice with OmniVoice`: the site makes no voice from a recording or a file. Skip Part A steps 14 to 16 and Part B step 9.
+
 One change since stage 0: the lab shows five feature rows, without `aac`. The site brings its own AAC encoder, so `AAC at 24000 Hz` may say `no` without a problem.
 
 ## Part C: the Android phone, in Chrome
