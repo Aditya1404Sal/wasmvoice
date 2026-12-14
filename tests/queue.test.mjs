@@ -788,15 +788,18 @@ test("an engine that cannot start pauses the book again at each Continue, its ch
   }
 });
 
-/** Holds the storage write of a "waiting" state until `open()`, so a call can land while it is written. */
-function holdWaitingWrite(storage) {
+/**
+ * Holds the storage write of a "waiting" state (one that `matches` too) until `open()`, so a call can land while it
+ * is written.
+ */
+function holdWaitingWrite(storage, matches = () => true) {
   const writeJson = storage.writeJson;
   let open = () => {};
   const gate = new Promise((resolve) => { open = resolve; });
   let written = () => {};
   const writing = new Promise((resolve) => { written = resolve; });
   storage.writeJson = async (path, value) => {
-    if (value?.state === "waiting") {
+    if (value?.state === "waiting" && matches(value)) {
       written();
       await gate;
     }
@@ -901,4 +904,27 @@ test("Try again on the book in work after another tab removed it does nothing", 
   await queue.enqueueBook("B");
   await until({ B: "ready" });
   await retried;
+});
+
+test("a Pause while a repeated error's failed chapter is written keeps the book paused", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const fakes = fakeAudio();
+  const { id, queue, storage, stored, until } = await realQueue({
+    joinSegments: async (input) => {
+      if (input.title === "C1") throw new Error("the disk is full");
+      return fakes.joinSegments(input);
+    },
+  });
+  await queue.enqueueBook(id);
+  await until("paused");
+  // The second time fails chapter 1 and writes the book "waiting"; the Pause lands during that write.
+  const hold = holdWaitingWrite(storage, (value) => value.chapters.some((c) => c.state === "failed"));
+  await queue.enqueueBook(id);
+  await hold.writing;
+  await queue.pause(id);
+  hold.open();
+  await settle();
+  await until("paused");
+  assert.deepEqual((await stored()).chapters.map((c) => c.state), ["failed", "waiting"]);
+  assert.equal(queue.converting(), null);
 });

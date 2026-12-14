@@ -167,7 +167,11 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
         if (stopped?.failed) {
           // Like a chapter that the engine failed: the chapter keeps the reason, the other chapters go on.
           console.error(e);
-          if (stopped.item.state === "waiting" && !signal.aborted) join(id, stopped.item.createdAt);
+          if (stopped.item.state === "waiting" && !signal.aborted) {
+            // A Pause that came during that write keeps the book paused; nothing awaits between this check and the end.
+            if (job.pauseAsked) await shelf.update(id, { state: "paused" }).catch((writeError) => console.error(writeError));
+            else join(id, stopped.item.createdAt);
+          }
         } else error = e;
       }
     }
