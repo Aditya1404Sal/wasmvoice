@@ -107,9 +107,9 @@ export async function tmpFile(tmp, name, bytes) {
 const BOOK_ROWS = `[...document.querySelectorAll("#books-list .item")].map((li) => ({
   title: li.querySelector(".item-title").textContent,
   state: li.querySelector(".item-state").textContent,
-  cover: !!li.querySelector(".item-cover"),
+  cover: !!li.querySelector("img.item-cover"),
 }))`;
-/** @returns {Promise<{ title: string, state: string, cover: boolean }[]>} the book rows, newest first */
+/** @returns {Promise<{ title: string, state: string, cover: boolean }[]>} the book rows, newest first; `cover`: the book's own image */
 export const bookRows = (page) => page.eval(BOOK_ROWS);
 /** Page code: the shelf state of the book with this title, or "". */
 export const bookState = (title) => `((${BOOK_ROWS}).find((r) => r.title === ${js(title)})?.state ?? "")`;

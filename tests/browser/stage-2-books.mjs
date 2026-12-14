@@ -131,9 +131,13 @@ export const bookChecks = [
       log(`facts: ${facts}`);
       assert.ok(facts.startsWith("A. Writer · 3 chapters · English · approximately"), facts);
       assert.deepEqual((await chapterRows(page)).map((r) => r.title), CHECK_CHAPTERS);
+      // The EPUB's own cover image, not a cloth cover, in the book view and on the shelf.
+      await page.waitFor(`/^blob:/.test(document.querySelector("#book-cover img")?.src ?? "")`,
+        { timeout: 10_000, what: "the cover image in the book view" });
+      assert.equal(await page.eval(`!!document.querySelector("#book-cover .cloth-cover")`), false, "the book view shows a cloth cover");
       const rows = await poll(() => bookRows(page), (r) => r.length === before.length + 1, "the new book row");
       assert.equal(rows[0].title, CHECK_BOOK);
-      assert.equal(rows[0].cover, true, "the shelf row has no .item-cover");
+      assert.equal(rows[0].cover, true, "the shelf row has no cover image");
       log(`shelf: ${rows[0].title} / ${rows[0].state}`);
     },
   },
