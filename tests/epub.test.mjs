@@ -255,3 +255,31 @@ test("tables: a caption is a paragraph before the table", async () => {
   const text = await table("<caption>Sizes</caption><tr><td>a</td><td>1</td></tr><tr><td>b</td><td>2</td></tr>");
   assert.equal(text, "Sizes\n\n" + markTable({ header: null, rows: [["a", "1"], ["b", "2"]] }));
 });
+
+test("a figure with a code class holds a listing and a caption", async () => {
+  const html = `<figure class="code"><figcaption>Listing 1 Adding</figcaption><pre>a = 1\nb = a + 2</pre></figure>`;
+  const text = chapterText(await codeBook(html));
+  assert.ok(text.includes("Listing 1 Adding\n\n" + markListing(["a = 1", "b = a + 2"])));
+});
+
+test("a novel figure with a listing class keeps its blocks", async () => {
+  const html = `<figure class="listing"><figcaption>Fig 1</figcaption><p>Line one.</p><p>Line two.</p></figure>`;
+  const book = await read(makeEpub({ toc: "nav", chapters: [{ title: "One", html }] }));
+  assert.equal(chapterText(book), "Fig 1\n\nLine one.\n\nLine two.");
+});
+
+test("a note reference in a table cell is not cell text", async () => {
+  const text = await table(`<tr><td>a<a epub:type="noteref" href="#n1">1</a></td><td>b</td></tr><tr><td>c</td><td>d</td></tr>`);
+  assert.equal(text, markTable({ header: null, rows: [["a", "b"], ["c", "d"]] }));
+});
+
+test("a page break in a pre is not code", async () => {
+  const html = `<pre>a = 1\n<span epub:type="pagebreak" id="p4">45</span>b = 2</pre>`;
+  const text = chapterText(await codeBook(html));
+  assert.ok(text.includes(markListing(["a = 1", "b = 2"])));
+});
+
+test("a chapter title from a heading with inline code has no markers", async () => {
+  const book = await read(makeEpub({ toc: "none", chapters: [{ title: "", html: "<h1>Using <code>map</code></h1><p>Text here.</p>" }] }));
+  assert.equal(book.chapters[0].title, "Using map");
+});

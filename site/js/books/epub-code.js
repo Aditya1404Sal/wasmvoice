@@ -3,7 +3,10 @@ import { localName } from "./xml.js";
 const MONO_FAMILY = /mono|courier|consol|menlo|monaco|code/i;
 const CODE_CLASS = /code|listing/i;
 const INLINE_TAGS = new Set(["code", "kbd", "samp", "tt"]);
-const BLOCK_TAGS = new Set("p div h1 h2 h3 h4 h5 h6 li blockquote section article dd dt figcaption pre table ul ol".split(" "));
+const BLOCK_TAGS = new Set("p div h1 h2 h3 h4 h5 h6 li blockquote section article dd dt figcaption pre table ul ol figure aside dl".split(" "));
+const CONTAINER_TAGS = new Set([...BLOCK_TAGS, "td", "th", "tr", "tbody", "thead", "tfoot", "caption"]);
+const SKIPPED = new Set(["head", "script", "style", "rt", "rp"]);
+const SKIPPED_TYPES = ["pagebreak", "noteref", "footnote", "endnote", "rearnote"];
 const NOT_CODE_CELL = /^[\s\d•●○◦◉①-⑳❶-❿➀-➉]*$/u;
 
 const tag = (el) => localName(el.name).toLowerCase();
@@ -33,11 +36,18 @@ export function codeClasses(cssTexts) {
 /** @param {import("./xml.js").XmlElement} el @param {Set<string>} classes */
 export const isCodeElement = (el, classes) => classOf(el).some((c) => classes.has(c) || CODE_CLASS.test(c));
 
+/** Elements the importer never reads: page breaks, note references, footnotes, ruby text, scripts and styles. */
+export function isSkipped(el) {
+  const type = el.attrs["epub:type"] ?? Object.entries(el.attrs).find(([k]) => k.endsWith(":type"))?.[1];
+  return SKIPPED.has(tag(el)) || (type ?? "").split(/\s+/).some((t) => SKIPPED_TYPES.includes(t));
+}
+
 /** Raw text of an element: white space kept, `br` and block children break lines. */
 function rawText(el) {
   let out = "";
   for (const child of el.children) {
     if (typeof child === "string") out += child;
+    else if (isSkipped(child)) continue;
     else if (tag(child) === "br") out += "\n";
     else {
       const block = BLOCK_TAGS.has(tag(child));
@@ -109,5 +119,6 @@ export function tableOf(table, classes) {
   return { header: hasHeader ? first.texts : null, rows: (hasHeader ? rows.slice(1) : rows).map((r) => r.texts) };
 }
 
-/** Whether an inline element is code: `code kbd samp tt` or a code class. */
-export const isInlineCode = (el, classes) => INLINE_TAGS.has(tag(el)) || isCodeElement(el, classes);
+/** Whether an element is inline code: `code kbd samp tt` or a code class, and not a container. */
+export const isInlineCode = (el, classes) =>
+  (INLINE_TAGS.has(tag(el)) || isCodeElement(el, classes)) && !CONTAINER_TAGS.has(tag(el)) && !hasBlockChild(el);

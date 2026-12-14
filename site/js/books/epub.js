@@ -2,14 +2,12 @@ import { primary } from "../catalogue/catalogue.js";
 import { BookError, cleanChapters } from "./book.js";
 import { readZip, unzip } from "./zip.js";
 import { gutenbergBounds } from "./txt.js";
-import { codeClasses, isCodeElement, isListingElement, isInlineCode, listingLines, codeTableLines, tableOf } from "./epub-code.js";
+import { codeClasses, isSkipped, isCodeElement, isListingElement, isInlineCode, listingLines, codeTableLines, tableOf } from "./epub-code.js";
 import { markListing, markInline, markTable, codeOnlyInProgrammingBooks } from "../text/marks.js";
 import { parseXml, children, descendants, first, attr, textOf, localName } from "./xml.js";
 
 const FONT_OBFUSCATION = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
 const BLOCKS = new Set("p div h1 h2 h3 h4 h5 h6 li blockquote section article dd dt figcaption pre tr br".split(" "));
-const SKIPPED = new Set(["head", "script", "style", "rt", "rp"]);
-const SKIPPED_TYPES = ["pagebreak", "noteref", "footnote", "endnote", "rearnote"];
 const HTML_TYPES = ["application/xhtml+xml", "text/html"];
 const NCX_TYPE = "application/x-dtbncx+xml";
 
@@ -189,7 +187,6 @@ function extractBlocks(root, classes = new Set()) {
     buffer = "";
     if (text) blocks.push(text);
   };
-  const skipped = (el) => SKIPPED.has(localName(el.name).toLowerCase()) || tokens(epubType(el)).some((t) => SKIPPED_TYPES.includes(t));
   const registerIds = (el) => {
     if (el.attrs.id !== undefined && !ids.has(el.attrs.id)) ids.set(el.attrs.id, blocks.length);
     for (const c of el.children) if (typeof c !== "string") registerIds(c);
@@ -212,7 +209,7 @@ function extractBlocks(root, classes = new Set()) {
     const local = localName(el.name).toLowerCase();
     const id = el.attrs.id;
     if (id !== undefined && !ids.has(id)) ids.set(id, blocks.length);
-    if (skipped(el)) return;
+    if (isSkipped(el)) return;
     const isBlock = BLOCKS.has(local);
     if (isBlock) flush();
     const before = blocks.length;
@@ -228,7 +225,7 @@ function extractBlocks(root, classes = new Set()) {
         buffer += child;
         continue;
       }
-      if (skipped(child)) {
+      if (isSkipped(child)) {
         walk(child);
         continue;
       }
@@ -256,7 +253,7 @@ function extractBlocks(root, classes = new Set()) {
     endRun();
     if (isBlock) flush();
     else if (local === "td" || local === "th") buffer += " ";
-    if (!heading && /^h[123]$/.test(local) && blocks.length > before) heading = blocks[before];
+    if (!heading && /^h[123]$/.test(local) && blocks.length > before) heading = blocks[before].replace(/[\uE002\uE003]/g, "");
   };
   walk(root);
   flush();
