@@ -239,8 +239,10 @@ export function createBooksTool({
         recommendation: recommendFor({ purpose: "book", language: item.language }),
       });
       if (!picked || (picked.modelId === item.modelId && picked.voice === item.voice)) continue;
-      // The book may have started in the meantime.
-      await setChoiceOf(item, picked).catch(() => {});
+      // Only a book that started in the meantime is left alone; any other failure shows.
+      await setChoiceOf(item, picked).catch(async (e) => {
+        if ((await shelf.get(item.id))?.state === "choosing") throw e;
+      });
     }
   }
 
