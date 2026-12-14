@@ -418,7 +418,7 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .clock { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .player label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
 .player a { font-size: 14px; }
-#player-open, .player-mini-progress { display: none; }
+#player-open, .player-mini-progress, .player-book { display: none; }
 
 .loading, .unsupported { max-width: 640px; margin: 40px auto; padding: 0 20px; }
 .unsupported h1 { font-family: var(--serif); font-weight: 600; }
@@ -517,17 +517,18 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
   .page-foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; padding: 6px 20px; border-top: 1px solid var(--line); }
   .page-foot .link { padding: 0 4px; }
 
-  /* The mini player: play or pause, the title, the clock and a thin progress line. #player-open covers it. */
+  /* The mini player: the book on the first line, its chapter and the clock under it, play or pause, and a thin
+     progress line. #player-open covers it. */
   .player {
     position: fixed;
     left: 10px;
     right: 10px;
     bottom: 14px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr) auto;
     grid-template-rows: 1fr auto auto 1fr;
-    grid-template-areas: ". buttons" "title buttons" "clock buttons" ". buttons";
-    gap: 0 12px;
+    grid-template-areas: ". . . buttons" "book book book buttons" "title clock . buttons" ". . . buttons";
+    gap: 0;
     height: 68px;
     padding: 0 11px 0 18px;
     border: 0;
@@ -536,13 +537,21 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
     color: #F5EFE4;
     box-shadow: 0 8px 22px rgba(42, 36, 32, 0.3);
   }
+  .player-book { grid-area: book; display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 600; }
+  .player-book:empty { display: none; }
   .player-title { grid-area: title; }
   .player-buttons { grid-area: buttons; }
   .clock { grid-area: clock; }
   .player:not(.open) :is(.skip, .seek, label, a) { display: none; }
-  .player:not(.open) .player-title.muted { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: #CFC4B2; font-size: 13px; line-height: 1.35; }
+  .player:not(.open) .player-buttons { margin-left: 12px; }
+  .player:not(.open) :is(.player-title, .clock) { font-size: 12px; font-weight: 400; color: #CFC4B2; }
+  .player:not(.open) .clock::before { content: "·"; margin: 0 6px; }
+  /* No book name (a narration, or nothing loaded): the player title takes the first line. */
+  .player:not(.open):has(.player-book:empty) .player-title { grid-area: book; }
+  .player:not(.open):has(.player-book:empty) .player-title:not(.muted) { font-size: 14px; font-weight: 600; color: #F5EFE4; }
+  .player:not(.open):has(.player-book:empty) .clock::before { content: none; }
+  .player:not(.open) .player-title.muted { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.35; }
   .player:not(.open) .player-title.muted ~ .clock { display: none; }
-  .player:not(.open) .clock { font-size: 12px; color: #CFC4B2; }
   .player:not(.open) :focus-visible { outline-color: var(--mini-progress); }
   .player:not(.open) .play { position: relative; z-index: 1; width: 46px; height: 46px; border-color: #F5EFE4; background: #F5EFE4; color: var(--mini-bg); box-shadow: none; }
   .player:not(.open) .play:hover:not(:disabled) { border-color: #FFFFFF; background: #FFFFFF; }
@@ -572,6 +581,7 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
     color: var(--text);
     box-shadow: 0 -10px 30px var(--shadow);
   }
+  .player.open .player-book { flex: 1 1 100%; margin-bottom: -8px; text-align: center; white-space: normal; font-family: var(--serif); font-size: 19px; }
   .player.open .player-title { flex: 1 1 100%; text-align: center; white-space: normal; font-size: 16px; }
   .player.open .seek { flex: 1 1 100%; }
   .player.open .player-mini-progress { display: none; }

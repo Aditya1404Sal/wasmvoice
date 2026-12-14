@@ -20,6 +20,8 @@ export function createPlayer({ onPosition }) {
   const bar = $("player");
   const openButton = $("player-open");
   const progress = bar.querySelector(".player-mini-progress");
+  // The book's title, for the phone's mini player; empty for a narration, whose title is the player title.
+  const bookName = $("player-book");
   const title = $("player-title");
   const audio = $("audio");
   const playButton = $("play");
@@ -146,6 +148,7 @@ export function createPlayer({ onPosition }) {
     narration = false;
     setUrl("wav", null);
     showLinks(false);
+    bookName.textContent = item.title;
     title.textContent = chapterTitle();
     title.classList.remove("muted");
     setMetadata({
@@ -259,6 +262,7 @@ export function createPlayer({ onPosition }) {
       wavLink.href = setUrl("wav", wav, "audio/wav");
       wavLink.download = `${base}.wav`;
       showLinks(true);
+      bookName.textContent = "";
       title.textContent = name;
       title.classList.remove("muted");
       setMetadata({ title: name });
@@ -290,6 +294,7 @@ export function createPlayer({ onPosition }) {
       audio.load();
       for (const name of Object.keys(urls)) setUrl(name, null);
       showLinks(false);
+      bookName.textContent = "";
       title.textContent = HINT;
       title.classList.add("muted");
       setMetadata(null);

@@ -12,7 +12,7 @@ import { SCHEME, measure, screenshot } from "./stage-5-look.mjs";
 const READY = "The Time Machine";
 const CHOOSING = "Pride and Prejudice";
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
-const PHONE_ONLY = ["#add-book", "#player-open", ".player-mini-progress", "#page-foot"];
+const PHONE_ONLY = ["#add-book", "#player-open", ".player-mini-progress", "#player-book", "#page-foot"];
 const MINI_BG = "#2a2420";
 const MINI_PROGRESS = "#9cc7b8";
 
@@ -27,25 +27,26 @@ const shows = (selector) => `((document.querySelector(${js(selector)})?.getClien
 const box = (selector) => `document.querySelector(${js(selector)}).getBoundingClientRect().toJSON()`;
 const SHEET_OPEN = `document.getElementById("player-open").getAttribute("aria-expanded")`;
 
-/** Page code: the mini player's colours as #rrggbb: the background, the title, the clock and the progress line. */
+/** Page code: the mini player's colours as #rrggbb: the background, the book, the title, the clock and the progress line. */
 const MINI_COLOURS = `(() => {
   const hex = (rgb) => "#" + rgb.match(/[\\d.]+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("");
   const style = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo);
   const line = document.querySelector(".player-mini-progress");
   return {
     background: hex(style("#player").backgroundColor),
+    book: hex(style("#player-book").color),
     title: hex(style("#player-title").color),
     clock: hex(style("#clock").color),
     progress: line ? hex(style(".player-mini-progress", "::before").backgroundColor) : null,
   };
 })()`;
 
-/** The mini player has the tokens of spec 5.1, and its title, clock and progress read at 4.5:1 or more on it. */
+/** The mini player has the tokens of spec 5.1, and its book, title, clock and progress read at 4.5:1 or more on it. */
 async function miniContrast(page, assert, log, what) {
   const colours = await page.eval(MINI_COLOURS);
   assert.equal(colours.background, MINI_BG, `${what}: the mini player's background`);
   assert.equal(colours.progress, MINI_PROGRESS, `${what}: the progress line`);
-  for (const part of ["title", "clock", "progress"]) {
+  for (const part of ["book", "title", "clock", "progress"]) {
     const ratio = contrastRatio(colours[part], colours.background);
     log(`${what}: ${part} ${colours[part]} on ${colours.background} ${ratio.toFixed(2)}:1`);
     assert.ok(ratio >= 4.5, `${what}: the ${part} has ${ratio.toFixed(2)}:1`);
@@ -136,9 +137,28 @@ export const phoneChecks = [
       assert.equal(mini.position, "fixed");
       assert.ok(mini.height <= 72, `the mini player is ${mini.height} px high`);
       assert.ok(mini.bottom <= PHONE.height && mini.bottom >= PHONE.height - 30, `the mini player ends at ${mini.bottom} px`);
-      assert.deepEqual(await page.eval(`[${shows("#play")}, ${shows("#player-title")}, ${shows("#speed")}, ${shows("#seek")}]`),
-        [true, true, false, false], "the mini player shows play and the title only");
+      assert.deepEqual(await page.eval(`[${shows("#play")}, ${shows("#player-book")}, ${shows("#player-title")}, ${shows("#speed")}, ${shows("#seek")}]`),
+        [true, true, true, false, false], "the mini player shows play, the book and the chapter only");
       assert.equal(await page.eval(PLAYER_TITLE), "I · Morning");
+      // The mini player names the book that plays, not only its chapter: the book view above may show another book.
+      const text = await page.eval(`document.getElementById("player").innerText`);
+      assert.ok(text.includes(READY) && text.includes("I · Morning"), `the mini player says ${js(text)}`);
+      // A long book title stays on one line, cut with an ellipsis, and the mini player keeps its height.
+      const long = await page.eval(`(() => {
+        const book = document.getElementById("player-book");
+        const before = book.textContent;
+        book.textContent = "The Remarkable and Entirely Too Long History of a Very Small Lighthouse";
+        const style = getComputedStyle(book);
+        const found = {
+          cut: book.scrollWidth > book.clientWidth, ellipsis: style.textOverflow,
+          oneLine: book.getBoundingClientRect().height <= parseFloat(style.lineHeight) + 1,
+          player: document.getElementById("player").getBoundingClientRect().height,
+        };
+        book.textContent = before;
+        return found;
+      })()`);
+      assert.deepEqual([long.cut, long.ellipsis, long.oneLine], [true, "ellipsis", true], "a long title is not cut on one line");
+      assert.ok(long.player <= 72, `with a long title the mini player is ${long.player} px high`);
       await miniContrast(page, assert, log, "light");
       await sheet(page, true);
       await sheet(page, false);
