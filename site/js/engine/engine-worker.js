@@ -1,6 +1,11 @@
 // Engine worker (classic worker). One worker does one run; the page ends it after "done" or "error".
 // Page to worker: { type: "run", files: { mount, blob }[], env, args, lines?, collect? }.
 // With `lines` it is a batch run; without, callMain(args) runs once and the files in `collect` come back.
+
+// The engine runs with --threads 1 and a pool of one thread: it must also see one core, or a part of it
+// starts a thread for each core and the run never ends.
+Object.defineProperty(WorkerNavigator.prototype, "hardwareConcurrency", { get: () => 1, configurable: true });
+
 const engineUrl = new URL(self.location.href).searchParams.get("engine");
 importScripts(engineUrl + "audiocpp_cli.js");
 

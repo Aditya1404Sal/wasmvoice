@@ -35,6 +35,8 @@ build_family() {
     extra=(-DAUDIOCPP_STATIC_ESPEAK=ON "-DAUDIOCPP_ESPEAK_DATA_PACKAGE=$data")
   fi
 
+  # One pool thread: the site runs with --threads 1, and Chrome keeps the shared memory of an
+  # ended engine worker whose pool has many threads, so a long book ran out of memory.
   emcmake cmake -S "$SRC" -B "engine/.build/$family" \
     -DCMAKE_BUILD_TYPE=Release \
     -DAUDIOCPP_MODEL_SET=custom "-DAUDIOCPP_MODELS=$models" \
@@ -47,7 +49,7 @@ build_family() {
     -DAUDIOCPP_BUILD_NATIVE_MODEL_MANAGER=OFF \
     -DAUDIOCPP_BUILD_SERVER_FRONTENDS=OFF -DAUDIOCPP_BUILD_C_API=OFF \
     -DENGINE_BUILD_TESTS=OFF \
-    '-DCMAKE_EXE_LINKER_FLAGS=-pthread -sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency' \
+    '-DCMAKE_EXE_LINKER_FLAGS=-pthread -sPTHREAD_POOL_SIZE=1' \
     "-DCMAKE_CXX_FLAGS=-fwasm-exceptions -msimd128 -pthread $MAP" \
     "-DCMAKE_C_FLAGS=-msimd128 -pthread $MAP" \
     ${extra[@]+"${extra[@]}"}
