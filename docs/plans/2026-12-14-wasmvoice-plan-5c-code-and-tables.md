@@ -110,14 +110,14 @@
 - Produces (test helper): `textContent(runs: { str: string, x: number, y: number, size?: number, mono?: boolean, width?: number, rotate?: boolean }[]) -> { items, styles }` — items shaped like pdf.js (`str`, `transform [size,0,0,size,x,y]` or a 90° rotation when `rotate`, `width` default `str.length * size * (mono ? 0.6 : 0.5)`, `height`, `fontName` `"f_mono"` or `"f_sans"`, `hasEOL: false`); `styles` `{ f_sans: { fontFamily: "sans-serif" }, f_mono: { fontFamily: "monospace" } }`. Default `size` 12.
 
 - [ ] **Step 1: Write the failing tests** in `tests/pdf-layout.test.mjs` (page height 792, body lines at size 12, 14 units apart):
-  - `inline code in its sentence`: runs `"Call"` (x 50), `"foo(x),"` mono at x 80, `"bar"` mono at x 140, `"now."` at x 170, listed in the order foo, now, Call, bar, all on y 700 → `"Call foo(x), bar now."`; a run `"1 (x)"` mono from x 100 with width 30 and a sans `","` at x 106 → `"1, (x)"` with marks around `1` and `(x)`.
+  - `inline code in its sentence`: runs `"Call"` (x 50), `"foo(x),"` mono at x 80, `"bar"` mono at x 140, `"now."` at x 170, listed in the order foo, now, Call, bar, all on y 700 → `"Call foo(x), bar now."`; a run `"1 (x)"` mono from x 100 with width 30 and a sans `","` at x 106 with width 3 → `"1, (x)"` with marks around `1` and `(x)`.
   - `headings come first`: a size-16 line at y 760 listed last → the page text starts with it; a size-12 line `"2.5.1 Annonymous functions"` in one font → its own paragraph.
   - `repeated lines and page numbers go`: 10 pages, each with `"www.example.info"` as the last line and its page number as the line above → neither in any page text.
   - `running titles go`: 40 pages; pages 10-13 have `"Chapter 2 Lists"` at y 770 as the first line → gone from those pages; the same words as a body line at y 400 of page 20 → kept.
   - `a code line at a page edge stays`: 10 pages whose last line is the mono line `"}"` → every page keeps it in its listing.
   - `footnote markers go`: a size-8 `"5"` raised 4 units after `"lambdas."` → `"lambdas."`; a size-8 `"5"` on the baseline → kept.
   - `a listing keeps indentation and empty lines`: mono size-10 lines at x 60, 72, 60 (character width 6) with a 30-unit gap before the third → `markListing(["def foo(x: Int) = {", "  x + 1", "", "}"])`.
-  - `short lines end sentences`: body width set by 20 full lines; then lines `"List data type"`, `"data constructor"` → `"List data type. data constructor"`.
+  - `short lines end sentences`: body width set by 20 full lines; then lines `"List data type"`, `"data constructor"` → `"List data type. data constructor"` (the rule acts where two lines join).
   - `a paragraph across a page break` joins onto the earlier page when the next page starts with a lower-case word; not when the first page's paragraph ends with `.` and the next starts with a capital.
   - `footnote prefix`: a size-9 block `"Footnote 5mThe name"` → `"Footnote 5: The name"`.
   - `missing font style`: an item whose `fontName` has no `styles` entry → its text is in the page text as prose.
@@ -157,7 +157,7 @@
 - Produces (test helper): `makeEpub({ css?: string, chapters: [{ html?: string, ... }] })` — `css` adds `style.css` (`media-type="text/css"`) to the manifest and `<link rel="stylesheet" type="text/css" href="style.css"/>` in each chapter head (the head template at `tests/helpers/epub.mjs:93`); a chapter's `html` is raw XHTML used after its heading instead of `paragraphs`.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `tests/epub-code.test.mjs`: `codeClasses` finds `codeline` in `.codeline { font-family: UbuntuMono; white-space: pre-wrap }` and `src` in `p.src{font-family:"Courier New",monospace}`, and not `verse` in `.verse { white-space: pre-wrap; font-family: Georgia }`; `odd css`: `/* c */ @media screen { .a, .b { font-family: monospace !important } } .c { font-family: mono` (no `}`) → `a` and `b`, no error.
+  - `tests/epub-code.test.mjs`: `codeClasses` finds `codeline` in `.codeline { font-family: UbuntuMono; white-space: pre-wrap }` and `src` in `p.src{font-family:"Courier New",monospace}`, and not `verse` in `.verse { white-space: pre-wrap; font-family: Georgia }`; `odd css`: `/* c */ @media screen { .a, .b { font-family: monospace !important } } .c { font-family: mono` (no `}`) → `a` and `b`, no error (a rule with no closing `}` is ignored).
   - `tests/epub.test.mjs`:
     - `pre is a listing`: `<pre>def f(x) = {\n  x + 1\n}</pre>` (in a book with 3 such listings) → the chapter text holds `markListing(["def f(x) = {", "  x + 1", "}"])`.
     - `a Calibre code table`: `<table class="processedcode"><tr><td class="codeinfo"><span> </span></td><td class="codeline">val a = f(1)</td></tr>…</table>` with CSS `.codeline, .codeinfo { font-family: UbuntuMono }` → a listing of the code cells only.
