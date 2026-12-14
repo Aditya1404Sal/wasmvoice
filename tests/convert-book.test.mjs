@@ -9,6 +9,8 @@ import { findModel, engineArgs, chunkCharsFor, charsPerSecond } from "../site/js
 import { splitIntoChunks } from "../site/js/text/chunker.js";
 import { planRuns } from "../site/js/engine/run-plan.js";
 import { SAMPLES } from "../site/js/text/samples.js";
+import { speechText } from "../site/js/text/speech-text.js";
+import { markListing } from "../site/js/text/marks.js";
 import { engineUrlFor } from "../site/js/config.js";
 import { GAP_SECONDS } from "../site/js/text/narration.js";
 import {
@@ -352,4 +354,28 @@ test("recordSpeed skips a chapter unless every line of its runs reported its wor
   deps.recordSpeed = (id, measure) => recorded.push(measure.workSeconds);
   await convertBook({ id: item.id, deps });
   assert.deepEqual(recorded, [0.8]);
+});
+
+test("chunk counts read code as words", () => {
+  const chapters = [{ text: markListing(["a = 1", "b = 2"]) }];
+  assert.deepEqual(chunkCounts({ chapters, entry: { ...entry, maxChars: 300 }, language: "en" }), [1]);
+});
+
+test("a very long code line is cut into chunks", () => {
+  const text = markListing(["a+".repeat(1000)]);
+  const max = chunkCharsFor(entry, "en");
+  const counts = chunkCounts({ chapters: [{ text }], entry, language: "en" });
+  assert.ok(counts[0] > 1);
+  const chunks = splitIntoChunks(speechText(text, "en"), { maxChars: max, locale: "en" });
+  assert.ok(chunks.every((c) => c.length <= max));
+});
+
+test("the engine reads a listing as words, with no marker", async () => {
+  const chapter = `A short intro.\n\n${markListing(["val total = sum(items)", "println(total)"])}`;
+  const { job, engineCalls } = await setup({ chapters: [chapter] });
+  assert.equal(await convertBook(job), "ready");
+  const lines = engineCalls.flatMap((c) => c.lines);
+  assert.ok(lines.some((l) => l.includes("open paren")), lines.join(" | "));
+  assert.ok(lines.every((l) => !/[\uE000-\uE007]/.test(l)), lines.join(" | "));
+  assert.deepEqual(chunkCounts({ chapters: [{ text: chapter }], entry, language: "en" }), [lines.length]);
 });

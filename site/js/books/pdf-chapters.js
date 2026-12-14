@@ -2,20 +2,6 @@
 export const PAGES_PER_CHAPTER = 10;
 
 /**
- * The text of one page: lines end after hasEOL, a hyphen between lower-case letters at a line end is removed.
- * @param {{ str: string, hasEOL?: boolean }[]} items
- * @returns {string}
- */
-export function joinPageText(items) {
-  const raw = items.map((i) => i.str + (i.hasEOL ? "\n" : "")).join("");
-  return raw
-    .replace(/([a-z])-\n(?=[a-z])/g, "$1")
-    .replace(/ {2,}/g, " ")
-    .replace(/ ?\n ?/g, "\n")
-    .trim();
-}
-
-/**
  * Chapters from the outline's top-level items (each runs to the page before the next), else from every 10 pages.
  * @param {{ pageTexts: string[], outline: { title: string, pageIndex: number }[] | null }} pdf
  * @returns {{ title: string, text: string }[]}

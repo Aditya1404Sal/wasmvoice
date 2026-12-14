@@ -2,6 +2,7 @@
 // and one M4A for each chapter on the shelf. An interruption loses at most the run in work.
 import { supportsLanguage, chunkCharsFor, charsPerSecond } from "../catalogue/catalogue.js";
 import { splitIntoChunks } from "../text/chunker.js";
+import { speechText } from "../text/speech-text.js";
 import { planRuns } from "../engine/run-plan.js";
 import { EngineRunError, EngineStartError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
@@ -44,7 +45,7 @@ export const chapterFile = (index) => `chapter-${number(index, 3)}.m4a`;
 export const segmentFile = (chapter, segment) => `${partsFolder(chapter)}${number(segment, 4)}.bin`;
 
 const chunksOf = (text, entry, language) =>
-  splitIntoChunks(text, { maxChars: chunkCharsFor(entry, language), locale: language });
+  splitIntoChunks(speechText(text, language), { maxChars: chunkCharsFor(entry, language), locale: language });
 
 /**
  * @param {{ chapters: { text: string }[], entry: ModelEntry, language: string }} input

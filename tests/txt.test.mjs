@@ -105,3 +105,8 @@ test("runs of blank lines read like one blank line", () => {
   const many = parseTxt(txt("A.\n\n\n\nB.\n \n\t\n\nC."), { fileName: "b.txt" });
   assert.deepEqual(many.chapters, one.chapters);
 });
+
+test("private-use characters in the text are removed", () => {
+  const book = parseTxt(txt("An ornament \uE000 sits here.\n\nThen \uE002 more (prose) follows."), { fileName: "a.txt" });
+  assert.equal(book.chapters[0].text, "An ornament  sits here.\n\nThen  more (prose) follows.");
+});

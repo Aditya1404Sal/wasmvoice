@@ -1,27 +1,56 @@
 const esc = (s) => String(s).replace(/[\\()]/g, "\\$&");
 
 /**
- * Build a minimal PDF 1.4 in memory: Helvetica text, an optional outline and Info title, a correct xref.
- * `pages` holds the text lines of each page; `outline` items point to a 0-based page. Text is ASCII (Latin-1).
- * `noText` makes pages with only a drawn rectangle.
- * @param {{ title?: string, pages: string[][], outline?: { title: string, page: number }[], noText?: boolean }} o
+ * A page's text content shaped like pdf.js `getTextContent()`: one item per run, in a sans or a mono font.
+ * `rotate` turns a run by 90 degrees, `angle` by any angle; `dir` and `eol` set the item's `dir` and `hasEOL`.
+ * @param {{ str: string, x: number, y: number, size?: number, mono?: boolean, width?: number, rotate?: boolean,
+ *   angle?: number, dir?: string, eol?: boolean }[]} runs
+ * @returns {{ items: object[], styles: Record<string, { fontFamily: string }> }}
+ */
+export function textContent(runs) {
+  const items = runs.map(({ str, x, y, size = 12, mono = false, width, rotate = false, angle = rotate ? 90 : 0, dir = "ltr", eol = false }) => {
+    const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)].map((n) => Math.round(n * 1e6) / 1e6);
+    return {
+      str,
+      dir,
+      transform: [size * cos, size * sin, -size * sin, size * cos, x, y],
+      width: width ?? str.length * size * (mono ? 0.6 : 0.5),
+      height: size,
+      fontName: mono ? "f_mono" : "f_sans",
+      hasEOL: eol,
+    };
+  });
+  return { items, styles: { f_sans: { fontFamily: "sans-serif" }, f_mono: { fontFamily: "monospace" } } };
+}
+
+/** A page's content stream: lines of Helvetica 12 from the top, or runs at their own place (Courier when `mono`). */
+function pageStream(page) {
+  if (page.every((l) => typeof l === "string")) return `BT /F1 12 Tf 14 TL 50 740 Td ${page.map((l) => `(${esc(l)}) Tj T*`).join(" ")} ET`;
+  return page.map(({ text, x, y, size = 12, mono = false }) => `BT /${mono ? "F2" : "F1"} ${size} Tf ${x} ${y} Td (${esc(text)}) Tj ET`).join("\n");
+}
+
+/**
+ * Build a minimal PDF 1.4 in memory: Helvetica and Courier text, an optional outline and Info title, a correct xref.
+ * A page is its text lines, or its runs `{ text, x, y, size?, mono? }`; `outline` items point to a 0-based page.
+ * Text is ASCII (Latin-1). `noText` makes pages with only a drawn rectangle.
+ * @param {{ title?: string, pages: (string[] | { text: string, x: number, y: number, size?: number, mono?: boolean }[])[],
+ *   outline?: { title: string, page: number }[], noText?: boolean }} o
  * @returns {Uint8Array}
  */
 export function makePdf({ title, pages, outline = [], noText = false }) {
   const n = pages.length;
-  const pageId = (i) => 5 + 2 * i;
-  const outlineRoot = 5 + 2 * n;
+  const pageId = (i) => 6 + 2 * i;
+  const outlineRoot = 6 + 2 * n;
   const itemId = (i) => outlineRoot + 1 + i;
   const objects = new Map();
   objects.set(1, `<< /Type /Catalog /Pages 2 0 R${outline.length ? ` /Outlines ${outlineRoot} 0 R` : ""} >>`);
   objects.set(2, `<< /Type /Pages /Count ${n} /Kids [${pages.map((_, i) => `${pageId(i)} 0 R`).join(" ")}] >>`);
   objects.set(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
   objects.set(4, `<< ${title === undefined ? "" : `/Title (${esc(title)})`} /Author (Test Author) >>`);
-  pages.forEach((lines, i) => {
-    const body = noText
-      ? "0.5 g 50 50 400 600 re f"
-      : `BT /F1 12 Tf 14 TL 50 740 Td ${lines.map((l) => `(${esc(l)}) Tj T*`).join(" ")} ET`;
-    objects.set(pageId(i), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageId(i) + 1} 0 R >>`);
+  objects.set(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+  pages.forEach((page, i) => {
+    const body = noText ? "0.5 g 50 50 400 600 re f" : pageStream(page);
+    objects.set(pageId(i), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 5 0 R >> >> /Contents ${pageId(i) + 1} 0 R >>`);
     objects.set(pageId(i) + 1, `<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
   });
   if (outline.length) {

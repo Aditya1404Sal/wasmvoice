@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { findModel, chunkCharsFor } from "../site/js/catalogue/catalogue.js";
 import { splitIntoChunks } from "../site/js/text/chunker.js";
+import { markListing } from "../site/js/text/marks.js";
 import { BOOK_SAMPLE_MIN_CHARS, bookSampleText } from "../site/js/text/book-sample.js";
 
 const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
@@ -32,4 +33,9 @@ test("uses the model's chunk size", () => {
   const small = { ...kokoro, chunkChars: 300, chunkCharsByLanguage: undefined };
   const out = bookSampleText([{ title: "A", text: sentences(60) }], small, "en");
   assert.ok(out.length > 0 && out.length <= 300);
+});
+
+test("the sample reads code as words", () => {
+  const text = `${markListing(["a = 1"])}\n\n${sentences(40)}`;
+  assert.ok(bookSampleText([{ title: "One", text }], kokoro, "en").startsWith("Code. "));
 });

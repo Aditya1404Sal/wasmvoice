@@ -7,16 +7,16 @@ const encodePath = (p) => p.split("/").map((seg) => (seg === ".." ? seg : encode
 /**
  * Build an EPUB in memory.
  * `tocTitle` is the title in the table of contents when it differs from the heading.
- * Paragraphs are XHTML fragments. A chapter with `depth: 1` sits under the last chapter of depth 0 in the table of contents.
+ * Paragraphs are XHTML fragments; `html` is raw XHTML used after the heading instead of them. `css` is a style sheet linked from every chapter. A chapter with `depth: 1` sits under the last chapter of depth 0 in the table of contents.
  * @param {{
  *   title?: string, author?: string | string[], language?: string, toc: "nav" | "ncx" | "none",
  *   opfDir?: string, navFile?: string,
- *   chapters: { title: string, paragraphs: string[], file?: string, anchor?: string, inToc?: boolean, depth?: number, tocTitle?: string }[],
- *   cover?: { type: string, bytes: Uint8Array }, encryption?: string, linearNo?: string[],
+ *   chapters: { title: string, paragraphs?: string[], html?: string, file?: string, anchor?: string, inToc?: boolean, depth?: number, tocTitle?: string }[],
+ *   cover?: { type: string, bytes: Uint8Array }, encryption?: string, linearNo?: string[], css?: string,
  * }} o
  * @returns {Uint8Array}
  */
-export function makeEpub({ title, author, language, toc, opfDir = "OEBPS", navFile = "nav.xhtml", chapters, cover, encryption, linearNo = [] }) {
+export function makeEpub({ title, author, language, toc, opfDir = "OEBPS", navFile = "nav.xhtml", chapters, cover, encryption, linearNo = [], css }) {
   const inOpf = (p) => posix.join(opfDir, p);
   const authors = author === undefined ? [] : [author].flat();
   const items = chapters.map((c, i) => ({ ...c, file: c.file ?? `ch${i}.xhtml`, anchor: c.anchor ?? `c${i}` }));
@@ -24,7 +24,7 @@ export function makeEpub({ title, author, language, toc, opfDir = "OEBPS", navFi
   // One XHTML file per distinct file name; chapters that share a file share its body.
   const bodies = new Map();
   for (const c of items) {
-    const html = `<h2 id="${c.anchor}">${esc(c.title)}</h2>${c.paragraphs.map((p) => `<p>${p}</p>`).join("")}`;
+    const html = `<h2 id="${c.anchor}">${esc(c.title)}</h2>${c.html ?? c.paragraphs.map((p) => `<p>${p}</p>`).join("")}`;
     bodies.set(c.file, (bodies.get(c.file) ?? "") + html);
   }
   const idOf = (file) => posix.basename(file).replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]/g, "_");
@@ -63,6 +63,8 @@ export function makeEpub({ title, author, language, toc, opfDir = "OEBPS", navFi
     tocFile = `<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head/><docTitle><text>T</text></docTitle><navMap>${tree.map(point).join("")}</navMap></ncx>`;
   }
 
+  if (css !== undefined) manifest.push(`<item id="css" href="style.css" media-type="text/css"/>`);
+
   let coverMeta = "";
   if (cover) {
     const ext = cover.type === "image/png" ? "png" : cover.type === "image/jpeg" ? "jpg" : "bin";
@@ -90,9 +92,10 @@ export function makeEpub({ title, author, language, toc, opfDir = "OEBPS", navFi
   for (const [file, body] of bodies) {
     zip.push({
       name: inOpf(file),
-      data: `<?xml version="1.0"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>x</title><style>p{}</style></head><body>${body}</body></html>`,
+      data: `<?xml version="1.0"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>x</title>${css === undefined ? "" : '<link rel="stylesheet" type="text/css" href="style.css"/>'}<style>p{}</style></head><body>${body}</body></html>`,
     });
   }
+  if (css !== undefined) zip.push({ name: inOpf("style.css"), data: css });
   if (cover) zip.push({ name: inOpf(`images/cover.${cover.type === "image/png" ? "png" : "jpg"}`), data: cover.bytes });
   if (encryption) {
     zip.push({
