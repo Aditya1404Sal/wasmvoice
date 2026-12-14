@@ -4,8 +4,9 @@ import { REFERENCE_SCORE } from "./reference.js";
 const ITEM = "wasmvoice.speeds";
 export const MIN_AUDIO_SECONDS = 10;
 
-/** @returns {number} the speed on this device, from the device score, rounded to 0.1 */
-export const estimateSpeed = (entry, score) => Math.round((entry.referenceSpeed * score / REFERENCE_SCORE) * 10) / 10;
+/** @returns {number} the speed on this device, from the device score, rounded to 0.1 and at least 0.1 */
+export const estimateSpeed = (entry, score) =>
+  Math.max(0.1, Math.round((entry.referenceSpeed * score / REFERENCE_SCORE) * 10) / 10);
 
 /**
  * A measured speed first, then the estimate; without a score the reference speed, as "unknown".

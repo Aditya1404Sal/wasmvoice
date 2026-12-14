@@ -17,3 +17,8 @@ test("the order is kept", () => {
   assert.deepEqual(planRuns(chunks, { speed: 4 }).flat(), chunks);
 });
 test("no chunks, no runs", () => assert.deepEqual(planRuns([], { speed: 32 }), []));
+test("a speed that is not a positive number is refused", () => {
+  for (const speed of [0, -1, NaN, Infinity, undefined, "4"]) {
+    assert.throws(() => planRuns([chunk], { speed }), RangeError, String(speed));
+  }
+});

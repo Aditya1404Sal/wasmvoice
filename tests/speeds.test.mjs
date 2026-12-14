@@ -14,6 +14,10 @@ test("estimate scales the reference speed by the score", () => {
   assert.equal(estimateSpeed(entry, REFERENCE_SCORE / 10), 3.2);
 });
 
+test("a very weak device still gets a speed above zero, so the runs can be planned", () => {
+  assert.equal(estimateSpeed({ id: "slow", referenceSpeed: 1.6 }, 20), 0.1);
+});
+
 test("speedOf: measured, then estimate, then unknown", () => {
   assert.deepEqual(speedOf(entry, { score: REFERENCE_SCORE, measured: { m: 25 } }), { speed: 25, kind: "measured" });
   assert.deepEqual(speedOf(entry, { score: REFERENCE_SCORE / 2 }), { speed: 16, kind: "estimate" });

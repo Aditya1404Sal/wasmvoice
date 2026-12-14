@@ -7,6 +7,8 @@
  * @returns {string[][]}
  */
 export function planRuns(chunks, { speed, maxChunks = 20, budgetSeconds = 30, charsPerSecond = 16 }) {
+  // 0 or NaN would switch the time budget off.
+  if (!Number.isFinite(speed) || speed <= 0) throw new RangeError(`bad speed: ${speed}`);
   const runs = [];
   let run = [];
   let seconds = 0;
