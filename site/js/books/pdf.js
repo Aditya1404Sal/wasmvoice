@@ -43,13 +43,8 @@ export async function parsePdf(bytes, { fileName }) {
   const pdfjs = await import("/vendor/pdfjs/pdf.mjs");
   pdfjs.GlobalWorkerOptions.workerSrc = `${VENDOR}pdf.worker.mjs`;
   const task = pdfjs.getDocument({ data: bytes, cMapUrl: `${VENDOR}cmaps/`, cMapPacked: true, isEvalSupported: false, disableFontFace: true });
-  let pdf;
   try {
-    pdf = await task.promise;
-  } catch (error) {
-    throw mapPdfError(error) ?? error;
-  }
-  try {
+    const pdf = await task.promise;
     const pageTexts = [];
     for (let n = 1; n <= pdf.numPages; n++) {
       const page = await pdf.getPage(n);
@@ -70,6 +65,7 @@ export async function parsePdf(bytes, { fileName }) {
   } catch (error) {
     throw mapPdfError(error) ?? error;
   } finally {
-    await task.destroy();
+    // A failing destroy must not hide the real error.
+    await task.destroy().catch(() => {});
   }
 }
