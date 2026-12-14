@@ -2,7 +2,7 @@
 // Chrome's createWritable({ keepExistingData: true }) starts from a full copy of the file,
 // so one writable stays open per path between appends, and flush(path) commits it.
 
-/** @returns {Promise<object>} the Storage interface that model-store.js documents */
+/** @returns {Promise<import("./model-store.js").Storage>} */
 export async function createOpfsStorage() {
   const root = await navigator.storage.getDirectory();
   /** @type {Map<string, FileSystemWritableFileStream>} */
@@ -80,12 +80,20 @@ export async function createOpfsStorage() {
     }
   }
 
+  // A crash during a first write leaves an empty file: it counts as missing. It is not removed,
+  // because a first write that is still going on is empty too; the next write replaces it.
   async function readJson(path) {
+    let text;
     try {
-      return JSON.parse(await (await (await fileHandle(path, false)).getFile()).text());
+      text = await (await (await fileHandle(path, false)).getFile()).text();
     } catch (e) {
       if (isMissing(e)) return null;
       throw e;
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
     }
   }
 
@@ -118,7 +126,7 @@ export async function createOpfsStorage() {
           if (name.endsWith(".crswap")) continue;
           if (handle.kind === "file") {
             const file = await handle.getFile().catch((e) => { if (isMissing(e)) return null; throw e; });
-            if (file) out.push({ path: base + name, bytes: file.size });
+            if (file) out.push({ path: base + name, bytes: file.size, modified: file.lastModified });
           } else await walk(handle, base + name + "/");
         }
       } catch (e) {
@@ -129,5 +137,17 @@ export async function createOpfsStorage() {
     return out;
   }
 
-  return { size, append, flush, read, remove, readJson, writeJson, list };
+  async function folders(prefix) {
+    const out = [];
+    try {
+      for await (const [name, handle] of (await folder(names(prefix), false)).entries()) {
+        if (handle.kind === "directory") out.push(name);
+      }
+    } catch (e) {
+      if (!isMissing(e)) throw e;
+    }
+    return out;
+  }
+
+  return { size, append, flush, read, remove, readJson, writeJson, list, folders };
 }

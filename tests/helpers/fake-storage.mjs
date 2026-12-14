@@ -1,20 +1,13 @@
 /**
- * In-memory Storage for tests. Task 7 implements the same interface on OPFS.
- *
- * Storage interface:
- *   size(path) -> Promise<number | null>   null when the file does not exist
- *   append(path, bytes) -> Promise<void>   makes the file when it is missing
- *   flush(path) -> Promise<void>           commits all appended bytes of that file to storage
- *   read(path) -> Promise<Blob>
- *   remove(path) -> Promise<void>          no error when the file is missing
- *   readJson(path) -> Promise<object | null>
- *   writeJson(path, value) -> Promise<void>
- *   list(prefix) -> Promise<{ path: string, bytes: number }[]>
- *
+ * In-memory Storage for tests; site/js/store/opfs.js implements the same interface on OPFS.
  * @param {{ quotaBytes?: number }} [options] append stores bytes up to quotaBytes in total, then throws QuotaExceededError
+ * @returns {import("../../site/js/store/model-store.js").Storage
+ *   & { flushLog: { path: string, size: number, appends: number }[], lastAppendIndex: Map<string, number> }}
  */
 export function createFakeStorage({ quotaBytes = Infinity } = {}) {
   const files = new Map();
+  /** @type {Map<string, number>} the time of each file's last write */
+  const times = new Map();
   /** @type {{ path: string, size: number, appends: number }[]} */
   const flushLog = [];
   let appendCount = 0;
@@ -32,6 +25,7 @@ export function createFakeStorage({ quotaBytes = Infinity } = {}) {
       next.set(old);
       next.set(bytes.subarray(0, take), old.length);
       files.set(path, next);
+      times.set(path, Date.now());
       appendCount++;
       this.lastAppendIndex.set(path, appendCount);
       if (take < bytes.length) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
@@ -41,14 +35,32 @@ export function createFakeStorage({ quotaBytes = Infinity } = {}) {
       if (!files.has(path)) throw new Error(`no such file: ${path}`);
       return new Blob([files.get(path)]);
     },
-    async remove(path) { files.delete(path); },
+    // A file, or a folder: every file under it.
+    async remove(path) {
+      for (const p of [...files.keys()]) {
+        if (p === path || p.startsWith(path + "/")) { files.delete(p); times.delete(p); }
+      }
+    },
     async readJson(path) {
       const b = files.get(path);
-      return b ? JSON.parse(new TextDecoder().decode(b)) : null;
+      if (!b) return null;
+      try {
+        return JSON.parse(new TextDecoder().decode(b));
+      } catch {
+        return null;
+      }
     },
-    async writeJson(path, value) { files.set(path, new TextEncoder().encode(JSON.stringify(value))); },
+    async writeJson(path, value) {
+      files.set(path, new TextEncoder().encode(JSON.stringify(value)));
+      times.set(path, Date.now());
+    },
     async list(prefix) {
-      return [...files].filter(([p]) => p.startsWith(prefix)).map(([path, b]) => ({ path, bytes: b.length }));
+      return [...files].filter(([p]) => p.startsWith(prefix)).map(([path, b]) => ({ path, bytes: b.length, modified: times.get(path) }));
+    },
+    // A folder exists here while it holds a file.
+    async folders(prefix) {
+      const under = [...files.keys()].filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length).split("/"));
+      return [...new Set(under.filter((parts) => parts.length > 1).map((parts) => parts[0]))];
     },
   };
 }

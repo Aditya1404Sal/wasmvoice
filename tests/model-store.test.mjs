@@ -53,6 +53,18 @@ test("it downloads, stores and returns the file", async () => {
   assert.equal(await store.isStored(entryFor()), true);
 });
 
+test("an empty marker that a crash left makes the store check the file again, without a download", async () => {
+  const storage = createFakeStorage();
+  await createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) }).ensure(entryFor());
+  await storage.remove("models/m/file.gguf.ok.json");
+  await storage.append("models/m/file.gguf.ok.json", new Uint8Array(0));
+  const f = fakeFetch({ [URL1]: data });
+  const out = await createModelStore({ storage, fetchFn: f }).ensure(entryFor());
+  assert.equal(f.requests.length, 0);
+  assert.deepEqual(await bytesOf(out[0].blob), data);
+  assert.deepEqual(await storage.readJson("models/m/file.gguf.ok.json"), { bytes: 5000, sha256: sha(data) });
+});
+
 test("a second ensure makes no request", async () => {
   const f = fakeFetch({ [URL1]: data });
   const store = createModelStore({ storage: createFakeStorage(), fetchFn: f });
@@ -82,10 +94,41 @@ test("a server that ignores the range starts again from zero", async () => {
   assert.deepEqual(await bytesOf(out[0].blob), data);
 });
 
+test("a file whose marker is for another version downloads again from zero", async () => {
+  const storage = createFakeStorage();
+  await createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) }).ensure(entryFor());
+  // The catalogue now pins a new version of the file at the same URL.
+  for (const next of [new Uint8Array(randomBytes(6000)), new Uint8Array(randomBytes(6000))]) {
+    const f = fakeFetch({ [URL1]: next });
+    const out = await createModelStore({ storage, fetchFn: f }).ensure(entryFor({ bytes: next.length, sha256: sha(next) }));
+    assert.equal(f.requests[0].headers.range, undefined);
+    assert.deepEqual(await bytesOf(out[0].blob), next);
+  }
+});
+
 test("a wrong hash is refused and the file is removed", async () => {
   const storage = createFakeStorage();
   const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
   await assert.rejects(store.ensure(entryFor({ sha256: "0".repeat(64) })), { code: "hash" });
+  assert.equal(await storage.size("models/m/file.gguf"), null);
+  assert.equal(await storage.size("models/m/file.gguf.ok.json"), null);
+});
+
+test("the body of an error answer is cancelled", async () => {
+  let cancelled = false;
+  const body = new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(10)); }, cancel() { cancelled = true; } });
+  const fetchFn = async () => new Response(body, { status: 503 });
+  await assert.rejects(createModelStore({ storage: createFakeStorage(), fetchFn }).ensure(entryFor()), { code: "http" });
+  assert.equal(cancelled, true);
+});
+
+test("a body longer than the file stops at the file's size and is refused", async () => {
+  const storage = createFakeStorage();
+  const longer = new Uint8Array(randomBytes(9000));
+  const events = [];
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: longer }) });
+  await assert.rejects(store.ensure(entryFor({ bytes: 5000, sha256: null }), { onProgress: (p) => events.push(p) }), { code: "size" });
+  assert.ok(events.every((p) => p.loadedBytes <= p.totalBytes), JSON.stringify(events.at(-1)));
   assert.equal(await storage.size("models/m/file.gguf"), null);
   assert.equal(await storage.size("models/m/file.gguf.ok.json"), null);
 });
@@ -104,6 +147,20 @@ test("a full device gives the quota error and keeps the part", async () => {
   assert.equal(await storage.size("models/m/file.gguf"), 2000);
 });
 
+test("a full device while the marker is written gives the quota error", async () => {
+  const storage = createFakeStorage();
+  storage.writeJson = async () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  await assert.rejects(store.ensure(entryFor()), (e) => e instanceof ModelStoreError && e.code === "quota");
+});
+
+test("a storage error that is not about space is a storage error, not a download error", async () => {
+  const storage = createFakeStorage();
+  storage.append = async () => { throw new DOMException("The file is locked.", "NoModificationAllowedError"); };
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  await assert.rejects(store.ensure(entryFor()), (e) => e instanceof ModelStoreError && e.code === "storage");
+});
+
 test("an abort gives the aborted error and keeps the part", async () => {
   const storage = createFakeStorage();
   const ac = new AbortController();
@@ -113,6 +170,28 @@ test("an abort gives the aborted error and keeps the part", async () => {
     { code: "aborted" });
   const kept = await storage.size("models/m/file.gguf");
   assert.ok(kept >= 1000 && kept < 5000);
+});
+
+test("a Cancel while the stored part is hashed stops the hash and keeps the part", async () => {
+  const storage = createFakeStorage();
+  await storage.append("models/m/file.gguf", data.subarray(0, 4000));
+  const ac = new AbortController();
+  let reads = 0;
+  // A stored part read in 500-byte pieces; the Cancel comes at the first piece.
+  storage.read = async () => ({
+    stream: () => new ReadableStream({
+      pull(controller) {
+        if (++reads === 1) ac.abort();
+        if (reads > 8) return controller.close();
+        controller.enqueue(data.subarray((reads - 1) * 500, reads * 500));
+      },
+    }),
+  });
+  const f = fakeFetch({ [URL1]: data });
+  await assert.rejects(createModelStore({ storage, fetchFn: f }).ensure(entryFor(), { signal: ac.signal }), { code: "aborted" });
+  assert.ok(reads < 4, `${reads} pieces read`);
+  assert.equal(f.requests.length, 0);
+  assert.equal(await storage.size("models/m/file.gguf"), 4000);
 });
 
 test("a stopped download flushes its part", async () => {

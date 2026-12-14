@@ -13,6 +13,7 @@
  */
 
 const TITLE_LENGTH = 40;
+const LOST_AFTER_MS = 10 * 60_000;
 
 const titleOf = (text = "") => {
   const clean = Array.from(text.replace(/\s+/g, " ").trim());
@@ -26,7 +27,17 @@ const checkName = (name) => {
   }
 };
 
-/** @param {any} storage the Storage interface (see model-store.js) */
+/** The item's own files, which removeFiles never takes. */
+const OWN_FILES = ["meta.json", "book.json", "cover.jpg", "cover.png"];
+
+/** One chunk count, a whole number from 0, for each chapter. */
+const checkCounts = (chapters, chunkCounts) => {
+  if (chunkCounts?.length !== chapters.length || !chunkCounts.every((n) => Number.isInteger(n) && n >= 0)) {
+    throw new RangeError(`${chapters.length} chapters need as many chunk counts: ${chunkCounts}`);
+  }
+};
+
+/** @param {import("./model-store.js").Storage} storage */
 export function createShelf(storage) {
   const metaPath = (id) => `shelf/${id}/meta.json`;
 
@@ -60,8 +71,10 @@ export function createShelf(storage) {
     }
   };
 
-  const chaptersOf = (item, chunkCounts) =>
-    item.chapters.map((c, i) => ({ ...c, chunks: chunkCounts[i], done: 0, segments: 0, state: "waiting", seconds: null }));
+  const chaptersOf = (item, chunkCounts) => {
+    checkCounts(item.chapters, chunkCounts);
+    return item.chapters.map((c, i) => ({ ...c, chunks: chunkCounts[i], done: 0, segments: 0, state: "waiting", seconds: null }));
+  };
 
   const shelf = {
     get,
@@ -90,6 +103,7 @@ export function createShelf(storage) {
      * @returns {Promise<ShelfItem>}
      */
     async addBook({ book, language, modelId, voice, chunkCounts }) {
+      checkCounts(book.chapters, chunkCounts);
       const id = crypto.randomUUID();
       const cover = book.cover ? (book.cover.type === "image/png" ? "cover.png" : "cover.jpg") : null;
       const item = {
@@ -148,11 +162,13 @@ export function createShelf(storage) {
       });
     },
 
-    /** Removes the audio and starts every chapter again; a missing modelId, voice or language stays as it is. */
+    /**
+     * Starts every chapter again and removes the audio; a missing modelId, voice or language stays as it is.
+     * meta.json goes first: after a crash in between, the chapters are made again over the old files.
+     */
     resetBook(id, { modelId, voice, language, chunkCounts }) {
       return inOrder(id, async () => {
         const item = await readItem(id);
-        await removeWhere(id, (name) => !/^chapter-/.test(name) && !name.startsWith("parts/"));
         const { position, ...rest } = item;
         const next = {
           ...rest,
@@ -164,6 +180,7 @@ export function createShelf(storage) {
           chapters: chaptersOf(item, chunkCounts),
         };
         await storage.writeJson(metaPath(id), next);
+        await removeWhere(id, (name) => !/^chapter-/.test(name) && !name.startsWith("parts/"));
         return next;
       });
     },
@@ -181,20 +198,34 @@ export function createShelf(storage) {
 
     /** Newest first; the same date sorts by id. */
     async list() {
-      const ids = new Set();
-      for (const { path } of await storage.list("shelf/")) ids.add(path.split("/")[1]);
-      const items = (await Promise.all([...ids].map((id) => get(id).catch(() => null)))).filter(Boolean);
+      const ids = await storage.folders("shelf/");
+      const items = (await Promise.all(ids.map((id) => get(id).catch(() => null)))).filter(Boolean);
       return items.sort((a, b) =>
         a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     },
 
     remove(id) {
-      return inOrder(id, () => removeWhere(id, () => false));
+      return inOrder(id, () => storage.remove(`shelf/${id}`));
+    },
+
+    /**
+     * Removes the folders that a crash during Remove or Add left without a readable meta.json.
+     * A folder with a file of the last ten minutes stays: another tab may be adding that book.
+     */
+    async removeLost({ now = Date.now() } = {}) {
+      for (const id of await storage.folders("shelf/")) {
+        await inOrder(id, async () => {
+          if (await get(id)) return;
+          const files = await storage.list(`shelf/${id}/`);
+          if (files.every((f) => now - f.modified > LOST_AFTER_MS)) await storage.remove(`shelf/${id}`);
+        });
+      }
     },
 
     async removeFiles(id, prefix) {
       checkName(prefix);
-      await removeWhere(id, (name) => !name.startsWith(prefix));
+      if (OWN_FILES.some((name) => name.startsWith(prefix))) throw new TypeError(`removeFiles would take an item file: ${prefix}`);
+      await inOrder(id, () => removeWhere(id, (name) => !name.startsWith(prefix)));
     },
 
     /** The sum of the sizes of the item's files. */

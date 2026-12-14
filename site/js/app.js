@@ -79,6 +79,8 @@ async function start() {
   const entryFor = (id) => findModel(catalogue, id);
   const storage = await createOpfsStorage();
   const shelf = createShelf(storage);
+  // Files that a crash left outside any shelf item still count in the storage line.
+  shelf.removeLost().catch((e) => console.error(e));
   const store = createModelStore({
     storage,
     rewriteUrl: (url) => rewriteModelUrl(url, localStorage.getItem(MIRROR_KEY) === "1"),

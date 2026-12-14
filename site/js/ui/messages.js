@@ -22,12 +22,14 @@ const MESSAGES = {
   http: "The download stopped. Try again; it continues where it stopped.",
   hash: DAMAGED,
   size: DAMAGED,
+  storage: "The voice model could not be saved on this device. Try again.",
 };
 // In the book view the button is Continue.
 const BOOK_DOWNLOAD_MESSAGES = {
   http: "The download stopped. Use Continue; it goes on where it stopped.",
   hash: "The voice model file was damaged. Use Continue; it downloads again.",
   size: "The voice model file was damaged. Use Continue; it downloads again.",
+  storage: "The voice model could not be saved on this device. Use Continue to try again.",
 };
 
 const BROKEN_EPUB = "This EPUB file is damaged. The site cannot read it.";

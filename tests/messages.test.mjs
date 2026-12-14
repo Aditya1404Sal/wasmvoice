@@ -26,8 +26,9 @@ test("a narration and a book with the same code get their own message", () => {
 });
 
 test("the download messages of a book name Continue; the Text tool keeps Try again", () => {
-  for (const code of ["http", "hash", "size"]) {
+  for (const code of ["http", "hash", "size", "storage"]) {
     const error = new ModelStoreError(code, "technical");
+    assert.doesNotMatch(messageFor(error), /technical|Something went wrong/, code);
     assert.match(messageFor(error), /Try again/, code);
     const book = messageFor(error, { book: true });
     assert.match(book, /Use Continue/, code);

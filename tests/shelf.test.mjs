@@ -50,6 +50,17 @@ test("list is newest first", async () => {
   assert.deepEqual((await shelf.list()).map((i) => i.id), [b.id, c.id, a.id]);
 });
 
+test("list reads the folder names and each meta.json, not every file", async () => {
+  const { shelf, storage } = setup();
+  const item = await shelf.addBook(addBase);
+  for (let c = 1; c <= 3; c++) await shelf.saveFile(item.id, `chapter-00${c}.m4a`, Uint8Array.of(c));
+  const listed = [];
+  const list = storage.list.bind(storage);
+  storage.list = async (prefix) => { listed.push(prefix); return list(prefix); };
+  assert.deepEqual((await shelf.list()).map((i) => i.id), [item.id]);
+  assert.deepEqual(listed, []);
+});
+
 test("saveFile then readFile gives the same bytes", async () => {
   const { shelf } = setup();
   const item = await shelf.add(base);
@@ -57,6 +68,34 @@ test("saveFile then readFile gives the same bytes", async () => {
   await shelf.saveFile(item.id, "audio.m4a", new Uint8Array([4, 5]));
   const blob = await shelf.readFile(item.id, "audio.m4a");
   assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [4, 5]);
+});
+
+test("remove takes the item's folder in one step", async () => {
+  const { shelf, storage } = setup();
+  const item = await shelf.addBook(addBase);
+  await shelf.saveFile(item.id, "chapter-001.m4a", Uint8Array.of(1));
+  const removed = [];
+  const remove = storage.remove.bind(storage);
+  storage.remove = async (path) => { removed.push(path); return remove(path); };
+  await shelf.remove(item.id);
+  assert.deepEqual(removed, [`shelf/${item.id}`]);
+  assert.deepEqual(await storage.list(`shelf/${item.id}/`), []);
+});
+
+test("removeLost removes old folders without a readable meta.json, and keeps new ones", async () => {
+  const { shelf, storage } = setup();
+  const kept = await shelf.addBook(addBase);
+  // A crash during Remove or Add left these.
+  await storage.writeJson("shelf/lost/book.json", { chapters: [] });
+  await storage.append("shelf/lost/chapter-001.m4a", Uint8Array.of(1));
+  await storage.append("shelf/empty-meta/meta.json", new Uint8Array(0));
+  const folders = async () => (await storage.folders("shelf/")).sort();
+  // Files of the last ten minutes stay: another tab may be adding that book.
+  await shelf.removeLost();
+  assert.deepEqual(await folders(), ["empty-meta", kept.id, "lost"].sort());
+  await shelf.removeLost({ now: Date.now() + 11 * 60_000 });
+  assert.deepEqual(await folders(), [kept.id]);
+  assert.deepEqual(await shelf.get(kept.id), kept);
 });
 
 test("remove deletes the item and all of its files", async () => {
@@ -158,6 +197,20 @@ test("resetBook removes the audio and starts the chapters again", async () => {
   assert.deepEqual(await shelf.get(id), next);
 });
 
+test("resetBook writes meta.json before it removes the audio", async () => {
+  const { shelf, storage } = setup();
+  const { id } = await shelf.addBook(addBase);
+  await shelf.saveFile(id, "chapter-001.m4a", Uint8Array.of(1));
+  await shelf.updateChapter(id, 0, { state: "ready", done: 1, segments: 1, seconds: 4 });
+  await shelf.update(id, { state: "ready", seconds: 9 });
+  // The page ends while the audio is removed.
+  storage.remove = async () => { throw new Error("the tab was closed"); };
+  await assert.rejects(shelf.resetBook(id, { chunkCounts: [1, 3] }), /the tab was closed/);
+  const item = await shelf.get(id);
+  assert.equal(item.state, "waiting");
+  assert.deepEqual(item.chapters.map((c) => c.state), ["waiting", "waiting"]);
+});
+
 test("resetBook changes the model", async () => {
   const { shelf } = setup();
   const { id } = await shelf.addBook(addBase);
@@ -177,6 +230,39 @@ test("removeFiles removes only the files with that prefix", async () => {
   await shelf.removeFiles(id, "parts/001/");
   const names = (await storage.list(`shelf/${id}/`)).map((f) => f.path.slice(`shelf/${id}/`.length)).sort();
   assert.deepEqual(names, ["meta.json", "parts/002/0001.bin"]);
+});
+
+test("removeFiles refuses a prefix that would take the item's own files", async () => {
+  const { shelf, storage } = setup();
+  const { id } = await shelf.addBook(addBase);
+  for (const prefix of ["meta", "meta.json", "b", "book.json", "cover"]) {
+    await assert.rejects(shelf.removeFiles(id, prefix), TypeError, prefix);
+  }
+  const names = (await storage.list(`shelf/${id}/`)).map((f) => f.path.slice(`shelf/${id}/`.length)).sort();
+  assert.deepEqual(names, ["book.json", "cover.jpg", "meta.json"]);
+});
+
+test("removeFiles waits for the item's earlier operations", async () => {
+  const { shelf, storage } = setup();
+  const { id } = await shelf.addBook(addBase);
+  const calls = [];
+  const writeJson = storage.writeJson.bind(storage);
+  const list = storage.list.bind(storage);
+  storage.writeJson = async (path, value) => { calls.push("write"); return writeJson(path, value); };
+  storage.list = async (prefix) => { calls.push("list"); return list(prefix); };
+  await Promise.all([shelf.update(id, { state: "waiting" }), shelf.removeFiles(id, "parts/")]);
+  assert.deepEqual(calls, ["write", "list"]);
+});
+
+test("a chunk count for each chapter, or the book is not changed", async () => {
+  const { shelf } = setup();
+  await assert.rejects(shelf.addBook({ ...addBase, chunkCounts: [1] }), RangeError);
+  const { id } = await shelf.addBook(addBase);
+  const before = await shelf.get(id);
+  await assert.rejects(shelf.setChoice(id, { modelId: "m", voice: "v", language: "en", chunkCounts: [1] }), RangeError);
+  await assert.rejects(shelf.setChoice(id, { modelId: "m", voice: "v", language: "en", chunkCounts: [1, -1] }), RangeError);
+  await assert.rejects(shelf.resetBook(id, { chunkCounts: [1, 2, 3] }), RangeError);
+  assert.deepEqual(await shelf.get(id), before);
 });
 
 test("bytesOf grows by the sizes of the files saved", async () => {
