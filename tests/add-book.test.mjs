@@ -52,7 +52,7 @@ test("an EPUB's language is kept", async () => {
   const { item, error, shelf } = await add(bookWith("fr"), { defaultLanguage: "de" });
   assert.equal(item.language, "fr");
   assert.equal(error, null);
-  assert.equal(item.state, "waiting");
+  assert.equal(item.state, "choosing");
   assert.equal(item.voice, "M1");
   assert.equal(item.modelId, entry.id);
   assert.equal((await shelf.get(item.id)).language, "fr");
@@ -83,7 +83,7 @@ test("a French book gets the recommended French model", async () => {
   const { item, error, asked, shelf } = await add(book, { recommendedId: kokoro.id });
   assert.deepEqual(asked, [{ purpose: "book", language: "fr" }]);
   assert.equal(error, null);
-  assert.deepEqual([item.modelId, item.voice, item.state], [kokoro.id, "ff_siwis", "waiting"]);
+  assert.deepEqual([item.modelId, item.voice, item.state], [kokoro.id, "ff_siwis", "choosing"]);
   assert.deepEqual(item.chapters.map((c) => c.chunks), chunkCounts({ chapters: book.chapters, entry: kokoro, language: "fr" }));
   assert.deepEqual(await shelf.get(item.id), item);
 });

@@ -384,6 +384,17 @@ test("recover pauses unfinished books and fails unfinished narrations", async ()
   assert.deepEqual(log, []);
 });
 
+test("recover leaves a choosing book", async () => {
+  const changes = [];
+  const { queue, shelf } = await setup({
+    items: [itemOf("C", 0, { state: "choosing" })],
+    onChange: (change) => changes.push(change),
+  });
+  await queue.recover();
+  assert.equal((await shelf.get("C")).state, "choosing");
+  assert.ok(!changes.some((c) => c.id === "C"));
+});
+
 test("a job added while the loop ends still runs", async () => {
   let added = null;
   const { queue, log, state, until } = await setup({

@@ -82,7 +82,7 @@ test("addBook stores the text, the cover and the chapters", async () => {
   const { shelf } = setup();
   const item = await shelf.addBook(addBase);
   assert.equal(item.kind, "book");
-  assert.equal(item.state, "waiting");
+  assert.equal(item.state, "choosing");
   assert.equal(item.cover, "cover.jpg");
   assert.equal(item.textLength, 5);
   assert.deepEqual(item.chapters[1], { title: "Two", chunks: 3, done: 0, segments: 0, state: "waiting", seconds: null });
@@ -238,4 +238,21 @@ test("remove leaves the other items", async () => {
   await shelf.remove(a.id);
   assert.deepEqual((await shelf.list()).map((i) => i.id), [b.id]);
   assert.deepEqual(await bytes(await shelf.readFile(b.id, "audio.m4a")), [2]);
+});
+
+test("setChoice keeps \"choosing\"", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.addBook(addBase);
+  const item = await shelf.setChoice(id, { modelId: "kokoro-82m-q8", voice: "af_heart", language: "en", chunkCounts: [4, 2] });
+  assert.equal(item.state, "choosing");
+  assert.deepEqual([item.modelId, item.voice, item.language], ["kokoro-82m-q8", "af_heart", "en"]);
+  assert.deepEqual(item.chapters.map((c) => c.chunks), [4, 2]);
+  assert.deepEqual(await shelf.get(id), item);
+});
+
+test("setChoice refuses a started book", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.addBook(addBase);
+  await shelf.update(id, { state: "waiting" });
+  await assert.rejects(shelf.setChoice(id, { modelId: "m", voice: "v", language: "en", chunkCounts: [1, 1] }), /not choosing/);
 });

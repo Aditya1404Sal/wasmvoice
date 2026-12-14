@@ -48,3 +48,8 @@ test("a book whose voice was made from a recording says the voice is no longer a
     assert.match(unusableReason(book(id, "own:v1", "en"), findModel(cat, id), mine), /no longer available/, id);
   }
 });
+
+test("a book that waits for a voice says so", () => {
+  const item = { state: "choosing", chapters: [{ title: "One", chunks: 2, done: 0, segments: 0, state: "waiting", seconds: null }] };
+  assert.equal(bookView.progressText(item, null), "This book waits for a voice.");
+});

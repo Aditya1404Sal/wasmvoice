@@ -20,7 +20,8 @@ const formatBytes = (bytes) =>
 const readyText = (item) => ["ready", formatLength(item.seconds), languageName(item.language)].join(" · ");
 
 /** A book's state with the percent of its last checkpoint; a narration's state. */
-function stateText(item) {
+export function stateText(item) {
+  if (item.state === "choosing") return "Choose a voice";
   if (item.state === "ready") return readyText(item);
   if (item.kind === "book" && (item.state === "converting" || item.state === "paused")) return `${item.state} · ${bookPercent(item)}%`;
   return item.state;

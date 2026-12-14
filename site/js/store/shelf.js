@@ -3,7 +3,7 @@
  * item, `shelf/<id>/meta.json` plus its audio files.
  *
  * @typedef {{ id: string, kind: "narration" | "book", title: string, language: string,
- *   modelId: string, voice: string, state: "waiting" | "converting" | "ready" | "paused" | "failed",
+ *   modelId: string, voice: string, state: "choosing" | "waiting" | "converting" | "ready" | "paused" | "failed",
  *   seconds: number | null, measuredSpeed?: number, createdAt: string, text?: string,
  *   author?: string, cover?: string | null, textLength?: number, chapters?: ShelfChapter[],
  *   position?: { chapter: number, seconds: number } }} ShelfItem
@@ -100,7 +100,7 @@ export function createShelf(storage) {
         language,
         modelId,
         voice,
-        state: "waiting",
+        state: "choosing",
         seconds: null,
         textLength: book.chapters.reduce((n, c) => n + c.text.length, 0),
         chapters: book.chapters.map((c, i) => ({
@@ -162,6 +162,17 @@ export function createShelf(storage) {
           seconds: null,
           chapters: chaptersOf(item, chunkCounts),
         };
+        await storage.writeJson(metaPath(id), next);
+        return next;
+      });
+    },
+
+    /** Sets the voice choice of a book that is still choosing; no file is removed. */
+    setChoice(id, { modelId, voice, language, chunkCounts }) {
+      return inOrder(id, async () => {
+        const item = await readItem(id);
+        if (item.state !== "choosing") throw new Error(`not choosing: ${id}`);
+        const next = { ...item, modelId, voice, language, chapters: chaptersOf(item, chunkCounts) };
         await storage.writeJson(metaPath(id), next);
         return next;
       });

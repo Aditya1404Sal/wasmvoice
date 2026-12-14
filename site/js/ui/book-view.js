@@ -62,6 +62,8 @@ export function progressText(item, live) {
       if (live?.phase === "model") return modelLine(live);
       if (live?.phase === "speech") return `Chapter ${live.chapter + 1} of ${n} · ${live.percent}%`;
       return `Chapter ${chapterInWork(item) + 1} of ${n} · ${bookPercent(item)}%`;
+    case "choosing":
+      return "This book waits for a voice.";
     case "waiting":
       return "Waiting. Another book converts first.";
     case "paused":
