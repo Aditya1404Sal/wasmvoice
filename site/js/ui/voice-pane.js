@@ -1,14 +1,15 @@
 // "Choose a voice" (spec 6.11, "Change voice"): a pane in the right column with the models that speak a language on
-// this device, the recommended one first; each row has its speed, size, languages, licence, a voice list and a button.
+// this device, the recommended one first; each row has its speed, size, languages, licence and one chip for each voice.
+// A chip with a ready clip plays it. One bar at the bottom holds the chosen voice and the buttons of the use.
 // A model that takes a described voice (OmniVoice) lists the person's voices and opens "Describe a voice"
 // (own-voice-form.js) from its row.
-import { defaultVoice, filesFor } from "../catalogue/catalogue.js";
+import { defaultVoice, filesFor, languagesFor, primary } from "../catalogue/catalogue.js";
 import { conversionSeconds } from "../device/speeds.js";
 import { deviceClass } from "../features.js";
 import { voiceOptions } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
 import { messageFor } from "./messages.js";
-import { fillVoices, modelLine } from "./text-tool.js";
+import { fillLanguages, modelLine } from "./text-tool.js";
 import { createOwnVoiceForm } from "./own-voice-form.js";
 
 const $ = (id) => document.getElementById(id);
@@ -28,6 +29,12 @@ function el(tag, className, text) {
 }
 
 const megabytes = (files) => `${Math.round(files.reduce((n, f) => n + f.bytes, 0) / 1048576)} MB`;
+
+/** "850 MB" under 1000 MB, else "1.35 GB" (decimal units). */
+function sizeText(files) {
+  const mb = files.reduce((n, f) => n + f.bytes, 0) / 1e6;
+  return mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1000).toFixed(2)} GB`;
+}
 
 /** @param {Row} row */
 const speedText = ({ speed, kind }) => (kind === "unknown" ? "speed unknown" : `${Number(speed.toFixed(1))}x real time (${kind})`);
@@ -52,33 +59,49 @@ function bookTime(seconds) {
  *   recommendFor: (input: { purpose: "book" | "text", language: string }) => { rows: Row[], recommendedId: string | null },
  *   listen: (input: { entry: ModelEntry, language: string, voice: string, signal: AbortSignal,
  *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }>,
+ *   clips?: { urlFor: (modelId: string, language: string, voiceId: string) => string | null },
  *   ownVoices?: () => import("./choice.js").OwnVoice[],
  *   saveVoice: Parameters<typeof createOwnVoiceForm>[0]["save"],
  *   onOpen: () => void,
  *   onClose: () => void,
- * }} options `listen` makes the sample of a voice; `ownVoices` gives the person's voices as they are now; `saveVoice`
- *   adds one; `onOpen` hides the other panes; `onClose` shows the pane that was open before
+ * }} options `listen` makes the sample of a voice; `clips` gives the URL of a ready clip; `ownVoices` gives the person's
+ *   voices as they are now; `saveVoice` adds one; `onOpen` hides the other panes; `onClose` shows the pane that was open before
  */
-export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoices = () => [], saveVoice, onOpen, onClose }) {
+export function createVoicePane({ catalogue, store, recommendFor, listen, clips = { urlFor: () => null }, ownVoices = () => [], saveVoice, onOpen, onClose }) {
   const pane = $("voice-pane");
   const list = $("voice-rows");
+  const audio = $("voice-audio");
+  const hear = $("voice-hear");
+  const primaryButton = $("voice-primary");
+  const note = $("voice-bar-note");
+  const languageSelect = $("voice-language");
   const word = deviceClass() === "phone" ? "phone" : "computer";
   const form = createOwnVoiceForm({ save: saveVoice });
   // A newer opening (or a close) makes an older drawing that still reads come to nothing.
   let seq = 0;
   /** @type {any} the options of the pane that is open, for the way back from "Describe a voice" */
   let shown = null;
+  let language = "";
+  /** @type {Choice | null} the voice in the bar */
+  let chosen = null;
+  /** @type {Map<string, { row: Row, stored: boolean }>} the rows that are drawn */
+  let rowsById = new Map();
 
-  /** @type {{ controller: AbortController, url: string | null } | null} the sample that works or plays */
+  /** @type {{ controller: AbortController, url: string | null, chip: HTMLElement | null } | null} the sample that works or plays */
   let sample = null;
   function stopSample() {
     sample?.controller.abort();
-    for (const audio of list.querySelectorAll("audio")) {
-      audio.pause();
-      audio.remove();
-    }
-    if (sample?.url) URL.revokeObjectURL(sample.url);
+    audio.pause();
+    audio.removeAttribute("src");
+    if (sample?.url?.startsWith("blob:")) URL.revokeObjectURL(sample.url);
+    list.querySelectorAll(".voice-chip.playing").forEach((c) => setPlaying(c, false));
     sample = null;
+    hear.textContent = hearLabel();
+  }
+  function setPlaying(chip, on) {
+    chip.classList.toggle("playing", on);
+    const mark = chip.querySelector(".voice-chip-play");
+    if (mark) mark.textContent = on ? "■" : "▶";
   }
 
   function hide() {
@@ -93,20 +116,21 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
   }
   $("voice-close").onclick = close;
 
-  /**
-   * "Describe a voice" in place of the pane; the pane comes back after Save or Cancel, and a saved voice is selected
-   * in the row it came from.
-   */
-  function openDescribeForm(entry, language) {
+  const hearLabel = () => (shown?.mode === "text" ? "Listen" : "Hear it read from your book");
+  const clipOf = (c) => (c ? clips.urlFor(c.modelId, language, c.voice) : null);
+
+  /** "Describe a voice" in place of the pane; the pane comes back after Save or Cancel with the saved voice chosen. */
+  function openDescribeForm(entry) {
     seq++;
     stopSample();
     pane.hidden = true;
     form.open({
       onDone: (voice) => {
         const added = voice && { modelId: entry.id, voice: voiceOptions(entry, language, [voice]).own[0]?.id };
+        if (added?.voice) chosen = added;
         const mine = ++seq;
         pane.hidden = false;
-        draw({ ...shown, added }, mine).catch((e) => console.error(e));
+        draw(mine).catch((e) => console.error(e));
       },
     });
   }
@@ -119,19 +143,53 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
   }
 
   /** The row's way to a described voice, or the sentence that the model cannot use one. */
-  function ownLine(entry, language) {
+  function ownLine(entry) {
     if (!entry.features?.design) return el("p", "voice-no-own muted small", NO_DESCRIBED_VOICE);
     const p = el("p", "voice-own");
-    p.append(button("voice-describe", "Describe a voice", () => openDescribeForm(entry, language)));
+    p.append(button("voice-describe", "Describe a voice", () => openDescribeForm(entry)));
     return p;
+  }
+
+  /** A click on a chip: a playing one stops, one with a clip plays it, and any chip selects its voice. */
+  function pickChip(chip, entry, voice) {
+    const url = clips.urlFor(entry.id, language, voice.id);
+    if (chip.classList.contains("playing")) return stopSample();
+    stopSample();
+    select({ modelId: entry.id, voice: voice.id });
+    if (!url) return;
+    sample = { controller: new AbortController(), url, chip };
+    setPlaying(chip, true);
+    audio.src = url;
+    audio.onended = () => { if (sample?.chip === chip) stopSample(); };
+    audio.play().catch(() => { if (sample?.chip === chip) stopSample(); });
+  }
+
+  function chipsFor(entry) {
+    const group = el("div", "voice-chips");
+    group.setAttribute("role", "radiogroup");
+    group.setAttribute("aria-label", `Voices of ${entry.name}`);
+    for (const voice of voicesOf(entry)) {
+      const chip = el("button", "voice-chip");
+      chip.type = "button";
+      chip.setAttribute("role", "radio");
+      chip.dataset.voice = voice.id;
+      chip.setAttribute("aria-checked", "false");
+      if (clips.urlFor(entry.id, language, voice.id)) {
+        chip.classList.add("has-clip");
+        chip.append(el("span", "voice-chip-play", "▶"), " ");
+      }
+      chip.append(voice.label);
+      chip.onclick = () => pickChip(chip, entry, voice);
+      group.append(chip);
+    }
+    return group;
   }
 
   /**
    * @param {Row} row
-   * @param {{ language: string, recommended: boolean, stored: boolean, time: string | null, current: Choice | undefined,
-   *   added: Choice | null | undefined, onUse: (choice: Choice) => void }} options `added` is a voice just saved
+   * @param {{ recommended: boolean, stored: boolean, time: string | null }} options
    */
-  function rowFor(row, { language, recommended, stored, time, current, added, onUse }) {
+  function rowFor(row, { recommended, stored, time }) {
     const { entry } = row;
     const li = el("li", "voice-row");
     li.dataset.model = entry.id;
@@ -157,84 +215,113 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
     ].filter(Boolean);
     if (notes.length > 0) {
       const p = el("p", "voice-notes small");
-      notes.forEach((note, i) => (i > 0 ? p.append(" · ", note) : p.append(note)));
+      notes.forEach((n, i) => (i > 0 ? p.append(" · ", n) : p.append(n)));
       li.append(p);
     }
-
-    const select = el("select", "voice-voice");
-    fillVoices(select, entry, language, ownVoices());
-    const selected = [added, current].find((c) => c?.modelId === entry.id && [...select.options].some((o) => o.value === c.voice));
-    if (selected) select.value = selected.voice;
-    const label = el("label", "", "Voice ");
-    label.append(select);
-    const use = button("voice-use", "Use this voice", () => {
-      const choice = { modelId: entry.id, voice: select.value };
-      close();
-      onUse(choice);
-    });
-    const sampleLine = el("p", "voice-sample muted small");
-    sampleLine.hidden = true;
-    const listenButton = button("voice-listen", "Listen", () =>
-      listenTo({ li, button: listenButton, line: sampleLine, entry, language, voice: select.value }));
-    const pick = el("div", "voice-pick");
-    pick.append(label, listenButton, use);
-    li.append(pick, sampleLine, ownLine(entry, language));
+    li.append(chipsFor(entry), ownLine(entry));
     return li;
   }
 
-  /** Makes the sample of the row's voice and plays it in the row; a second click while it works stops it. */
-  async function listenTo({ li, button, line, entry, language, voice }) {
-    if (sample && !sample.url && button.textContent === "Stop") {
-      stopSample();
-      line.textContent = "Stopped.";
+  const voicesOf = (entry) => {
+    const { builtIn, own } = voiceOptions(entry, language, ownVoices());
+    return [...builtIn, ...own];
+  };
+  const voiceLabel = (entry, voiceId) => voicesOf(entry).find((v) => v.id === voiceId)?.label ?? voiceId;
+
+  /** Marks the chip, then fills the bar for the chosen voice. */
+  function select(next) {
+    chosen = next;
+    for (const chip of list.querySelectorAll(".voice-chip")) {
+      const on = chip.closest(".voice-row").dataset.model === next?.modelId && chip.dataset.voice === next?.voice;
+      chip.setAttribute("aria-checked", String(on));
+    }
+    renderBar();
+  }
+
+  let barSeq = 0;
+  /** The bar's text and buttons for the chosen voice; the download size waits for the store. */
+  async function renderBar() {
+    const mine = ++barSeq;
+    const mode = shown?.mode;
+    const found = chosen && rowsById.get(chosen.modelId);
+    $("voice-chosen").textContent = found ? `Chosen: ${found.row.entry.name} · ${voiceLabel(found.row.entry, chosen.voice)}` : "";
+    primaryButton.textContent = mode === "new-book" ? "Start the audiobook" : "Use this voice";
+    primaryButton.disabled = !found;
+    const offered = mode === "text" ? !!found && !clipOf(chosen) : !!found && !!shown?.bookSample;
+    hear.hidden = !offered;
+    if (!sample) hear.textContent = hearLabel();
+    if (sample && !sample.chip) return;
+    note.textContent = "";
+    if (!found || (mode === "text" && !offered)) return;
+    const stored = await store.isStored(found.row.entry, found.row.entry.voices.some((v) => v.id === chosen.voice) ? chosen.voice : defaultVoice(found.row.entry, language)).catch(() => false);
+    if (mine !== barSeq || (sample && !sample.chip)) return;
+    note.textContent = stored ? "" : `First use downloads ${sizeText(filesFor(found.row.entry, chosen.voice))}`;
+  }
+
+  /** Makes the sample of the chosen voice and plays it; a second click while it works or plays stops it. */
+  async function hearChosen() {
+    if (sample && !sample.url && !sample.chip) {
+      // A sample that still works: the button waits for the job to end, so the next job finds the engine free.
+      sample.controller.abort();
+      note.textContent = "Stopped.";
+      hear.disabled = true;
       return;
     }
-    stopSample();
-    for (const other of list.querySelectorAll(".voice-listen")) {
-      other.disabled = other !== button;
-      if (other !== button) other.textContent = "Listen";
+    if (sample) {
+      stopSample();
+      note.textContent = "Stopped.";
+      return;
     }
-    list.querySelectorAll(".voice-sample").forEach((p) => { p.hidden = true; p.replaceChildren(); });
-    const mine = { controller: new AbortController(), url: null };
+    const found = rowsById.get(chosen?.modelId);
+    if (!found) return;
+    const { entry } = found.row;
+    const mine = { controller: new AbortController(), url: null, chip: null };
     sample = mine;
-    button.textContent = "Stop";
-    line.hidden = false;
-    line.textContent = "Starting.";
+    hear.textContent = "Stop";
+    note.textContent = "Starting.";
+    const run = shown.mode === "text" ? listen : shown.bookSample;
     try {
-      const { wav } = await listen({
-        entry, language, voice, signal: mine.controller.signal,
+      const { wav } = await run({
+        entry, language, voice: chosen.voice, signal: mine.controller.signal,
         onProgress: (progress) => {
           if (sample !== mine) return;
-          if (progress.phase === "model") line.textContent = modelLine(progress);
-          else if (progress.phase === "speech") line.textContent = "Making the sample.";
+          if (progress.phase === "model") note.textContent = modelLine(progress);
+          else if (progress.phase === "speech") note.textContent = "Making the sample.";
         },
       });
       if (sample !== mine) return;
       mine.url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
-      const audio = document.createElement("audio");
-      audio.className = "voice-audio";
-      audio.controls = true;
+      note.textContent = "";
       audio.src = mine.url;
-      line.replaceChildren(audio);
+      audio.onended = () => { if (sample === mine) stopSample(); };
       audio.play().catch(() => {});
     } catch (e) {
       if (sample !== mine) return;
-      line.textContent = e?.name === "AbortError" ? "Stopped." : (console.error(e), messageFor(e));
-      if (e?.name === "AbortError") sample = null;
+      note.textContent = e?.name === "AbortError" ? "Stopped." : (console.error(e), messageFor(e));
+      sample = null;
+      hear.textContent = hearLabel();
     } finally {
-      if ((sample === mine || sample === null) && list.contains(li)) {
-        button.textContent = "Listen";
-        for (const other of list.querySelectorAll(".voice-listen")) other.disabled = false;
-      }
+      hear.disabled = false;
     }
   }
+  hear.onclick = () => hearChosen();
+  primaryButton.onclick = () => {
+    if (!chosen || !shown) return;
+    const picked = chosen;
+    const { onUse } = shown;
+    close();
+    onUse(picked);
+  };
 
-  async function draw({ purpose, language, textLength, current, added, onUse }, mine) {
+  async function draw(mine) {
+    const { purpose, textLength } = shown;
     const { rows, recommendedId } = recommendFor({ purpose, language });
     const stored = await Promise.all(rows.map(({ entry }) => store.isStored(entry, defaultVoice(entry, language)).catch(() => false)));
     if (mine !== seq) return;
+    rowsById = new Map(rows.map((row, i) => [row.entry.id, { row, stored: stored[i] }]));
     if (rows.length === 0) {
       list.replaceChildren(el("li", "voice-none", `No voice on this ${word} speaks ${languageName(language)}.`));
+      select(null);
       return;
     }
     // No model is fast enough: the recommended one (the fastest) says how long the book takes.
@@ -242,25 +329,65 @@ export function createVoicePane({ catalogue, store, recommendFor, listen, ownVoi
     list.replaceChildren(...rows.map((row, i) => {
       const recommended = row.entry.id === recommendedId;
       const time = recommended && slow ? bookTime(conversionSeconds({ textLength, speed: row.speed })) : null;
-      return rowFor(row, { language, recommended, stored: stored[i], time, current, added, onUse });
+      return rowFor(row, { recommended, stored: stored[i], time });
     }));
+    // The voice stays when its model is drawn and has it; else the recommended row's default voice.
+    const has = (c) => c && rowsById.has(c.modelId) && voicesOf(rowsById.get(c.modelId).row.entry).some((v) => v.id === c.voice);
+    const first = rowsById.get(recommendedId) ?? rowsById.values().next().value;
+    select(has(chosen) ? chosen : { modelId: first.row.entry.id, voice: defaultVoice(first.row.entry, language) });
   }
+
+  languageSelect.onchange = async () => {
+    const mine = ++seq;
+    stopSample();
+    const next = languageSelect.value;
+    try {
+      const result = await shown.onLanguage(next);
+      if (mine !== seq) return;
+      language = result.language;
+      chosen = result.current;
+      languageSelect.value = primary(language);
+    } catch (e) {
+      console.error(e);
+      languageSelect.value = primary(language);
+    }
+    $("voice-for").textContent = `For a ${shown.purpose} in ${languageName(language)}`;
+    const drawing = ++seq;
+    draw(drawing).catch((e) => console.error(e));
+  };
 
   return {
     /**
-     * Shows the pane for a purpose and a language. `Use this voice` closes it, then calls `onUse`.
-     * @param {{ purpose: "book" | "text", language: string, textLength?: number, current?: Choice, onUse: (choice: Choice) => void }} options
+     * Shows the pane for a purpose and a language. The primary button closes it, then calls `onUse`.
+     * `mode` is "text" (Listen, Use this voice), "book" (Hear it read from your book, Use this voice) or "new-book" (Hear
+     * it read from your book, Start the audiobook, and a language list that `onLanguage` follows).
+     * @param {{ purpose: "book" | "text", language: string, textLength?: number, current?: Choice, onUse: (choice: Choice) => void,
+     *   mode?: "text" | "book" | "new-book", title?: string,
+     *   onLanguage?: (language: string) => Promise<{ language: string, current: Choice }>,
+     *   bookSample?: (input: { entry: ModelEntry, voice: string, signal: AbortSignal,
+     *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }> }} options
      */
     openVoicePane(options) {
       onOpen();
       stopSample();
       form.hide();
-      shown = options;
+      shown = { ...options, mode: options.mode ?? (options.purpose === "text" ? "text" : "book") };
+      language = options.language;
+      chosen = options.current ?? null;
       const mine = ++seq;
+      $("voice-title").textContent = options.title ?? "Choose a voice";
       $("voice-for").textContent = `For a ${options.purpose} in ${languageName(options.language)}`;
+      const withLanguage = shown.mode === "new-book" && !!options.onLanguage;
+      $("voice-language-field").hidden = !withLanguage;
+      if (withLanguage) {
+        fillLanguages(languageSelect, languagesFor(catalogue, deviceClass()));
+        languageSelect.value = primary(language);
+      }
+      note.textContent = "";
       list.replaceChildren();
       pane.hidden = false;
-      draw(options, mine).catch((e) => console.error(e));
+      renderBar();
+      draw(mine).catch((e) => console.error(e));
     },
     hide,
   };

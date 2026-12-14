@@ -3,7 +3,7 @@
 import { OMNI, openForm, openPane, ownLabels, saveAndBack } from "./stage-4-form.mjs";
 import { clickBook, removeBook, storedBook, tmpFile, waitForBookView, waitForReady } from "./book-helpers.mjs";
 import { js, openTextTool, poll, storageMb, waitForEnd } from "./helpers.mjs";
-import { row, visible } from "./stage-3-voices.mjs";
+import { chip, row, visible } from "./stage-3-voices.mjs";
 
 const GONE = "This voice is no longer available. Choose another voice.";
 const IN_USE = "In use. You can remove it when the job is done.";
@@ -121,8 +121,8 @@ export const manageVoiceChecks = [
       await waitForBookView(page, BOOK);
       // The book's own voice: the OmniVoice row of Choose a voice (open for the new book), with the described voice.
       await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(row(OMNI))})`, { timeout: 10_000, what: "the OmniVoice row" });
-      await page.choose(`${row(OMNI)} .voice-voice`, voiceId);
-      await page.click(`${row(OMNI)} .voice-use`);
+      await page.click(chip(OMNI, voiceId));
+      await page.click("#voice-primary");
       await poll(() => storedBook(page, BOOK), (b) => b?.modelId === OMNI && b.voice === voiceId, "the book with the own voice", 30_000);
       await waitForReady(page, BOOK, 10 * 60_000);
       const stored = await storedBook(page, BOOK);
@@ -170,8 +170,8 @@ export const manageVoiceChecks = [
       await makeVoice(ctx, "Idle voice");
       const busy = await makeVoice(ctx, "Busy voice");
       await openPane(page);
-      await page.choose(`${row(OMNI)} .voice-voice`, busy);
-      await page.click(`${row(OMNI)} .voice-use`);
+      await page.click(chip(OMNI, busy));
+      await page.click("#voice-primary");
       await page.fill("#text", LONG_TEXT);
       await page.click("#make");
       await page.click("#manage");

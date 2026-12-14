@@ -30,15 +30,14 @@ export async function openForm(page, model) {
   await page.waitFor(`${visible("own-voice")} && document.getElementById("voice-pane").hidden`, { timeout: 5_000, what: "the form" });
 }
 
-/** Saves the open form and waits for the pane; answers the select of the row with its value and selected label. */
+/** Saves the open form and waits for the pane; answers the selected chip of the row with its voice and label. */
 export async function saveAndBack(page, model) {
   await page.click("#own-save");
   await page.waitFor(`${visible("voice-pane")} && document.getElementById("own-voice").hidden &&
-    document.querySelector(${js(`${row(model)} .voice-voice`)})?.value.startsWith("own:")`, { timeout: 10_000, what: "the pane with the new voice" });
+    document.querySelector(${js(`${row(model)} .voice-chip[aria-checked="true"]`)})?.dataset.voice.startsWith("own:")`, { timeout: 10_000, what: "the pane with the new voice" });
   return page.eval(`(() => {
-    const select = document.querySelector(${js(`${row(model)} .voice-voice`)});
-    const option = select.selectedOptions[0];
-    return { value: select.value, label: option.textContent, group: option.parentElement.label ?? null };
+    const chip = document.querySelector(${js(`${row(model)} .voice-chip[aria-checked="true"]`)});
+    return { value: chip.dataset.voice, label: chip.textContent };
   })()`);
 }
 
@@ -48,9 +47,9 @@ const storedVoice = (page, optionId) => page.eval(`(async () => {
   return createVoiceStore({ storage: await createOpfsStorage() }).get(${js(optionId.slice("own:".length))});
 })()`);
 
-/** The own voices that a row's select lists, by label. */
+/** The own voices that a row's chips list, by label. */
 export const ownLabels = (page, model) =>
-  page.eval(`[...document.querySelectorAll(${js(`${row(model)} .voice-voice optgroup option`)})].map((o) => o.textContent)`);
+  page.eval(`[...document.querySelectorAll(${js(`${row(model)} .voice-chip[data-voice^="own:"]`)})].map((o) => o.textContent)`);
 
 /** The narration of `text` from the shelf, with the loudness of its WAV. */
 const narrationOf = (page, text) => page.eval(`(async () => {
@@ -112,13 +111,13 @@ export const formChecks = [
       await page.fill("#own-name", "Low voice");
       const chosen = await saveAndBack(page, OMNI);
       log(`the OmniVoice row: ${js(chosen)}`);
-      assert.deepEqual({ label: chosen.label, group: chosen.group }, { label: "Low voice", group: "Your voices" });
+      assert.equal(chosen.label, "Low voice");
       assert.ok(!(await ownLabels(page, POCKET)).includes("Low voice"), "PocketTTS lists a described voice");
       const meta = await storedVoice(page, chosen.value);
       assert.deepEqual({ name: meta?.name, kind: meta?.kind, description: meta?.description },
         { name: "Low voice", kind: "description", description: "male, elderly, low pitch" });
 
-      await page.click(`${row(OMNI)} .voice-use`);
+      await page.click("#voice-primary");
       assert.equal(await page.eval(`document.getElementById("voice").value`), chosen.value);
       await page.fill("#text", ONE_SENTENCE);
       await watchStatus(page);

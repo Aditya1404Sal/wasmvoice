@@ -6,7 +6,7 @@ import { closeIntro, js, poll } from "./helpers.mjs";
 import {
   chapterMark, clickBook, removeBook, shortBook, storedBook, tmpFile, waitForBookView, waitForReady, waitForStart,
 } from "./book-helpers.mjs";
-import { paneRows, row, storedChoice, visible } from "./stage-3-voices.mjs";
+import { chip, paneRows, row, storedChoice, visible } from "./stage-3-voices.mjs";
 
 const KOKORO = "kokoro-82m-q8";
 const SUPERTONIC = "supertonic-3-f16";
@@ -33,7 +33,7 @@ async function openBookPane(page) {
 
 /** @returns {Promise<Record<string, string[]>>} the voice ids of each row of the pane, by model id */
 const rowVoices = (page) => page.eval(`Object.fromEntries([...document.querySelectorAll("#voice-rows .voice-row")].map((li) =>
-  [li.dataset.model, [...li.querySelectorAll(".voice-voice option")].map((o) => o.value)]))`);
+  [li.dataset.model, [...li.querySelectorAll(".voice-chip")].map((c) => c.dataset.voice)]))`);
 
 /** @returns {Promise<string[]>} the voice ids of the book view's voice list */
 const bookVoices = (page) => page.eval(`[...document.querySelectorAll("#book-voice option")].map((o) => o.value)`);
@@ -80,8 +80,8 @@ export const bookChecks = [
     timeout: 420_000,
     async run({ page, assert, log }) {
       const dialogs = page.dialogs.length;
-      await page.choose(`${row(KOKORO)} .voice-voice`, "ff_siwis");
-      await page.click(`${row(KOKORO)} .voice-use`);
+      await page.click(chip(KOKORO, "ff_siwis"));
+      await page.click("#voice-primary");
       assert.equal(await page.eval(visible("books-pane")), true, "the pane did not close");
       // The book starts after a storage read: the choice is saved a moment after the click.
       assert.deepEqual(await poll(() => storedChoice(page, "book"), Boolean, "the saved choice"), { modelId: KOKORO, voice: "ff_siwis" });
@@ -134,7 +134,8 @@ export const bookChecks = [
       // Change voice is the way out: another model makes the book again, and the message goes.
       const dialogs = page.dialogs.length;
       await openBookPane(page);
-      await page.click(`${row(SUPERTONIC)} .voice-use`);
+      await page.click(chip(SUPERTONIC, "M1"));
+      await page.click("#voice-primary");
       await poll(() => storedBook(page, FRENCH), (b) => b?.modelId === SUPERTONIC, "the book on Supertonic 3", 30_000);
       assert.deepEqual(page.dialogs.slice(dialogs), [VOICE_QUESTION]);
       await page.waitFor(`document.getElementById("book-status").textContent === "" && document.getElementById("book-voice").value !== ""`,

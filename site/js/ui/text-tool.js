@@ -133,6 +133,7 @@ export function createTextTool({ catalogue, storage, ownVoices = () => [], recom
   };
   $("change-voice").onclick = () => openVoicePane({
     purpose: "text",
+    mode: "text",
     language: language.value,
     current: { modelId: entry.id, voice: voice.value },
     onUse: (picked) => {

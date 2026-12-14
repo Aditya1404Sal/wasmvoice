@@ -152,11 +152,17 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .voice-row p { margin: 0 0 4px; }
 .voice-name { font-weight: 600; }
 .voice-badge { margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.75rem; }
-.voice-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 6px; }
-.voice-pick select { margin-left: 6px; max-width: 16rem; }
-.voice-pick button { padding: 3px 10px; font-size: 0.85rem; }
-.voice-sample { margin-top: 6px; }
-.voice-audio { width: 100%; max-width: 360px; }
+.voice-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.voice-chip { min-height: 44px; padding: 6px 14px; border-radius: 22px; font-size: 0.9rem; }
+.voice-chip[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.voice-chip-play { font-size: 0.75rem; }
+.voice-bar { position: sticky; bottom: 0; padding: 10px 0; background: var(--panel); border-top: 1px solid var(--line); }
+/* While the pane is open the player flows below it, so the bar is the one fixed strip at the bottom. */
+.app:has(#voice-pane:not([hidden])) .player { position: static; }
+.voice-bar p { margin: 0 0 4px; }
+.voice-chosen { font-weight: 600; }
+.voice-bar-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.voice-bar-buttons button { min-height: 44px; }
 .voice-row .voice-own { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .voice-own button { padding: 3px 10px; font-size: 0.85rem; }
 

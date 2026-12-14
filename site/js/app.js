@@ -21,6 +21,7 @@ import { createManageView } from "./ui/manage-view.js";
 import { createPlayer } from "./ui/player.js";
 import { createIntro } from "./ui/intro.js";
 import { createVoicePane } from "./ui/voice-pane.js";
+import { loadClips } from "./voices/clips.js";
 import { deviceClass } from "./features.js";
 import { deviceKey, browserVersion } from "./device/device-result.js";
 import { createSpeedStore, speedOf } from "./device/speeds.js";
@@ -92,6 +93,7 @@ async function start() {
   const deps = { ensureModel, runEngine, encodeM4a, shelf, voiceStore };
   // The speeds of this device; until the score is known every speed is the reference speed.
   const speeds = await createSpeeds();
+  const clips = await loadClips();
   const intro = createIntro({
     catalogue, deviceClass: deviceClass(), device: speeds, storage: localStorage,
     jobRuns: () => queue.converting() !== null || work !== null,
@@ -140,7 +142,7 @@ async function start() {
   let current = "books";
   const hideTools = () => { for (const key of Object.keys(panes)) panes[key].hidden = true; };
   const voicePane = createVoicePane({
-    catalogue, store, recommendFor, listen, ownVoices: () => ownVoices, saveVoice,
+    catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice,
     onOpen: () => { manage.hide(); hideTools(); },
     onClose: () => showTool(current),
   });

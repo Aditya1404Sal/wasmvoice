@@ -4,7 +4,7 @@ import { closeIntro, js, poll, sleep } from "./helpers.mjs";
 import {
   DROP_ON, bookState, clickBook, removeBook, shortBook, startNewBook, stateOf, storedBook, tmpFile, waitForBookView, waitForStart,
 } from "./book-helpers.mjs";
-import { row, storedChoice, visible } from "./stage-3-voices.mjs";
+import { chip, row, storedChoice, visible } from "./stage-3-voices.mjs";
 
 const SUPERTONIC = "supertonic-3-f16";
 const ONE = "Choosing One";
@@ -70,11 +70,11 @@ export const chooseChecks = [
       // One drop of two files on the book pane.
       const files = [FIRST, SECOND].map((t) => ({ name: `${t.toLowerCase().replace(" ", "-")}.epub`, base64: Buffer.from(shortBook(t)).toString("base64") }));
       assert.deepEqual(await page.eval(DROP_ON("#books-pane", files)), { dragover: true, drop: true });
-      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(`${row(SUPERTONIC)} .voice-use`)})`,
+      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(`${row(SUPERTONIC)} .voice-chip`)})`,
         { timeout: 30_000, what: "the pane for the first book" });
       await waitForBookView(page, FIRST);
-      await page.choose(`${row(SUPERTONIC)} .voice-voice`, "F1");
-      await page.click(`${row(SUPERTONIC)} .voice-use`);
+      await page.click(chip(SUPERTONIC, "F1"));
+      await page.click("#voice-primary");
       await poll(() => storedBook(page, FIRST), (b) => b?.state !== "choosing", "the first book to start", 60_000);
       const first = await storedBook(page, FIRST);
       assert.deepEqual([first.modelId, first.voice], [SUPERTONIC, "F1"]);

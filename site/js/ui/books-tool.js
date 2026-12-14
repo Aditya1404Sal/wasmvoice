@@ -26,6 +26,7 @@ const $ = (id) => document.getElementById(id);
  *   storage: Storage,
  *   recommendFor: (input: { purpose: "book", language: string }) => { recommendedId: string | null },
  *   openVoicePane: (options: { purpose: "book", language: string, textLength?: number, current?: Choice, title?: string,
+ *     mode?: "book" | "new-book", onLanguage?: (language: string) => Promise<{ language: string, current: Choice }>,
  *     onUse: (choice: Choice) => void }) => void,
  *   fallback: Choice,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
@@ -200,8 +201,10 @@ export function createBooksTool({
       purpose: "book",
       language: item.language,
       textLength: item.textLength,
-      title: item.title,
+      title: `Choose a voice for "${item.title}"`,
       current: { modelId: item.modelId, voice: item.voice },
+      mode: "new-book",
+      onLanguage: (language) => chooseLanguage(id, language),
       onUse: (picked) => start(id, picked).catch(showError),
     });
   }
@@ -281,6 +284,15 @@ export function createBooksTool({
     await queue.restart(fresh.id, () => shelf.resetBook(fresh.id, { modelId, voice, language, chunkCounts: counts }));
   }
 
+  /** The pane's language list for a "choosing" book: the usual language change, then the book's new language and choice. */
+  async function chooseLanguage(id, language) {
+    const item = await shelf.get(id);
+    if (!item) throw new Error("The book is gone.");
+    await changeLanguage(item, language);
+    const fresh = await shelf.get(id);
+    return { language: fresh.language, current: { modelId: fresh.modelId, voice: fresh.voice } };
+  }
+
   /** A new language keeps the book's model when it speaks the language (and its voice when that does too); else pickModel. */
   async function changeLanguage(item, language) {
     const device = deviceClass();
@@ -297,6 +309,7 @@ export function createBooksTool({
   function chooseVoice(item) {
     openVoicePane({
       purpose: "book",
+      mode: "book",
       language: item.language,
       textLength: item.textLength,
       current: { modelId: item.modelId, voice: item.voice },

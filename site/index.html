@@ -93,10 +93,20 @@
   </main>
 
   <main id="voice-pane" class="tool" hidden>
-    <h2 class="pane-title">Choose a voice</h2>
+    <h2 id="voice-title" class="pane-title">Choose a voice</h2>
     <p id="voice-for" class="muted"></p>
+    <p id="voice-language-field" hidden><label>Language <select id="voice-language"></select></label></p>
     <ul id="voice-rows" class="voice-list"></ul>
-    <p><button id="voice-close" type="button">Close</button></p>
+    <div id="voice-bar" class="voice-bar">
+      <p id="voice-chosen" class="voice-chosen"></p>
+      <span id="voice-bar-note" class="muted small" role="status"></span>
+      <div class="voice-bar-buttons">
+        <button id="voice-hear" type="button" hidden>Listen</button>
+        <button id="voice-primary" class="primary" type="button">Use this voice</button>
+        <button id="voice-close" type="button">Close</button>
+      </div>
+      <audio id="voice-audio" hidden></audio>
+    </div>
   </main>
 
   <main id="own-voice" class="tool" hidden>

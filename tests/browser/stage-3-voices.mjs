@@ -8,6 +8,8 @@ const SUPERTONIC = "supertonic-3-f16";
 const PARAGRAPH = TEST_TEXT.split("\n\n")[0];
 
 export const row = (model) => `.voice-row[data-model=${js(model)}]`;
+/** The chip of a voice in a model's row. */
+export const chip = (model, voice) => `${row(model)} .voice-chip[data-voice=${js(voice)}]`;
 export const visible = (id) => `document.getElementById(${js(id)}).hidden === false`;
 
 /** @returns {Promise<{ model: string, name: string, badge: string, speed: string, size: string, languages: string, licence: string, text: string }[]>} */
@@ -70,8 +72,8 @@ export const voiceChecks = [
     timeout: 300_000,
     async run({ page, assert, log }) {
       await openPane(page);
-      await page.choose(`${row(KOKORO)} .voice-voice`, "af_bella");
-      await page.click(`${row(KOKORO)} .voice-use`);
+      await page.click(chip(KOKORO, "af_bella"));
+      await page.click("#voice-primary");
       assert.equal(await page.eval(visible("text-pane")), true, "the pane did not close");
       assert.equal(await page.text("#licence"), "Voice model: Kokoro (Apache-2.0)");
       assert.equal(await page.eval(`document.getElementById("voice").value`), "af_bella");
@@ -99,7 +101,7 @@ export const voiceChecks = [
       log(`Kokoro: ${kokoro.speed} · ${kokoro.size}`);
       assert.match(kokoro.speed, /^\d+(\.\d)?x real time \(measured\)$/);
       assert.equal(kokoro.size.endsWith(" · on this device"), true, kokoro.size);
-      assert.equal(await page.eval(`document.querySelector(${js(`${row(KOKORO)} .voice-voice`)}).value`), "af_bella", "the current voice is not selected");
+      assert.equal(await page.eval(`document.querySelector(${js(`${chip(KOKORO, "af_bella")}`)}).getAttribute("aria-checked")`), "true", "the current voice is not selected");
       await page.click("#voice-close");
     },
   },
@@ -130,19 +132,23 @@ export const voiceChecks = [
       const filesBefore = await files();
       const itemsBefore = await shelfRows(page);
       await openPane(page);
-      await page.choose(`${row(SUPERTONIC)} .voice-voice`, "M2");
-      await page.click(`${row(SUPERTONIC)} .voice-listen`);
-      assert.equal(await page.text(`${row(SUPERTONIC)} .voice-listen`), "Stop");
+      await page.click(chip(SUPERTONIC, "M2"));
+      assert.equal(await page.text("#voice-hear"), "Listen");
+      await page.click("#voice-hear");
+      assert.equal(await page.text("#voice-hear"), "Stop");
       const seen = await page.waitFor(`(() => {
-        const audio = document.querySelector(${js(`${row(SUPERTONIC)} audio`)});
+        const audio = document.getElementById("voice-audio");
         return audio && audio.currentTime > 0.2 && !audio.paused ? audio.currentTime : false;
       })()`, { timeout: 180_000, what: "the sample to play" });
       log(`the sample plays: currentTime ${Number(seen).toFixed(2)}`);
-      assert.equal(await page.text(`${row(SUPERTONIC)} .voice-listen`), "Listen");
+      // The bar's button stops a playing sample.
+      assert.equal(await page.text("#voice-hear"), "Stop");
+      await page.click("#voice-hear");
+      assert.equal(await page.text("#voice-hear"), "Listen");
       assert.deepEqual(await files(), filesBefore, "the sample left a file on the shelf");
       await page.click("#voice-close");
       assert.deepEqual((await shelfRows(page)).map((r) => r.title), itemsBefore.map((r) => r.title), "the shelf changed");
-      assert.equal(await page.eval(`document.querySelectorAll("#voice-rows audio").length`), 0);
+      assert.equal(await page.eval(`document.getElementById("voice-audio").getAttribute("src")`), null);
     },
   },
   {
@@ -150,12 +156,12 @@ export const voiceChecks = [
     timeout: 240_000,
     async run({ page, assert, log }) {
       await openPane(page);
-      const listen = `${row(SUPERTONIC)} .voice-listen`;
+      const listen = "#voice-hear";
       await page.click(listen);
       assert.equal(await page.text(listen), "Stop");
       await page.click(listen);
-      const line = await page.text(`${row(SUPERTONIC)} .voice-sample`);
-      log(`the row says ${js(line)}`);
+      const line = await page.text("#voice-bar-note");
+      log(`the bar says ${js(line)}`);
       await page.waitFor(`document.querySelector(${js(listen)}).textContent === "Listen"`, { timeout: 10_000, what: "the button to say Listen" });
       assert.doesNotMatch(line, /Making the sample|Getting the voice model/);
       assert.equal(line, "Stopped.");

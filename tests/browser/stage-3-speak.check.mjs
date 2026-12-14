@@ -8,7 +8,7 @@ import { defaultVoice } from "../../site/js/catalogue/catalogue.js";
 import { sampleFor } from "../../site/js/text/samples.js";
 import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
 import { READY, js, openTextTool, sleep, waitForEnd, watchStatus } from "./helpers.mjs";
-import { row } from "./stage-3-voices.mjs";
+import { chip, row } from "./stage-3-voices.mjs";
 
 const catalogue = JSON.parse(await readFile(new URL("../../site/catalogue.json", import.meta.url), "utf8"));
 /** OmniVoice speaks 648 languages; the check covers the three that the spec names. */
@@ -30,8 +30,8 @@ async function speak({ page, site, tmp, audioFacts }, { entry, language, voice }
   await page.click("#change-voice");
   await page.waitFor(`document.getElementById("voice-pane").hidden === false && !!document.querySelector(${js(row(entry.id))})`,
     { timeout: 10_000, what: `the ${entry.name} row for ${language}` });
-  await page.choose(`${row(entry.id)} .voice-voice`, voice);
-  await page.click(`${row(entry.id)} .voice-use`);
+  await page.click(chip(entry.id, voice));
+  await page.click("#voice-primary");
   const shown = await page.eval(`document.getElementById("voice").value`);
   if (shown !== voice) throw new Error(`the voice select shows ${shown}, expected ${voice}`);
 
