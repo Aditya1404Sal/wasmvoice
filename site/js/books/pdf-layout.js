@@ -1,5 +1,5 @@
 // Page texts rebuilt from the positions and fonts of pdf.js text content (lines, headings, listings, inline code, tables).
-import { looksLikeCode, markInline, markListing, markTable } from "../text/marks.js";
+import { looksLikeCode, markInline, markListing, markTable, stripMarks } from "../text/marks.js";
 
 const SAME_LINE = 0.45;
 const SPACE_GAP = 0.12;
@@ -22,6 +22,16 @@ const MONO_ADVANCE = 0.6;
 const CELL_GAP = 1.5;
 const CELL_ALIGN = 0.6;
 const TABLE_LINES = 3;
+// A run whose direction leans more than this (as a share of its length) is rotated.
+const TURNED = 0.05;
+// A word larger than this times the page's most common size never joins a line of smaller words.
+const BIG = 1.5;
+// The height of a capital letter as a share of its font size.
+const CAP_TOP = 0.8;
+// Lines with a second cell at one x that make a page in columns whatever the content order.
+const COLUMN_LINES = 8;
+// A line at most this times the body line spacing from a body line is body text (rule 6).
+const BODY_SPACING = 1.25;
 
 const MARKER = /^[\d*†‡,]+$/;
 // 1 to 4 digits, or a lower-case roman numeral up to 39.
@@ -35,9 +45,11 @@ const FOOTNOTE = /^Footnote (\d+)m(?=\p{Lu})/u;
  * One text line of a page. Pieces are runs of prose or of mono words, with their spaces; spaces sit in prose pieces.
  * `cells` are the line's parts between wide gaps (rule 12), only when there are 2 or more.
  * `proseChars` and `monoChars` count the characters of non-mono and mono words by size (rule 5).
+ * `alone` marks a rotated or vertical run: a line and a block of its own.
  * @typedef {{ text: string, mono: boolean }} Piece
  * @typedef {{ x: number, y: number, end: number, size: number, mono: boolean, oneFont: boolean, charWidth: number,
- *   pieces: Piece[], cells: { x: number, pieces: Piece[] }[], proseChars: [number, number][], monoChars: [number, number][] }} Line
+ *   pieces: Piece[], cells: { x: number, pieces: Piece[] }[], proseChars: [number, number][], monoChars: [number, number][],
+ *   alone?: boolean }} Line
  */
 
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -46,27 +58,38 @@ const mostCommon = (map) => [...map].reduce((best, e) => (e[1] > best[1] ? e : b
 const plainOf = (line) => line.pieces.map((p) => p.text).join("");
 const marked = (pieces) => pieces.map((p) => (p.mono ? markInline(p.text) : p.text)).join("");
 
-/** Rule 1: each run split into words; a word's x is its share of the run's width. */
+/**
+ * Rule 1: each run split into words; a word's x is its share of the run's width. A rotated or vertical run
+ * stays whole. `order` is the run's place in the content stream.
+ */
 function wordsOf({ items, styles }) {
   const words = [];
-  for (const item of items) {
-    if (typeof item.str !== "string" || !item.str) continue;
-    const [, , c, d, x, y] = item.transform;
+  const turned = [];
+  items.forEach((item, order) => {
+    const str = typeof item.str === "string" ? stripMarks(item.str) : "";
+    if (!str.trim()) return;
+    const [a, b, c, d, x, y] = item.transform;
     const size = Math.hypot(c, d);
     const mono = styles[item.fontName]?.fontFamily === "monospace";
-    const per = item.width / item.str.length;
-    for (const m of item.str.matchAll(/\S+/g)) {
-      words.push({ str: m[0], x: x + per * m.index, end: x + per * (m.index + m[0].length), y, size, mono, font: item.fontName });
+    const font = item.fontName;
+    if (item.dir === "ttb" || !(a > 0 && Math.abs(b) <= TURNED * a)) {
+      turned.push({ str: str.replace(/\s+/g, " ").trim(), x, end: x, y, size, mono, font, order });
+      return;
     }
-  }
-  return words;
+    const per = item.width / str.length;
+    for (const m of str.matchAll(/\S+/g)) {
+      words.push({ str: m[0], x: x + per * m.index, end: x + per * (m.index + m[0].length), y, size, mono, font, order });
+    }
+  });
+  return { words, turned };
 }
 
-/** Words as pieces: mono words next to each other are one piece. */
+/** Words as pieces: mono words next to each other are one piece. Words of one run always have their space. */
 function piecesOf(words) {
   const pieces = [];
   words.forEach((w, i) => {
-    const space = i > 0 && w.x - words[i - 1].end > SPACE_GAP * w.size ? " " : "";
+    const prev = words[i - 1];
+    const space = prev && (w.order === prev.order || w.x - prev.end > SPACE_GAP * w.size) ? " " : "";
     const last = pieces.at(-1);
     if (last?.mono === w.mono) last.text += space + w.str;
     else if (w.mono) {
@@ -77,8 +100,12 @@ function piecesOf(words) {
   return pieces;
 }
 
-/** Rules 3, 4 and 12: one line from its words, without footnote markers, and its cells. */
-function lineOf({ y, size, words }) {
+/** Rules 3, 4 and 12: one line from its words, without footnote markers, and its cells. Its size is that of most characters. */
+function lineOf({ words }) {
+  const chars = new Map();
+  for (const w of words) add(chars, round1(w.size), w.str.length);
+  const size = mostCommon(chars);
+  const { y } = words.find((w) => round1(w.size) === size);
   const kept = words
     .filter((w) => !(w.size < MARKER_SIZE * size && w.y > y + MARKER_RAISE * size && MARKER.test(w.str)))
     .sort((a, b) => a.x - b.x);
@@ -104,29 +131,97 @@ function lineOf({ y, size, words }) {
   };
 }
 
-/**
- * Rules 1-4 for one page: its lines, top to bottom, with their cells. Plain data, so the caller can drop the page's items.
- * @param {{ items: object[], styles: Record<string, { fontFamily?: string }> }} content from `page.getTextContent()`
- * @returns {Line[]}
- */
-export function pageLines(content) {
+/** Rule 3: words on one baseline are a group, top to bottom; `x` is the group's left edge. */
+function groupsOf(words) {
   const groups = [];
   let line = null;
-  for (const w of wordsOf(content).sort((a, b) => b.y - a.y || a.x - b.x)) {
+  for (const w of words.sort((a, b) => b.y - a.y || a.x - b.x)) {
     if (line && Math.abs(line.y - w.y) <= SAME_LINE * Math.max(line.size, w.size)) {
       line.words.push(w);
-      // The baseline is the y of the line's largest words.
+      line.x = Math.min(line.x, w.x);
+      // The baseline is the y of the group's largest words.
       if (w.size > line.size) Object.assign(line, { size: w.size, y: w.y });
-    } else groups.push((line = { y: w.y, size: w.size, words: [w] }));
+    } else groups.push((line = { x: w.x, y: w.y, size: w.size, words: [w] }));
   }
-  return groups.map(lineOf);
+  return groups;
+}
+
+const leftmost = (group) => group.words.reduce((a, b) => (b.x < a.x ? b : a));
+
+/**
+ * A drop cap (one or two letters) goes in front of the first word of the top line it spans; a space only when
+ * that line starts further right than the other lines it spans. Returns false when it spans no line.
+ */
+function placeDropCap(cap, groups) {
+  const [w] = cap.words;
+  if (cap.words.length !== 1 || !/^\p{L}{1,2}$/u.test(w.str)) return false;
+  const spanned = groups.filter((g) => g.y >= w.y - SAME_LINE * g.size && g.y <= w.y + CAP_TOP * w.size
+    && g.x >= w.end - SPACE_GAP * g.size);
+  if (!spanned.length) return false;
+  const top = spanned.reduce((a, b) => (b.y > a.y ? b : a));
+  const first = leftmost(top);
+  const below = spanned.filter((g) => g !== top).map((g) => g.x);
+  const space = below.length && first.x - Math.min(...below) > SPACE_GAP * first.size ? " " : "";
+  first.str = w.str + space + first.str;
+  return true;
+}
+
+/**
+ * A page in columns: most lines have a second cell at one x, and there are many such lines or the content stream
+ * reads one column before the next (other lines' runs come between a line's own runs).
+ */
+function inColumns(lines, groups) {
+  const starts = new Map();
+  for (const l of lines) if (l.cells.length > 1) add(starts, Math.round(l.cells[1].x), 1);
+  const x2 = mostCommon(starts);
+  const paired = lines.flatMap((l, i) => (l.cells.length > 1 && Math.abs(l.cells[1].x - x2) <= CELL_ALIGN * l.size ? [i] : []));
+  if (paired.length <= lines.length / 2) return false;
+  if (paired.length >= COLUMN_LINES) return true;
+  const lineOfRun = new Map();
+  groups.forEach((g, i) => g.words.forEach((w) => lineOfRun.set(w.order, i)));
+  const stretches = new Map();
+  let last = -1;
+  for (const order of [...lineOfRun.keys()].sort((a, b) => a - b)) {
+    const i = lineOfRun.get(order);
+    if (i !== last) add(stretches, i, 1);
+    last = i;
+  }
+  return paired.filter((i) => stretches.get(i) > 1).length > paired.length / 2;
+}
+
+/** The page as read before the layout rebuild: runs in content order, a line break at each line end. */
+function contentOrder(items) {
+  const raw = items.filter((i) => typeof i.str === "string").map((i) => stripMarks(i.str) + (i.hasEOL ? "\n" : "")).join("");
+  return raw.replace(/([a-z])-\n(?=[a-z])/g, "$1").replace(/ {2,}/g, " ").replace(/ ?\n ?/g, "\n").trim();
+}
+
+/**
+ * Rules 1-4 for one page: its lines, top to bottom, with their cells. Plain data, so the caller can drop the page's items.
+ * A word much larger than the page's text never joins a smaller line; rotated and vertical runs are lines of their own
+ * after the others. A page in columns, or of mostly rotated or vertical runs, is its text in content order instead.
+ * @param {{ items: object[], styles: Record<string, { fontFamily?: string }> }} content from `page.getTextContent()`
+ * @returns {Line[] | string}
+ */
+export function pageLines(content) {
+  const { words, turned } = wordsOf(content);
+  if (turned.length > new Set(words.map((w) => w.order)).size) return contentOrder(content.items);
+  const chars = new Map();
+  for (const w of words) add(chars, round1(w.size), w.str.length);
+  const limit = BIG * mostCommon(chars);
+  const big = (w) => w.size > limit;
+  const groups = groupsOf(words.filter((w) => !big(w)));
+  const bigGroups = groupsOf(words.filter(big)).filter((cap) => !placeDropCap(cap, groups));
+  const all = [...groups, ...bigGroups].sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines = all.map(lineOf);
+  if (inColumns(lines, all)) return contentOrder(content.items);
+  return [...lines, ...turned.map((w) => ({ ...lineOf({ words: [w] }), alone: true }))];
 }
 
 /**
  * Rule 6: headers, footers, page numbers and running titles at the page edges go; code lines stay.
- * The running-title test only acts outside the body band, so a label at the top of the body stays.
+ * A line larger than the body text, inside the body band, or at the normal spacing from a body line stays.
  */
-function dropRepeated(pages, isBodyLine) {
+function dropRepeated(pages, isBodyLine, bodySize) {
   const edges = pages.map((lines) => lines
     .filter((l, i) => !l.mono && (i < 2 || i >= lines.length - 2))
     .map((line) => {
@@ -151,18 +246,29 @@ function dropRepeated(pages, isBodyLine) {
   // so that titles on every page do not become the band's edge.
   const tops = new Map();
   const bottoms = new Map();
+  // The most common distance between two body lines next to each other.
+  const gaps = new Map();
+  const flagged = edges.map((page) => new Set(page.filter((e) => e.repeated || e.title).map((e) => e.line)));
+  const unflaggedBody = (l, p) => l && isBodyLine(l) && !flagged[p].has(l);
   pages.forEach((lines, p) => {
-    const flagged = new Set(edges[p].filter((e) => e.repeated || e.title).map((e) => e.line));
-    const bodyLines = lines.filter((l) => isBodyLine(l) && !flagged.has(l));
+    lines.forEach((l, i) => {
+      if (unflaggedBody(l, p) && unflaggedBody(lines[i - 1], p)) add(gaps, Math.round(lines[i - 1].y - l.y), 1);
+    });
+    const bodyLines = lines.filter((l) => unflaggedBody(l, p));
     if (!bodyLines.length) return;
     add(tops, Math.round(bodyLines[0].y), 1);
     add(bottoms, Math.round(bodyLines.at(-1).y), 1);
   });
   const top = mostCommon(tops);
   const bottom = mostCommon(bottoms);
-  const outsideBand = (line) => line.y > top + TITLE_HEIGHT || line.y < bottom - TITLE_HEIGHT;
+  const spacing = mostCommon(gaps);
+  const inBand = (line) => line.y <= top + TITLE_HEIGHT && line.y >= bottom - TITLE_HEIGHT;
+  // Body text: inside the band, or at the normal spacing from the body line next to it.
+  const isBody = (lines, i, p) => inBand(lines[i]) || [lines[i - 1], lines[i + 1]]
+    .some((n) => unflaggedBody(n, p) && Math.abs(n.y - lines[i].y) <= BODY_SPACING * spacing);
   return pages.map((lines, p) => {
-    const drop = new Set(edges[p].filter((e) => e.repeated || (e.title && outsideBand(e.line))).map((e) => e.line));
+    const drop = new Set(edges[p].filter((e) => (e.repeated || e.title) && round1(e.line.size) <= bodySize
+      && !isBody(lines, lines.indexOf(e.line), p)).map((e) => e.line));
     return lines.filter((l) => !drop.has(l));
   });
 }
@@ -178,7 +284,7 @@ function kindOf(line, body) {
 
 /** Rules 8 and 9: code lines in a row are one listing; prose splits at a gap, an indent or a footnote. */
 function startsBlock(line, kind, last) {
-  if (last?.kind !== kind) return true;
+  if (last?.kind !== kind || line.alone || last.lines.at(-1).alone) return true;
   if (kind === "code") return false;
   const prev = last.lines.at(-1);
   if (prev.y - line.y > PARAGRAPH_GAP * line.size) return true;
@@ -218,20 +324,25 @@ function blocksOf(lines, kindOfLine) {
 }
 
 /**
- * Rule 10: a page's last paragraph, also when small blocks follow it, takes the next page's first paragraph
- * when it goes on. It keeps its place, before those small blocks.
+ * Rule 10: a page's last paragraph, also when small blocks or rotated lines follow it, takes the next page's
+ * first paragraph when it goes on. It keeps its place, before those blocks.
  */
 function joinPages(pages) {
   let open = null;
   for (const blocks of pages) {
+    // A page kept in content order ends the paragraph.
+    if (!blocks) {
+      open = null;
+      continue;
+    }
     const first = blocks[0];
-    if (open && first?.kind === "paragraph"
+    if (open && first?.kind === "paragraph" && !first.lines[0].alone
       && (!PARAGRAPH_END.test(plainOf(open.lines.at(-1))) || /^\p{Ll}/u.test(plainOf(first.lines[0])))) {
       open.lines.push(...first.lines);
       blocks.shift();
     }
     // A page with only small blocks left keeps the paragraph open for the page after it.
-    const tail = blocks.findLast((b) => b.kind !== "small");
+    const tail = blocks.findLast((b) => b.kind !== "small" && !b.lines[0].alone);
     if (tail) open = tail.kind === "paragraph" ? tail : null;
   }
 }
@@ -313,23 +424,24 @@ const asProse = (line) => ({
 
 /**
  * Rules 5-12 over the whole book: one marked text per page, blocks separated by blank lines.
- * A paragraph that goes on over a page break belongs to the earlier page.
- * @param {Line[][]} pages each page's lines from `pageLines`
+ * A paragraph that goes on over a page break belongs to the earlier page. A page given as its text stays as it is.
+ * @param {(Line[] | string)[]} pages each page from `pageLines`
  * @returns {string[]}
  */
 export function pdfPageTexts(pages) {
-  const book = monoIsBody(pages) ? pages.map((lines) => lines.map(asProse)) : pages;
+  const laid = pages.map((page) => (typeof page === "string" ? [] : page));
+  const book = monoIsBody(laid) ? laid.map((lines) => lines.map(asProse)) : laid;
   const sizes = new Map();
   for (const lines of book) for (const line of lines) for (const [size, n] of line.proseChars) add(sizes, size, n);
   const body = mostCommon(sizes);
   const kindOfLine = (line) => kindOf(line, body);
-  const isBodyLine = (line) => kindOfLine(line) === "paragraph" && round1(line.size) === body;
-  const kept = dropRepeated(book, isBodyLine);
+  const isBodyLine = (line) => !line.alone && kindOfLine(line) === "paragraph" && round1(line.size) === body;
+  const kept = dropRepeated(book, isBodyLine, body);
   const widths = new Map();
   for (const lines of kept) for (const line of lines) if (isBodyLine(line)) add(widths, Math.round(line.end - line.x), 1);
   const bodyWidth = mostCommon(widths);
-  const blocks = kept.map((lines) => blocksOf(lines, kindOfLine));
+  const blocks = kept.map((lines, p) => (typeof pages[p] === "string" ? null : blocksOf(lines, kindOfLine)));
   joinPages(blocks);
   const render = (b) => (b.kind === "code" ? listing(b.lines) : b.kind === "table" ? table(b.lines) : prose(b, bodyWidth));
-  return blocks.map((page) => page.map(render).join("\n\n"));
+  return blocks.map((page, p) => (page ? page.map(render).join("\n\n") : pages[p]));
 }

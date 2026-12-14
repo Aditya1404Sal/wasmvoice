@@ -2,18 +2,24 @@ const esc = (s) => String(s).replace(/[\\()]/g, "\\$&");
 
 /**
  * A page's text content shaped like pdf.js `getTextContent()`: one item per run, in a sans or a mono font.
- * @param {{ str: string, x: number, y: number, size?: number, mono?: boolean, width?: number, rotate?: boolean }[]} runs
+ * `rotate` turns a run by 90 degrees, `angle` by any angle; `dir` and `eol` set the item's `dir` and `hasEOL`.
+ * @param {{ str: string, x: number, y: number, size?: number, mono?: boolean, width?: number, rotate?: boolean,
+ *   angle?: number, dir?: string, eol?: boolean }[]} runs
  * @returns {{ items: object[], styles: Record<string, { fontFamily: string }> }}
  */
 export function textContent(runs) {
-  const items = runs.map(({ str, x, y, size = 12, mono = false, width, rotate = false }) => ({
-    str,
-    transform: rotate ? [0, size, -size, 0, x, y] : [size, 0, 0, size, x, y],
-    width: width ?? str.length * size * (mono ? 0.6 : 0.5),
-    height: size,
-    fontName: mono ? "f_mono" : "f_sans",
-    hasEOL: false,
-  }));
+  const items = runs.map(({ str, x, y, size = 12, mono = false, width, rotate = false, angle = rotate ? 90 : 0, dir = "ltr", eol = false }) => {
+    const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)].map((n) => Math.round(n * 1e6) / 1e6);
+    return {
+      str,
+      dir,
+      transform: [size * cos, size * sin, -size * sin, size * cos, x, y],
+      width: width ?? str.length * size * (mono ? 0.6 : 0.5),
+      height: size,
+      fontName: mono ? "f_mono" : "f_sans",
+      hasEOL: eol,
+    };
+  });
   return { items, styles: { f_sans: { fontFamily: "sans-serif" }, f_mono: { fontFamily: "monospace" } } };
 }
 

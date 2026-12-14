@@ -159,6 +159,42 @@ test("a label at the top of the body on nearby pages stays", () => {
   for (const i of [9, 11, 13]) assert.ok(texts[i].startsWith(`EXERCISE 3.${i + 1}`));
 });
 
+// n full body lines from `top`, different on each page, with a page number at the foot.
+const fullPage = (i, n, extra = []) => textContent([
+  ...extra,
+  ...Array.from({ length: n }, (_, j) => ({ str: `Each full line of body text is as wide as the others ${tag(i)}${tag(j)}`, x: 50, y: 700 - 14 * j, width: 300 })),
+  { str: String(i + 1), x: 300, y: 40 },
+]);
+
+test("a running head of two lines close together goes", () => {
+  const contents = Array.from({ length: 10 }, (_, i) => textContent([
+    { str: "The Book of Trees", x: 50, y: 770 },
+    { str: String(i + 1), x: 50, y: 758 },
+    ...body(pageBody(i)),
+  ]));
+  assert.deepEqual(read(contents), contents.map((_, i) => pageBody(i).join(" ")));
+});
+
+test("a chapter heading larger than the body stays at a page edge", () => {
+  const texts = read(Array.from({ length: 40 }, (_, i) => fullPage(i, 20, i % 4 ? [] : [{ str: `Chapter ${i / 4 + 1}`, x: 50, y: 740, size: 18 }])));
+  assert.equal(texts.filter((t) => /^Chapter \d+\n\n/.test(t)).length, 10);
+});
+
+test("a chapter number alone at a page edge stays", () => {
+  const texts = read(Array.from({ length: 40 }, (_, i) => fullPage(i, 20, i % 8 ? [] : [{ str: String(i / 8 + 1), x: 300, y: 740, size: 18 }])));
+  for (const [page, number] of [[0, "1"], [8, "2"], [16, "3"]]) assert.ok(texts[page].startsWith(`${number}\n\n`), texts[page].slice(0, 20));
+});
+
+test("a body line of digits at normal spacing from the body stays", () => {
+  const texts = read([fullPage(0, 5, [{ str: "1984", x: 50, y: 630 }]), fullPage(1, 5), fullPage(2, 5)]);
+  assert.match(texts[0], /\bae 1984\b/);
+});
+
+test("first lines that differ only in a number stay", () => {
+  const all = read(Array.from({ length: 12 }, (_, i) => fullPage(i, 20, [{ str: `Day ${i + 1}`, x: 50, y: 714 }]))).join(" ");
+  for (let n = 1; n <= 12; n++) assert.match(all, new RegExp(`\\bDay ${n}\\b`));
+});
+
 test("a code line at a page edge stays", () => {
   const contents = Array.from({ length: 10 }, (_, i) => textContent([
     ...body([`Code for page ${tag(i)} is below.`]),
@@ -411,6 +447,104 @@ test("rotated text is kept", () => {
   const [page] = read([textContent([{ str: "Body words.", x: 50, y: 700 }, { str: "Draft copy", x: 590, y: 400, rotate: true }])]);
   assert.ok(page.includes("Body words."));
   assert.ok(page.includes("Draft copy"));
+});
+
+// The opening lines of a chapter that starts with a drop cap.
+const OPENING = ["he morning was cold and the road was empty,", "so she walked on to the old mill by the river", "and sat down there to wait for the others."];
+
+test("a drop cap goes in front of the first word of the top line it spans", () => {
+  const two = textContent([
+    { str: "T", x: 50, y: 686, size: 28, width: 17 },
+    { str: OPENING[0], x: 70, y: 700, width: 280 },
+    { str: OPENING[1], x: 70, y: 686, width: 280 },
+    { str: OPENING[2], x: 50, y: 672, width: 300 },
+  ]);
+  assert.deepEqual(read([two]), [`T${OPENING.join(" ")}`]);
+  const three = textContent([
+    { str: "T", x: 50, y: 672, size: 40, width: 24 },
+    ...OPENING.map((str, i) => ({ str, x: 78, y: 700 - 14 * i, width: 272 })),
+    { str: "Then the bell rang in the tower of the old church.", x: 50, y: 658, width: 300 },
+  ]);
+  assert.deepEqual(read([three]), [`T${OPENING.join(" ")} Then the bell rang in the tower of the old church.`]);
+});
+
+test("a drop cap that is a whole word keeps its space", () => {
+  const page = textContent([
+    { str: "A", x: 50, y: 686, size: 28, width: 17 },
+    { str: "long time ago the road was empty,", x: 73, y: 700, width: 277 },
+    { str: OPENING[1], x: 70, y: 686, width: 280 },
+    { str: OPENING[2], x: 50, y: 672, width: 300 },
+  ]);
+  assert.deepEqual(read([page]), [`A long time ago the road was empty, ${OPENING.slice(1).join(" ")}`]);
+});
+
+test("a diagonal watermark is a line of its own after the page's lines", () => {
+  const lines = Array.from({ length: 12 }, (_, j) => `Body line ${tag(j)} of the page has these words in it`);
+  const page = textContent([...body(lines, { width: 300 }), { str: "Licensed to a reader", x: 120, y: 610, size: 48, angle: 45, width: 420 }]);
+  assert.deepEqual(read([page]), [`${lines.join(" ")}\n\nLicensed to a reader`]);
+});
+
+test("rotated margin text is a line of its own after the page's lines", () => {
+  const full = Array(20).fill("Each full line of body text is as wide as the others");
+  const page = textContent([...body(full, { width: 300 }), { str: "preprint, draft 3 of the notes", x: 20, y: 560, size: 20, rotate: true }]);
+  assert.deepEqual(read([page]), [`${full.join(" ")}\n\npreprint, draft 3 of the notes`]);
+});
+
+test("a line's size is the size of most of its characters", () => {
+  const runs = [
+    ...body(lead),
+    { str: "Then call", x: 50, y: 712 },
+    { str: "fetch()", x: 110, y: 712, size: 14, mono: true },
+    { str: "on the list of items.", x: 175, y: 712 },
+  ];
+  assert.deepEqual(read([textContent(runs)]), [`${text} Then call ${I("fetch()")} on the list of items.`]);
+});
+
+test("the words of one run keep their spaces when the run has no width", () => {
+  assert.deepEqual(read([textContent([{ str: "three plain words", x: 50, y: 700, width: 0 }])]), ["three plain words"]);
+});
+
+// A column of lines at x, 12 units apart; each run ends a line.
+const column = (name, x, n = 6) =>
+  Array.from({ length: n }, (_, j) => ({ str: `${name}${j + 1} words of this column line`, x, y: 700 - 12 * j, size: 10, width: 220, eol: true }));
+
+test("a page in two columns keeps the content order", () => {
+  const left = column("L", 50);
+  left[2].str = "L3 words of this exam-";
+  left[3].str = "ple in the left column";
+  const right = column("R", 320);
+  const before = textContent(body([first, "and it carries on over the"], { width: 300 }));
+  assert.deepEqual(read([before, textContent([...left, ...right])]), [
+    `${first} and it carries on over the`,
+    [...left, ...right].map((r) => r.str).join("\n").replace("exam-\nple", "example"),
+  ]);
+});
+
+test("vertical text keeps the content order", () => {
+  const lines = ["一行目の文です。", "二行目の文です。", "三行目の文です。", "四行目の文です。"];
+  const page = textContent(lines.map((str, i) => ({ str, x: 500 - 20 * i, y: 740, width: 12, dir: "ttb", eol: true })));
+  assert.deepEqual(read([page]), [lines.join("\n")]);
+});
+
+test("a two-column index in a programming book is not a table", () => {
+  const left = ["abstraction 4, 12", "algebra 44", "applicative 205", "arrays 31, 33", "branching 19", "closures 22", "combinators 78", "currying 27"];
+  const right = ["folds 38", "functors 187", "generators 126", "handlers 229", "laziness 64", "monads 199", "monoids 175", "parsers 146"];
+  // Runs in row order, with the space runs a PDF has between them.
+  const index = textContent([
+    { str: "Index", x: 50, y: 760, size: 16, eol: true },
+    ...left.flatMap((str, j) => [
+      { str, x: 50, y: 730 - 12 * j, size: 9 },
+      { str: " ", x: 200, y: 730 - 12 * j, size: 9 },
+      { str: right[j], x: 320, y: 730 - 12 * j, size: 9, eol: true },
+    ]),
+  ]);
+  assert.equal(pdfBook([...CODE_PAGES, index])[3], ["Index", ...left.map((l, j) => `${l} ${right[j]}`)].join("\n"));
+});
+
+test("private-use characters in the PDF text are removed", () => {
+  const runs = [{ str: "An ornament \uE000 marks this line,", x: 50, y: 700 }, { str: "and a \uE004 table mark too.", x: 50, y: 686 }];
+  assert.deepEqual(read([textContent(runs)]), ["An ornament marks this line, and a table mark too."]);
+  assert.deepEqual(read([textContent([{ str: "縦の\uE002文です。", x: 500, y: 740, width: 12, dir: "ttb", eol: true }])]), ["縦の文です。"]);
 });
 
 test("a page with no text is empty", () => {
