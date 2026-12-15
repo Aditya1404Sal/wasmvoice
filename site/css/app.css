@@ -236,17 +236,18 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
   box-shadow: inset 6px 0 0 var(--spine), 0 2px 6px var(--shadow);
 }
 .cloth-cover { container-type: inline-size; }
-/* The longest word (--cloth-chars, from cover.js) fits on one line: a long word makes the title smaller. */
+/* The longest word (--cloth-chars, from cover.js) fits on one line: a long word makes the title smaller, down to 9 px,
+   and a longer one breaks. */
 .cloth-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 6;
   overflow: hidden;
-  font-size: min(14px, calc(100cqi / (var(--cloth-chars, 8) * 0.78)));
+  font-size: max(9px, min(14px, calc(100cqi / (var(--cloth-chars, 8) * 0.78))));
   line-height: 1.15;
   letter-spacing: 1px;
   text-transform: uppercase;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 .cloth-rule { flex: none; width: 24px; margin: 8px 0; border-top: 1px solid var(--cloth-rule); }
 .cloth-author { font-size: 11px; font-style: italic; overflow-wrap: anywhere; }
@@ -254,7 +255,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .item.selected .cloth-cover { box-shadow: inset 6px 0 0 var(--spine), 0 2px 6px var(--shadow), 0 0 0 2px var(--bg), 0 0 0 5px var(--accent); }
 .cover-book { width: 150px; border-radius: 4px 8px 8px 4px; box-shadow: 0 10px 24px var(--shadow); }
 .cloth-cover.cover-book { padding: 16px; box-shadow: inset 9px 0 0 var(--spine), 0 10px 24px var(--shadow); }
-.cover-book .cloth-title { font-size: min(21px, calc(100cqi / (var(--cloth-chars, 8) * 0.8))); letter-spacing: 1.5px; }
+.cover-book .cloth-title { font-size: max(9px, min(21px, calc(100cqi / (var(--cloth-chars, 8) * 0.8)))); letter-spacing: 1.5px; }
 .cover-book .cloth-rule { width: 34px; margin: 12px 0; }
 .cover-book .cloth-author { font-size: 14px; }
 

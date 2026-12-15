@@ -50,7 +50,8 @@ export function coverElement({ title, author = "", imageUrl = null, size }) {
   div.style.setProperty("--cloth", cloth);
   div.style.setProperty("--cloth-ink", ink);
   div.style.setProperty("--cloth-rule", rule);
-  div.style.setProperty("--cloth-chars", String(Math.max(4, ...title.split(/\s+/).map((word) => [...word].length))));
+  // A file name as a title joins its words with "_" or "-": they count as separate words.
+  div.style.setProperty("--cloth-chars", String(Math.max(4, ...title.split(/[\s_-]+/).map((word) => [...word].length))));
   div.append(span("cloth-title", title), span("cloth-rule"));
   if (author) div.append(span("cloth-author", author));
   return div;

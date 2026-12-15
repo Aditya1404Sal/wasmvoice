@@ -18,6 +18,24 @@ const BACKGROUND = `getComputedStyle(document.body).backgroundColor`;
 const shelfRow = (title) =>
   `[...document.querySelectorAll("#books-list .item")].find((li) => li.querySelector(".item-title").textContent === ${js(title)})`;
 
+/** Titles that come from a file name: one long word joined by `_` or `-`. */
+const FILE_NAME_TITLES = ["the_time_machine", "programming-in-scala-5th-edition"];
+
+/** Page code: each shown cloth cover with this title, its title's font size and whether the title's box stays inside the cover. */
+const clothTitles = (title) => `[...document.querySelectorAll(".cloth-cover")]
+  .filter((cover) => cover.getClientRects().length > 0 && cover.querySelector(".cloth-title")?.textContent === ${js(title)})
+  .map((cover) => {
+    const text = cover.querySelector(".cloth-title");
+    const outer = cover.getBoundingClientRect();
+    const inner = text.getBoundingClientRect();
+    return {
+      where: cover.closest("#book-cover") ? "book view" : "shelf",
+      size: parseFloat(getComputedStyle(text).fontSize),
+      inside: inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5 && inner.top >= outer.top - 0.5 &&
+        inner.bottom <= outer.bottom + 0.5 && text.scrollWidth <= text.clientWidth,
+    };
+  })`;
+
 /** Page code: the visible controls under the elements with these ids, and those under 44 px high. */
 const controls = (ids) => `(() => {
   const small = [];
@@ -176,6 +194,40 @@ export const lookChecks = [
       await page.send("Emulation.setEmulatedMedia", { features: [] });
       await page.send("Emulation.clearDeviceMetricsOverride", {});
       for (const title of [READY, CHOOSING]) await removeBook(page, title);
+    },
+  },
+  {
+    name: "cloth titles from file names",
+    timeout: 120_000,
+    async run({ page, site, tmp, assert, log }) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+      await page.goto(site);
+      await closeIntro(page);
+      for (const [i, title] of FILE_NAME_TITLES.entries()) {
+        await page.setFiles("#book-file", [await tmpFile(tmp, `file-name-${i}.epub`, shortBook(title))]);
+        await closeChoosePane(page, title);
+      }
+      try {
+        for (const width of [1280, 390]) {
+          await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+          await page.waitFor(`innerWidth === ${width}`, { timeout: 5000, what: `a ${width} px layout` });
+          for (const title of FILE_NAME_TITLES) {
+            // The shelf shows both covers; the book view shows the selected one, on a computer only.
+            await clickBook(page, title);
+            await waitForBookView(page, title);
+            const covers = await page.eval(clothTitles(title));
+            for (const c of covers) log(`${width} px, ${title}, ${c.where}: ${c.size.toFixed(1)} px, inside: ${c.inside}`);
+            assert.equal(covers.length, width > 640 ? 2 : 1, `${width} px, ${title}: the cloth covers shown`);
+            for (const c of covers) {
+              assert.ok(c.size >= 9, `${width} px, ${title}, ${c.where}: the title is ${c.size.toFixed(1)} px`);
+              assert.ok(c.inside, `${width} px, ${title}, ${c.where}: the title runs outside its cover`);
+            }
+          }
+        }
+      } finally {
+        await page.send("Emulation.clearDeviceMetricsOverride", {});
+        for (const title of FILE_NAME_TITLES) await removeBook(page, title);
+      }
     },
   },
 ];
