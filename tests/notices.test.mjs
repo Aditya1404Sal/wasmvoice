@@ -8,7 +8,8 @@ const root = new URL("../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
 const cat = JSON.parse(read("site/catalogue.json"));
 const pages = { notices: read("site/notices.html"), privacy: read("site/privacy.html") };
-const served = new Set([...SOURCE_FILES.map((f) => "/" + f.as), "/" + SOURCE_INDEX]);
+// The files the deploy folder adds, and the AAC encoder that engine/aac/build.sh writes into site/.
+const served = new Set([...SOURCE_FILES.map((f) => "/" + f.as), "/" + SOURCE_INDEX, "/codec/aac/aac.js", "/codec/aac/aac.wasm"]);
 
 /** @returns {string} the notices section that lists the parts inside the engine files */
 const partsSection = () => pages.notices.split('<h2 id="parts">')[1]?.split("<h2")[0] ?? "";

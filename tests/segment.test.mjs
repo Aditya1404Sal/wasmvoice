@@ -8,6 +8,7 @@ import { packSegment, unpackSegment, joinSegmentBytes } from "../site/js/audio/s
 import { createSegmentEncoder } from "../site/js/audio/segment-encode.js";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
 import { encodeWav, parseWav } from "../site/js/audio/wav.js";
+import { NO_AAC } from "./helpers/built.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
 const createEncoder = (options) => createAacEncoder({ ...options, loadModule });
@@ -81,14 +82,14 @@ test("segments with different configs are refused", () => {
   assert.throws(() => joinSegmentBytes([], { sampleRate: 24000 }), RangeError);
 });
 
-test("the segment encoder refuses another sample rate and stereo", async () => {
+test("the segment encoder refuses another sample rate and stereo", { skip: NO_AAC }, async () => {
   const enc = await createSegmentEncoder({ sampleRate: 24000, createEncoder });
   assert.throws(() => enc.pushWav(wavOf(44100, 0.1)), RangeError);
   assert.throws(() => enc.pushWav(wavOf(24000, 0.1, 2)), RangeError);
   enc.close();
 });
 
-test("samples count the speech and the silence", async () => {
+test("samples count the speech and the silence", { skip: NO_AAC }, async () => {
   const enc = await createSegmentEncoder({ sampleRate: 24000, createEncoder });
   enc.pushWav(wavOf(24000, 1));
   enc.pushSilence(3600);
@@ -99,7 +100,7 @@ test("samples count the speech and the silence", async () => {
   assert.ok(seg.frames.length >= Math.ceil(seg.samples / 1024));
 });
 
-test("macOS decodes a chapter joined from two segments to its length", { skip: !hasAfconvert }, async () => {
+test("macOS decodes a chapter joined from two segments to its length", { skip: NO_AAC || !hasAfconvert }, async () => {
   const make = async () => {
     const enc = await createSegmentEncoder({ sampleRate: 24000, createEncoder });
     enc.pushWav(wavOf(24000, 0.5));

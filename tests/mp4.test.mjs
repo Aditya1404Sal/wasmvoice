@@ -9,6 +9,7 @@ import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
 import { encodeWav, parseWav } from "../site/js/audio/wav.js";
 import { splitAdts } from "./helpers/adts.mjs";
 import { boxes, find, fourcc, u32, u64 } from "./helpers/mp4-boxes.mjs";
+import { NO_AAC } from "./helpers/built.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
 const hasAfconvert = existsSync("/usr/bin/afconvert") && existsSync("/usr/bin/afinfo");
@@ -131,7 +132,7 @@ function bestOffset(input, decoded, limit = 3000) {
   return best;
 }
 
-test("macOS plays a file made with our encoder from its first sample", { skip: !hasAfconvert }, async () => {
+test("macOS plays a file made with our encoder from its first sample", { skip: NO_AAC || !hasAfconvert }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "mp4-"));
   try {
     const pcm = noise(48000);

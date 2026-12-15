@@ -7,6 +7,7 @@ import { audioFacts, SILENCE_RMS } from "../tools/browser/audio-check.mjs";
 import { pcmToM4a } from "../site/js/audio/m4a-encode.js";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
 import { encodeWav } from "../site/js/audio/wav.js";
+import { NO_AAC } from "./helpers/built.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
 const createEncoder = (options) => createAacEncoder({ ...options, loadModule });
@@ -31,7 +32,7 @@ async function withFile(name, bytes, body) {
   }
 }
 
-test("audioFacts of an M4A tone", { skip: !hasAfconvert }, async () => {
+test("audioFacts of an M4A tone", { skip: NO_AAC || !hasAfconvert }, async () => {
   const { m4a } = await pcmToM4a({ sampleRate: 24000, pcm: tone(24000, 1), title: "tone", createEncoder });
   await withFile("tone.m4a", m4a, async (m4aPath) => {
     const facts = await audioFacts(m4aPath);

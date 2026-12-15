@@ -13,6 +13,7 @@ import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
 import { encodeWav } from "../site/js/audio/wav.js";
 import { audioFacts, SILENCE_RMS } from "../tools/browser/audio-check.mjs";
 import { boxes, childrenOf, find, fourcc, u32, u64 } from "./helpers/mp4-boxes.mjs";
+import { NO_AAC } from "./helpers/built.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
 const createEncoder = (options) => createAacEncoder({ ...options, loadModule });
@@ -257,7 +258,7 @@ async function realBook() {
   return real;
 }
 
-test("macOS reads the M4B with its length", { skip: !hasAfconvert }, async () => {
+test("macOS reads the M4B with its length", { skip: NO_AAC || !hasAfconvert }, async () => {
   const { path, D } = await realBook();
   const info = execFileSync("afinfo", [path]).toString();
   const seconds = Number(/estimated duration: ([0-9.]+)/.exec(info)[1]);
@@ -268,7 +269,7 @@ test("macOS reads the M4B with its length", { skip: !hasAfconvert }, async () =>
   assert.ok(facts.rms > SILENCE_RMS, `rms ${facts.rms}`);
 });
 
-test("AVFoundation shows the chapter titles and times", { skip: !hasSwift }, async () => {
+test("AVFoundation shows the chapter titles and times", { skip: NO_AAC || !hasSwift }, async () => {
   const { path, s1 } = await realBook();
   const out = execFileSync("/usr/bin/swift", [READ_CHAPTERS, path], { timeout: 120_000 }).toString();
   const list = out.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));

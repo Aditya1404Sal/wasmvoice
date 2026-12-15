@@ -8,6 +8,24 @@ wasmvoice is a static website that makes speech in the browser. The text-to-spee
 
 It serves `site/` on `127.0.0.1` with the cross-origin isolation headers. With `--mirror`, the URL `/hf-mirror/<path>` serves `<dir>/<path>`. With `--staged`, it serves the deploy folder `.deploy/site` instead (make it with `node deploy/stage-site.mjs test`): only that folder has the `/source/` files and the Kokoro README that the notices link to.
 
+## Build the engine
+
+The engine files (`site/engine/<family>/`) and the AAC encoder (`site/codec/aac/aac.js` and `aac.wasm`) are not in git. Without them, `npm test` skips the tests that need them and says why. To build them on a Mac:
+
+1. Emscripten, with emsdk in `.toolchain/emsdk`. The scripts use Python at `/opt/homebrew/bin/python3.14` (Emscripten needs 3.10 or newer) and CMake.
+
+        git clone https://github.com/emscripten-core/emsdk.git .toolchain/emsdk
+        cd .toolchain/emsdk && EMSDK_PYTHON=/opt/homebrew/bin/python3.14 ./emsdk install 6.0.13 && EMSDK_PYTHON=/opt/homebrew/bin/python3.14 ./emsdk activate 6.0.13; cd -
+
+2. audio.cpp at the commit that `engine/families.json` pins, in `engine/.src/audio.cpp`:
+
+        git init engine/.src/audio.cpp
+        git -C engine/.src/audio.cpp fetch --depth 1 https://github.com/0xShug0/audio.cpp.git 5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222
+        git -C engine/.src/audio.cpp checkout FETCH_HEAD
+
+3. `engine/build.sh all` builds the four engine families into `site/engine/` (or one family: `engine/build.sh kokoro_tts`). It stops when the toolchain or the source is missing, or when their versions differ from `engine/families.json`. Then `node tools/check-engine-sizes.mjs` checks that every engine file is below 25 MiB.
+4. `engine/aac/build.sh` fetches FFmpeg at the tag that `engine/aac/ffmpeg.json` pins and builds `site/codec/aac/`.
+
 ## Run the tests
 
     npm test

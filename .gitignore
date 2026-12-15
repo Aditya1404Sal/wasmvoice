@@ -11,3 +11,4 @@ site/codec/aac/aac.wasm
 .browser-report/
 .deploy/
 deploy/.wrangler/
+/a.out.*

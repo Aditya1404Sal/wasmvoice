@@ -7,10 +7,21 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 export EMSDK_PYTHON=/opt/homebrew/bin/python3.14
+stop() { echo "engine/build.sh: $1 (see \"Build the engine\" in README.md)" >&2; exit 1; }
+pin() { node -e 'console.log(process.argv[1].split(".").reduce((o, k) => o[k], JSON.parse(require("fs").readFileSync("engine/families.json","utf8"))))' "$1"; }
+
+[ -f .toolchain/emsdk/emsdk_env.sh ] || stop "the toolchain is missing: .toolchain/emsdk/emsdk_env.sh"
 # shellcheck disable=SC1091
-source .toolchain/emsdk/emsdk_env.sh >/dev/null 2>&1
+source .toolchain/emsdk/emsdk_env.sh >/dev/null 2>&1 || stop "sourcing .toolchain/emsdk/emsdk_env.sh failed"
+command -v emcc >/dev/null || stop "emcc is not on the PATH after .toolchain/emsdk/emsdk_env.sh"
+# The first x.y.z of the first line: "emcc (Emscripten ...) 6.0.13 (<commit>)".
+emcc_version="$({ emcc --version 2>/dev/null || true; } | node -e 'console.log(/\d+\.\d+\.\d+/.exec(require("fs").readFileSync(0, "utf8").split("\n")[0])?.[0] ?? "unknown")')"
+[ "$emcc_version" = "$(pin emscripten)" ] || stop "emcc is $emcc_version; engine/families.json pins $(pin emscripten)"
 
 SRC="$ROOT/engine/.src/audio.cpp"
+[ -d "$SRC" ] || stop "engine/.src/audio.cpp is missing"
+commit="$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo "no git commit")"
+[ "$commit" = "$(pin audioCpp.commit)" ] || stop "engine/.src/audio.cpp is at $commit; engine/families.json pins $(pin audioCpp.commit)"
 # Source paths (__FILE__) in the engine files start with /wasmvoice, not with this machine's path.
 # The C flags also reach the eSpeak-ng build: audio.cpp's espeak_static.cmake forwards them.
 MAP="-ffile-prefix-map=$ROOT=/wasmvoice"
@@ -71,9 +82,11 @@ build_family() {
     for (let i = buf.indexOf(from); i !== -1; i = buf.indexOf(from, i + to.length)) to.copy(buf, i);
     fs.writeFileSync(file, buf);
   ' "$out/audiocpp_cli.wasm" "$ROOT"
-  if LC_ALL=C grep -l -a -F "$ROOT" "$out"/*; then echo "the files above hold $ROOT" >&2; exit 1; fi
+  # Any Mac home path, not only this one. The script is served at /source/, so the text is built here.
+  local home="/Users"
+  if LC_ALL=C grep -l -a -F -e "$ROOT" -e "$home/" "$out"/*; then echo "the files above hold $ROOT or a path under $home" >&2; exit 1; fi
   for f in "$out"/*; do
-    printf '%s  %s bytes\n' "$f" "$(stat -f %z "$f")"
+    printf '%s  %s bytes\n' "$f" "$(wc -c < "$f" | tr -d ' ')"
   done
 }
 

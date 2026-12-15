@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pcmToM4a } from "../site/js/audio/m4a-encode.js";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
 import { aacBitrate } from "../site/js/audio/bitrate.js";
+import { NO_AAC } from "./helpers/built.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
 const createEncoder = (options) => createAacEncoder({ ...options, loadModule });
@@ -33,10 +34,10 @@ async function checkWithAfinfo(sampleRate) {
   }
 }
 
-test("macOS reads the M4A that we make at 24000 Hz", { skip: !hasAfinfo }, () => checkWithAfinfo(24000));
-test("the same at 44100 Hz", { skip: !hasAfinfo }, () => checkWithAfinfo(44100));
+test("macOS reads the M4A that we make at 24000 Hz", { skip: NO_AAC || !hasAfinfo }, () => checkWithAfinfo(24000));
+test("the same at 44100 Hz", { skip: NO_AAC || !hasAfinfo }, () => checkWithAfinfo(44100));
 
-test("seconds is the PCM length divided by the sample rate", async () => {
+test("seconds is the PCM length divided by the sample rate", { skip: NO_AAC }, async () => {
   const { seconds, m4a } = await pcmToM4a({ sampleRate: 24000, pcm: tone(24000, 1.5), createEncoder });
   assert.equal(seconds, 1.5);
   assert.ok(m4a.length > 0);
@@ -53,7 +54,7 @@ test("the encoder is closed when building fails", async () => {
   assert.equal(closed, 1);
 });
 
-test("a given bitrate reaches the encoder; without one the default bitrate does", async () => {
+test("a given bitrate reaches the encoder; without one the default bitrate does", { skip: NO_AAC }, async () => {
   const seen = [];
   const spy = (options) => { seen.push(options.bitrate); return createEncoder(options); };
   await pcmToM4a({ sampleRate: 24000, pcm: tone(24000, 0.5), bitrate: 48000, createEncoder: spy });

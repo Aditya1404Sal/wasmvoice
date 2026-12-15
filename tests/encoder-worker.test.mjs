@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
 import { parseWav } from "../site/js/audio/wav.js";
+import { NO_AAC } from "./helpers/built.mjs";
 
 const posted = [];
 globalThis.self = { postMessage: (message) => posted.push(message) };
@@ -20,7 +21,7 @@ test("a thrown value that is not an Error is answered with a readable message", 
   assert.deepEqual(posted, [{ error: '{"code":42}' }]);
 });
 
-test("an m4a task with wav: true also answers the WAV of the same PCM", async () => {
+test("an m4a task with wav: true also answers the WAV of the same PCM", { skip: NO_AAC }, async () => {
   posted.length = 0;
   const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
   // In Node the message is not cloned, so the test's encoder (with a file URL for the codec) reaches pcmToM4a.

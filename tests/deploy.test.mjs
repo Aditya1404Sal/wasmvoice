@@ -10,16 +10,17 @@ import { fileURLToPath } from "node:url";
 import { kokoroReadme, servedSiteFiles, stageSite, SOURCE_FILES } from "../deploy/stage-site.mjs";
 import { configProblems, TARGETS } from "../deploy/wr.mjs";
 import { SOURCE_INDEX } from "../deploy/source-files.mjs";
+import { NO_ENGINE } from "./helpers/built.mjs";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 let tmp, out;
-before(() => { tmp = mkdtempSync(join(tmpdir(), "wasmvoice-deploy-")); out = stageSite("test", join(tmp, "site")); });
+before(() => { tmp = mkdtempSync(join(tmpdir(), "wasmvoice-deploy-")); if (!NO_ENGINE) out = stageSite("test", join(tmp, "site")); });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const run = (file, args, env = {}) =>
   spawnSync(file.endsWith(".sh") ? "bash" : "node", [join(REPO, file), ...args], { encoding: "utf8", env: { ...process.env, ...env } });
 
-test("the deploy folder has no lab and has the source files", () => {
+test("the deploy folder has no lab and has the source files", { skip: NO_ENGINE }, () => {
   assert.ok(!existsSync(join(out, "lab")));
   assert.ok(existsSync(join(out, "index.html")));
   assert.ok(existsSync(join(out, "_headers")));
@@ -32,7 +33,7 @@ test("the deploy folder has no lab and has the source files", () => {
 const espeakVersion = () =>
   /DOWNLOAD_NAME espeak-ng-(\S+)\.tar\.gz/.exec(readFileSync(join(REPO, "engine/.src/audio.cpp/cmake/espeak_static.cmake"), "utf8"))[1];
 
-test("the deploy folder names the eSpeak-ng source next to the Kokoro engine, with the pinned versions", () => {
+test("the deploy folder names the eSpeak-ng source next to the Kokoro engine, with the pinned versions", { skip: NO_ENGINE }, () => {
   const text = readFileSync(join(out, "engine/kokoro_tts/README.txt"), "utf8");
   const { audioCpp } = JSON.parse(readFileSync(join(REPO, "engine/families.json"), "utf8"));
   const short = audioCpp.commit.slice(0, 7), espeak = espeakVersion();
@@ -42,7 +43,7 @@ test("the deploy folder names the eSpeak-ng source next to the Kokoro engine, wi
     assert.ok(text.includes(s), s);
 });
 
-test("the notices name the eSpeak-ng version that audio.cpp pins", () => {
+test("the notices name the eSpeak-ng version that audio.cpp pins", { skip: NO_ENGINE }, () => {
   const notices = readFileSync(join(REPO, "site/notices.html"), "utf8");
   const found = [...notices.matchAll(/eSpeak-ng(?:<\/b>)? (\d+\.\d+\.\d+)|espeak-ng\/tree\/([^"]+)/g)].map((m) => m[1] ?? m[2]);
   assert.ok(found.length > 0);
@@ -59,7 +60,7 @@ test("the Kokoro README takes its versions from the pins, not from typed text", 
   assert.ok(!/1\.52\.0|5c3becb|0xShug0/.test(text), text);
 });
 
-test("every notices link is in the deploy folder", () => {
+test("every notices link is in the deploy folder", { skip: NO_ENGINE }, () => {
   for (const page of ["notices.html", "privacy.html", SOURCE_INDEX]) {
     const html = readFileSync(join(out, page), "utf8");
     const links = [...html.matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1])
@@ -78,13 +79,13 @@ test("site/_headers sends the isolation headers that tools/serve.mjs sends", () 
     assert.ok(text.includes(h), h);
 });
 
-test("site/_headers turns the microphone off for every path", () => {
+test("site/_headers turns the microphone off for every path", { skip: NO_ENGINE }, () => {
   const text = readFileSync(join(REPO, "site/_headers"), "utf8");
   assert.match(text, /^\/\*\n(?:  .*\n)*  Permissions-Policy: microphone=\(\)\n/m);
   assert.match(readFileSync(join(out, "_headers"), "utf8"), /^\/\*\n(?:  .*\n)*  Permissions-Policy: microphone=\(\)\n/m);
 });
 
-test("the test target's deploy folder says noindex, the live one does not", () => {
+test("the test target's deploy folder says noindex, the live one does not", { skip: NO_ENGINE }, () => {
   assert.match(readFileSync(join(out, "_headers"), "utf8"), /^\/\*\n(?:  .*\n)*  X-Robots-Tag: noindex\n/m);
   const live = stageSite("live", join(tmp, "live"));
   assert.ok(!readFileSync(join(live, "_headers"), "utf8").includes("X-Robots-Tag"));
@@ -96,7 +97,7 @@ test("the test target's deploy folder says noindex, the live one does not", () =
 
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
-test("/source/ holds the upstream sources in parts of at most 20 MiB, each listed with its size and SHA-256", () => {
+test("/source/ holds the upstream sources in parts of at most 20 MiB, each listed with its size and SHA-256", { skip: NO_ENGINE }, () => {
   const dir = join(out, "source");
   const index = readFileSync(join(out, SOURCE_INDEX), "utf8");
   const files = readdirSync(dir).filter((f) => f !== "index.html");
@@ -226,7 +227,7 @@ test("the config guard allows only the known keys and pins routes, workers_dev a
   assert.ok(configProblems(goodConfig("test.wasmvoice.com", "wasmvoice"), TARGETS.live).some((p) => /routes/.test(p)));
 });
 
-test("deploy stages, scans, then runs wrangler with fixed arguments, a clean environment and filtered output", () => {
+test("deploy stages, scans, then runs wrangler with fixed arguments, a clean environment and filtered output", { skip: NO_ENGINE }, () => {
   const r = run("deploy/wr.sh", ["deploy", "test"], {
     WRANGLER_BIN: fakeWrangler(), WASMVOICE_CF_ENV: goodEnv(), CLOUDFLARE_ENV: "x", WRANGLER_FOO: "y", CLOUDFLARE_API_KEY: "k",
   });
@@ -305,7 +306,7 @@ test("without WRANGLER_BIN and with no wrangler at the default path, the wrapper
   assert.match(r.stderr, /set WRANGLER_BIN/);
 });
 
-test("a scan finding stops a deploy before wrangler runs, and a missing or empty env file does too", () => {
+test("a scan finding stops a deploy before wrangler runs, and a missing or empty env file does too", { skip: NO_ENGINE }, () => {
   rmSync(join(tmp, "wrangler-ran"), { force: true });
   const found = run("deploy/wr.sh", ["deploy", "test"], { WRANGLER_BIN: fakeWrangler(), WASMVOICE_CF_ENV: envFile("bad.env", "CLOUDFLARE_API_TOKEN=DOCTYPE\nCLOUDFLARE_ACCOUNT_ID=a1\n") });
   assert.equal(found.status, 1);
@@ -335,7 +336,7 @@ test("staging refuses a symlink in site/, whether it points to a file or a folde
   assert.throws(() => servedSiteFiles(site, join(site, "lab")), /folder-link is a symlink/);
 });
 
-test("a stage that fails while copying leaves no deploy folder", () => {
+test("a stage that fails while copying leaves no deploy folder", { skip: NO_ENGINE }, () => {
   const blocker = join(tmp, "blocker"); writeFileSync(blocker, "a file, not a folder");
   assert.throws(() => stageSite("test", join(blocker, "site")));
   assert.ok(!existsSync(join(blocker, "site")));
@@ -368,7 +369,7 @@ const runAsync = (file, args) => new Promise((resolve) => {
   execFile("bash", [join(REPO, file), ...args], (error, stdout) => resolve({ status: error ? error.code : 0, stdout }));
 });
 
-test("smoke.sh passes on a Workers-like site with redirects", async () => {
+test("smoke.sh passes on a Workers-like site with redirects", { skip: NO_ENGINE }, async () => {
   const server = await workersLike(out, { extra: NOINDEX });
   try {
     const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
@@ -389,7 +390,7 @@ test("smoke.sh passes on a Workers-like site with redirects", async () => {
   } finally { server.close(); }
 });
 
-test("smoke.sh notes Cloudflare's NEL and Report-To headers and does not fail on them", async () => {
+test("smoke.sh notes Cloudflare's NEL and Report-To headers and does not fail on them", { skip: NO_ENGINE }, async () => {
   const extra = { NEL: '{"report_to":"cf-nel","max_age":604800}', "Report-To": '{"group":"cf-nel"}' };
   const server = await workersLike(out, { extra: { ...NOINDEX, ...extra } });
   try {
@@ -400,7 +401,7 @@ test("smoke.sh notes Cloudflare's NEL and Report-To headers and does not fail on
   } finally { server.close(); }
 });
 
-test("smoke.sh fails on the test site without noindex", async () => {
+test("smoke.sh fails on the test site without noindex", { skip: NO_ENGINE }, async () => {
   const server = await workersLike(out);
   try {
     const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
@@ -410,7 +411,7 @@ test("smoke.sh fails on the test site without noindex", async () => {
   } finally { server.close(); }
 });
 
-test("smoke.sh fails when the page does not turn the microphone off", async () => {
+test("smoke.sh fails when the page does not turn the microphone off", { skip: NO_ENGINE }, async () => {
   const server = await workersLike(out, { extra: { ...NOINDEX, "Permissions-Policy": "camera=()" } });
   try {
     const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
@@ -419,7 +420,7 @@ test("smoke.sh fails when the page does not turn the microphone off", async () =
   } finally { server.close(); }
 });
 
-test("smoke.sh fails when a 404 has no isolation headers", async () => {
+test("smoke.sh fails when a 404 has no isolation headers", { skip: NO_ENGINE }, async () => {
   const server = await workersLike(out, { headersOn404: false, extra: NOINDEX });
   try {
     const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
