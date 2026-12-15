@@ -1,6 +1,6 @@
 # wasmvoice: the welcome panel in the empty book view
 
-Status: draft for the owner's approval, 2026-12-15.
+Status: approved by the owner, 2026-12-15 ("Do A": mockup A, a card with a list, on the canvas "wasmvoice welcome panel mockups").
 
 ## Intent
 
@@ -15,7 +15,8 @@ In the place of `#book-empty`, a panel:
 - `Free. No sign-up and no account.`
 - `Your books stay on this device. The voices run in this browser.`
 - `Open source (Apache-2.0).` "Open source" links to https://github.com/Aditya1404Sal/wasmvoice (new tab, `rel="noopener noreferrer"`). The owner's decision, 2026-12-15: link GitHub now; the link works for others once the repo is public, which comes before the live site.
-- Under the list, the existing line, unchanged: `Drop an EPUB, PDF or TXT file on the shelf to make an audiobook.`
+- Each point starts with a small check mark (a stroke icon in `--accent`, hidden from screen readers).
+- Under the list, after a thin `--line` rule, the existing line, unchanged: `Drop an EPUB, PDF or TXT file on the shelf to make an audiobook.`
 - A close button (×, `aria-label="Close"`, at least 44 px) at the top right.
 
 "No character limit" from the request is written as "Books of any length": books have no limit, but the Text tab stops at 20,000 characters, so the panel speaks only of books.
