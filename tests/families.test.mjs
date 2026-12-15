@@ -14,7 +14,7 @@ test("the four families are present", () =>
 
 test("the README says how to build the engine, with the pins of engine/families.json", () => {
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  const section = readme.split("\n## Build the engine\n")[1]?.split("\n## ")[0];
+  const section = readme.split(/\n#{2,3} Build the engine\n/)[1]?.split(/\n#{2,3} /)[0];
   assert.ok(section, "no Build the engine section");
   for (const s of ["engine/build.sh all", "engine/aac/build.sh", "node tools/check-engine-sizes.mjs", ".toolchain/emsdk", "engine/.src/audio.cpp",
     `emsdk install ${cfg.emscripten}`, `${cfg.audioCpp.repo} ${cfg.audioCpp.commit}`]) assert.ok(section.includes(s), s);
