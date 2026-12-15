@@ -13,6 +13,8 @@ import { MIRROR_DIR } from "./browser/run.mjs";
 
 const CATALOGUE = new URL("../site/catalogue.json", import.meta.url);
 const USER_AGENT = "wasmvoice-fill-mirror";
+// Hugging Face sends a file from its own hosts (huggingface.co, or a CDN under hf.co); a redirect may go only there.
+const HF_HOST = /^(?:[a-z0-9-]+\.)*(?:huggingface\.co|hf\.co)$/;
 
 /**
  * @param {string} url a https://huggingface.co/<repo>/resolve/<commit>/<path> URL
@@ -49,19 +51,22 @@ async function haveFile(path, file) {
   return info?.size === file.bytes && (await sha256Of(path)) === file.sha256;
 }
 
-async function download(file, path) {
+export async function download(file, path) {
   const part = `${path}.part`;
   await mkdir(dirname(path), { recursive: true });
   try {
     const response = await fetch(file.url, { headers: { "user-agent": USER_AGENT } });
+    const final = new URL(response.url || file.url);
+    if (final.protocol !== "https:" || !HF_HOST.test(final.hostname)) throw new Error(`${file.url}: redirected to ${final.host}, not a Hugging Face host`);
     if (!response.ok || !response.body) throw new Error(`${file.url}: HTTP ${response.status}`);
     const hash = createHash("sha256");
     const out = createWriteStream(part);
     let bytes = 0;
     await pipeline(Readable.fromWeb(response.body), async function* (source) {
       for await (const chunk of source) {
-        hash.update(chunk);
         bytes += chunk.length;
+        if (bytes > file.bytes) throw new Error(`${file.url}: more than ${file.bytes} bytes, the size the catalogue says`);
+        hash.update(chunk);
         yield chunk;
       }
     }, out);

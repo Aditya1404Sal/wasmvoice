@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fileTarget, filesToFetch } from "../tools/fill-mirror.mjs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { download, fileTarget, filesToFetch } from "../tools/fill-mirror.mjs";
 
 const FR = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/pocket-tts-french-q8_0.gguf";
 
@@ -13,6 +17,44 @@ test("fileTarget refuses another host and a path outside the folder", () => {
   assert.throws(() => fileTarget("http://huggingface.co/a/resolve/c/x.gguf", "/m"));
   assert.throws(() => fileTarget("https://huggingface.co/a/resolve/c/../../x.gguf", "/m"));
   assert.throws(() => fileTarget("https://huggingface.co/a/b/x.gguf", "/m"));
+});
+
+/** Runs `fn` with a fetch that answers `body` as if it came from `finalUrl` (after redirects). */
+async function withFetch(finalUrl, body, fn) {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    const response = new Response(body);
+    Object.defineProperty(response, "url", { value: finalUrl });
+    return response;
+  };
+  try { return await fn(); } finally { globalThis.fetch = original; }
+}
+const HF = "https://huggingface.co/o/r/resolve/c/a.bin";
+
+test("download refuses a redirect to a host that is not Hugging Face's, and keeps nothing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wasmvoice-fill-"));
+  try {
+    const path = join(dir, "a.bin");
+    const file = { url: HF, bytes: 3, sha256: createHash("sha256").update("abc").digest("hex") };
+    await withFetch("https://files.example.com/a.bin", "abc", () => assert.rejects(download(file, path), /files\.example\.com/));
+    assert.ok(!existsSync(path) && !existsSync(`${path}.part`));
+    await withFetch("https://cas-bridge.xethub.hf.co/x/a.bin", "abc", () => download(file, path));
+    assert.equal(readFileSync(path, "utf8"), "abc");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("download stops reading at the catalogue's size", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wasmvoice-fill-"));
+  try {
+    let pulled = 0;
+    const body = new ReadableStream({
+      pull(controller) { pulled++; if (pulled > 50) controller.close(); else controller.enqueue(new Uint8Array(65536)); },
+    });
+    const file = { url: HF, bytes: 65536, sha256: "0".repeat(64) };
+    await withFetch(HF, body, () => assert.rejects(download(file, join(dir, "a.bin")), /more than 65536 bytes/));
+    assert.ok(pulled < 10, `${pulled} chunks were read`);
+    assert.ok(!existsSync(join(dir, "a.bin.part")));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("filesToFetch takes the files and the default voice of each language", () => {

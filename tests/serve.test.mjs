@@ -1,10 +1,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createServer } from "../tools/serve.mjs";
+import { fileURLToPath } from "node:url";
+import { createServer, parseServeArgs } from "../tools/serve.mjs";
 
 let tmp, server, url, port;
 
@@ -83,4 +85,65 @@ test("a directory URL serves its index.html", async () => {
 
 test("an unknown file is 404", async () => {
   assert.equal((await fetch(url + "/nope.txt")).status, 404);
+});
+
+test("the options: the port, the mirror folder, and --staged for the staged deploy folder", () => {
+  assert.deepEqual(parseServeArgs([], { repo: "/r" }), { port: 8590, mirrorDir: undefined, root: "/r/site" });
+  assert.deepEqual(parseServeArgs(["--port", "0", "--mirror", "/m"], { repo: "/r" }), { port: 0, mirrorDir: "/m", root: "/r/site" });
+  // The notices link /source/ and the Kokoro README, which only the staged folder has.
+  assert.equal(parseServeArgs(["--staged"], { repo: "/r" }).root, "/r/.deploy/site");
+});
+
+test("a bad port, an option without its value and an unknown option are refused", () => {
+  for (const port of ["abc", "-1", "70000", "1.5", ""]) assert.throws(() => parseServeArgs(["--port", port]), /not a port number/, port);
+  assert.throws(() => parseServeArgs(["--port", "0", "--mirror"]), /--mirror needs a value/);
+  assert.throws(() => parseServeArgs(["--mirror", "--port", "0"]), /--mirror needs a value/);
+  assert.throws(() => parseServeArgs(["--port"]), /--port needs a value/);
+  assert.throws(() => parseServeArgs(["--port", "0", "--mirorr", "/m"]), /unknown option --mirorr/);
+});
+
+test("the server refuses a bad port with a message, not a stack trace", () => {
+  const r = spawnSync("node", [fileURLToPath(new URL("../tools/serve.mjs", import.meta.url)), "--port", "abc"], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /--port abc is not a port number/);
+  assert.match(r.stderr, /usage: node tools\/serve\.mjs/);
+  assert.ok(!/at .*serve\.mjs:\d+/.test(r.stderr), r.stderr);
+});
+
+test("a range whose end is before its start is ignored: the whole file, 200", async () => {
+  const res = await fetch(url + "/ten.bin", { headers: { range: "bytes=5-2" } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-range"), null);
+  assert.equal((await res.arrayBuffer()).byteLength, 10);
+  assert.equal((await fetch(url + "/ten.bin", { headers: { range: "bytes=20-" } })).status, 416);
+});
+
+test("a symlink inside the root or the mirror that points outside them is refused", async () => {
+  symlinkSync(join(tmp, "secret.txt"), join(tmp, "root", "out.txt"));
+  symlinkSync(tmp, join(tmp, "mirror", "a", "up"));
+  symlinkSync(join(tmp, "root", "index.html"), join(tmp, "root", "same.html"));
+  for (const path of ["/out.txt", "/hf-mirror/a/up/secret.txt"]) {
+    const res = await fetch(url + path);
+    assert.ok(res.status === 403 || res.status === 404, `${path}: ${res.status}`);
+    assert.ok(!(await res.text()).includes("secret"), path);
+  }
+  assert.equal(await (await fetch(url + "/same.html")).text(), "<p>hi</p>");
+});
+
+test("a file that cannot be read gives a log line with its path", async () => {
+  const dir = join(tmp, "locked"); mkdirSync(dir);
+  writeFileSync(join(dir, "no-read.bin"), "x"); chmodSync(join(dir, "no-read.bin"), 0o000);
+  const lines = [];
+  const logged = new Promise((resolve) => { lines.resolve = resolve; });
+  const locked = createServer({ root: dir, log: (line) => { lines.push(line); lines.resolve(); } });
+  await new Promise((r) => locked.listen(0, "127.0.0.1", r));
+  try {
+    await fetch(`http://127.0.0.1:${locked.address().port}/no-read.bin`).then((r) => r.arrayBuffer()).catch(() => null);
+    await Promise.race([logged, new Promise((r) => setTimeout(r, 2000))]);
+    assert.equal(lines.length, 1, "no log line");
+    assert.match(lines[0], /no-read\.bin: EACCES/);
+  } finally {
+    locked.close();
+    chmodSync(join(dir, "no-read.bin"), 0o600);
+  }
 });

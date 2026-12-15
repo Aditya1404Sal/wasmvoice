@@ -4,9 +4,9 @@ wasmvoice is a static website that makes speech in the browser. The text-to-spee
 
 ## Start the local server
 
-    node tools/serve.mjs [--port 8590] [--mirror <dir>]
+    node tools/serve.mjs [--port 8590] [--mirror <dir>] [--staged]
 
-It serves `site/` on `127.0.0.1` with the cross-origin isolation headers. With `--mirror`, the URL `/hf-mirror/<path>` serves `<dir>/<path>`.
+It serves `site/` on `127.0.0.1` with the cross-origin isolation headers. With `--mirror`, the URL `/hf-mirror/<path>` serves `<dir>/<path>`. With `--staged`, it serves the deploy folder `.deploy/site` instead (make it with `node deploy/stage-site.mjs test`): only that folder has the `/source/` files and the Kokoro README that the notices link to.
 
 ## Run the tests
 
