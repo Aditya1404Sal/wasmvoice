@@ -44,3 +44,7 @@ No tracking or counting of closes, no "show again" control, no animation, no cha
 ## Checks (the builder's)
 
 A browser check on a fresh profile: the panel shows with the heading, the four points and the GitHub link (its `href`, `target`, `rel`); Close hides it and the hint stays; after a reload it stays hidden; with a book selected the book view shows as before; the close button is at least 44 px; the panel text reads at 4.5:1 in light and dark. The stage-6 hand test guide gets one step for it. The deploy scan passes (the link has no blocked word).
+
+## Amendment, 2026-12-15: no link until the repo is public
+
+The repo is still private, and the owner approved the live site before the repo goes public; a link would give visitors a 404 page. His decision: the fourth point is plain text, `Open source (Apache-2.0).`, on the test and the live site. The link to https://github.com/Aditya1404Sal/wasmvoice (new tab, `rel="noopener noreferrer"`) comes back in one small change when he makes the repo public. The check asserts that the panel has no link.
