@@ -145,7 +145,8 @@ async function main(args) {
   const token = secrets.get("CLOUDFLARE_API_TOKEN"), account = secrets.get("CLOUDFLARE_ACCOUNT_ID");
   if (!token || !account) { console.error("wr.sh: the env file has no CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID"); return 3; }
   const wrangler = process.env.WRANGLER_BIN || join(homedir(), "Desktop/android-unkernel/tools/wrangler/node_modules/.bin/wrangler");
-  if (!existsSync(wrangler)) { console.error(`wr.sh: no wrangler at ${wrangler}; set WRANGLER_BIN to the wrangler executable`); return 3; }
+  // A path must exist; a bare name is looked up on the PATH when wrangler starts.
+  if (wrangler.includes("/") && !existsSync(wrangler)) { console.error(`wr.sh: no wrangler at ${wrangler}; set WRANGLER_BIN to the wrangler executable`); return 3; }
 
   if (verb === "deploy") {
     try { stageSite(target); } catch (e) { console.error(`wr.sh: staging failed: ${e.message}`); return 1; }

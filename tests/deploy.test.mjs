@@ -304,6 +304,12 @@ test("without WRANGLER_BIN and with no wrangler at the default path, the wrapper
   const r = run("deploy/wr.sh", ["versions", "test"], { WRANGLER_BIN: "", HOME: home, WASMVOICE_CF_ENV: goodEnv() });
   assert.equal(r.status, 3, r.stderr);
   assert.match(r.stderr, /set WRANGLER_BIN/);
+  // A bare name is looked up on the PATH, as before.
+  rmSync(join(tmp, "wrangler-ran"), { force: true });
+  fakeWrangler();
+  const byName = run("deploy/wr.sh", ["versions", "test"], { WRANGLER_BIN: "fake-wrangler.sh", PATH: `${tmp}:${process.env.PATH}`, WASMVOICE_CF_ENV: goodEnv() });
+  assert.equal(byName.status, 0, byName.stderr);
+  assert.ok(existsSync(join(tmp, "wrangler-ran")));
 });
 
 test("a scan finding stops a deploy before wrangler runs, and a missing or empty env file does too", { skip: NO_ENGINE }, () => {

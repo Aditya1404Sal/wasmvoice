@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { licenceOf, linkedParts } from "../tools/aac-linked.mjs";
+import { LINKED, TRACE, licenceOf, linkedParts } from "../tools/aac-linked.mjs";
 
 const LGPL = "/*\n * This file is part of FFmpeg.\n *\n * FFmpeg is free software; you can redistribute it and/or\n * modify it under the terms of the GNU Lesser General Public\n * License as published by the Free Software Foundation.\n */\n";
 const MIT = "/*\n * Copyright (c) 2005-2014 Rich Felker, et al.\n *\n * Permission is hereby granted, free of charge, to any person obtaining\n * a copy of this software.\n */\n";
@@ -40,9 +40,6 @@ test("linkedParts lists the FFmpeg objects of the trace and the files in them th
     });
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
-
-import { existsSync, readFileSync } from "node:fs";
-import { LINKED, TRACE } from "../tools/aac-linked.mjs";
 
 test("engine/aac/linked.json is what the last AAC build's linker trace says", { skip: !existsSync(TRACE) && "no AAC build here" }, () => {
   const { objects, files } = JSON.parse(readFileSync(LINKED, "utf8"));
