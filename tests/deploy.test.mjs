@@ -359,8 +359,11 @@ test("the scan rules for the email, Ruling and subagent ignore case", () => {
   assert.match(r.stdout, /Ruling/); assert.match(r.stdout, /subagent/);
 });
 
+/** The content types that the Workers-like server gives, by file extension. */
+const TYPES = { ".m4a": "audio/mp4", ".mjs": "text/javascript; charset=utf-8" };
+
 /** A server that answers like Workers: .html paths redirect (307) to the path without .html; every answer has the headers. */
-function workersLike(dir, { headersOn404 = true, extra = {} } = {}) {
+function workersLike(dir, { headersOn404 = true, extra = {}, types = TYPES } = {}) {
   const H = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "cross-origin",
     "Permissions-Policy": "microphone=()", ...extra };
   const server = http.createServer((req, res) => {
@@ -370,7 +373,8 @@ function workersLike(dir, { headersOn404 = true, extra = {} } = {}) {
     if (!file.includes(".") ) file += ".html";
     const full = join(dir, file);
     if (file.startsWith("/lab") || !existsSync(full) || !statSync(full).isFile()) { res.writeHead(404, headersOn404 ? H : {}); return res.end(); }
-    res.writeHead(200, file.endsWith(".m4a") ? { ...H, "Content-Type": "audio/mp4" } : H); res.end(readFileSync(full));
+    const type = types[file.slice(file.lastIndexOf("."))];
+    res.writeHead(200, type ? { ...H, "Content-Type": type } : H); res.end(readFileSync(full));
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
@@ -396,7 +400,22 @@ test("smoke.sh passes on a Workers-like site with redirects", { skip: NO_ENGINE 
     assert.ok(r.stdout.includes("ok   /engine/kokoro_tts/espeak-ng-data.bin cross-origin-resource-policy"));
     assert.ok(r.stdout.includes("ok   /no-such-file-wasmvoice-smoke status 404"));
     assert.ok(r.stdout.includes("ok   / permissions-policy microphone=()"));
+    for (const f of ["/vendor/pdfjs/pdf.mjs", "/vendor/pdfjs/pdf.worker.mjs"]) {
+      assert.ok(r.stdout.includes(`ok   ${f} status 200`), f);
+      assert.ok(r.stdout.includes(`ok   ${f} content-type text/javascript; charset=utf-8`), f);
+    }
+    assert.match(r.stdout, /ok   \/vendor\/pdfjs\/cmaps\/[^ ]+\.bcmap status 200/);
     assert.ok(!r.stdout.includes("FAIL"));
+  } finally { server.close(); }
+});
+
+test("smoke.sh fails when the host gives pdf.js another content type than JavaScript", { skip: NO_ENGINE }, async () => {
+  const server = await workersLike(out, { extra: NOINDEX, types: { ...TYPES, ".mjs": "application/octet-stream" } });
+  try {
+    const r = await runAsync("deploy/smoke.sh", [`http://127.0.0.1:${server.address().port}`, "test"]);
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /FAIL \/vendor\/pdfjs\/pdf\.mjs content-type: got 'application\/octet-stream'/);
+    assert.match(r.stdout, /FAIL \/vendor\/pdfjs\/pdf\.worker\.mjs content-type: got 'application\/octet-stream'/);
   } finally { server.close(); }
 });
 

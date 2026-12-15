@@ -16,6 +16,10 @@ export async function checkPage(page, report) {
     .then((stream) => { stream.getTracks().forEach((t) => t.stop()); return "allowed"; }, (e) => e.name)`);
   report(microphone === "NotAllowedError", `getUserMedia({ audio: true }) rejects with NotAllowedError (${microphone})`);
   report(await page.eval(`document.featurePolicy?.allowsFeature("microphone")`) === false, "the page's policy turns the microphone off");
+  // PDF import loads pdf.js as a module (books/pdf.js): the host must serve it so that the page can import it.
+  const pdf = await page.eval(`import("/vendor/pdfjs/pdf.mjs")
+    .then((m) => (typeof m.getDocument === "function" ? "loaded" : "no getDocument"), (e) => e?.message ?? String(e))`);
+  report(pdf === "loaded", `pdf.js loads as a module (${pdf})`);
   // start() shows #app or the cannot-run page only after probeFeatures(); wait for one of them first.
   await page.waitFor(`document.getElementById("app")?.hidden === false || !!document.querySelector("main.unsupported")`,
     { timeout: 30_000, what: "the page to start" });
