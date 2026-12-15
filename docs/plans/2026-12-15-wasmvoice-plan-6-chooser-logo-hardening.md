@@ -346,6 +346,23 @@ Added 2026-12-15 after the owner's request; design `docs/specs/2026-12-15-wasmvo
 - [ ] **Step 6: Run** `node --test tests/welcome.test.mjs` → PASS; `npm test` → pass; `npm run check -- --only stage-6`, `--only stage-5`, `--only stage-2` → pass (screenshots of stage-5-look now show the panel in the empty view: that is expected).
 - [ ] **Step 7: Commit:** `git commit -s -m "feat: a welcome panel in the empty book view"`
 
+### Task 11c: The keep-open line while a book converts
+
+Added 2026-12-15 after the owner's question; design `docs/specs/2026-12-15-wasmvoice-keep-open-line.md` (approved). The two texts are in the design; use them verbatim.
+
+**Files:**
+- Modify: `site/index.html` (one element after `#book-progress`), `site/js/ui/book-view.js` (show, hide and text in the draw), `tests/browser/stage-6-harden.mjs` (one check), `docs/try/stage-6.md` (one step), `tests/try-guides.test.mjs`
+
+**Interfaces:**
+- HTML: `<p id="keep-open" class="keep-open muted small" hidden></p>` directly after `<p id="book-progress" class="book-progress"></p>` and before `#keep-screen`.
+- `site/js/ui/book-view.js`: `export const KEEP_OPEN = { computer: "<computer text>", phone: "<phone text>" }`. In the draw, next to `keepScreen.hidden = …`: `#keep-open` is shown when the existing `converting` is true (state `converting` or `waiting`), else hidden; its text is `KEEP_OPEN[deviceClass()]` (book-view.js already imports `deviceClass`). No new CSS rule unless the line needs space above or below to sit like `#keep-screen-note`.
+
+- [ ] **Step 1: Add to `stage-6-harden.mjs`:** `the keep-open line says what to do for the device while a book converts` — with the held engine the stage-5 phone check uses, start `shortBook("Keep Open")`; when it is converting: `#keep-open` shown with the computer text; press Pause and wait for `paused` → `#keep-open` hidden. Then with `Emulation.setUserAgentOverride` (`ANDROID_UA`, `ANDROID_METADATA` from `stage-2-jobs.mjs`), reload, start `shortBook("Keep Open Phone")`; when it is converting: `#keep-open` shown with the phone text. In `finally`: the real engine, the user agent cleared, reload; remove both books. Run `npm run check -- --only stage-6` → FAIL.
+- [ ] **Step 2: Implement** the element and the draw lines.
+- [ ] **Step 3: Guide:** docs/try/stage-6.md gets the step (after the step that starts a book): on a computer, while a book converts, the line under the progress says to keep the tab open and that it can be in the background; on a phone, it says to keep the page in front. try-guides.test adds `` `Keep this tab open` `` to the stage 6 strings.
+- [ ] **Step 4: Run** `npm test` → pass; `npm run check -- --only stage-6`, `--only stage-5`, `--only stage-2` → pass (a screenshot of a converting book now shows the line: that is expected).
+- [ ] **Step 5: Commit:** `git commit -s -m "feat: say how to keep a book converting on this device"`
+
 ### Task 12: Full checks and the test deploy
 
 - [ ] **Step 1:** `npm test` → all pass. `npm run check` → all pass (record passed/failed/skipped). `npm run check -- --epub "<the owner's EPUB path>"` (the controller gives the path; local only, no book text anywhere) → pass. `node deploy/stage-site.mjs test && node deploy/scan.mjs --require-env` → `scan clean`; record the staged size.
