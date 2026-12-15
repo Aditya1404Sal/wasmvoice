@@ -5,3 +5,8 @@
 - `favicon.svg`: the mark with heavier lines and no cut, for 16 and 32 px, where the cut would not show.
 
 With the name, the mark sits left of "wasmvoice" in the site's italic serif.
+
+## Social card
+
+- `social-card.html`: the GitHub social preview (1280 × 640), from the mark, the site's paper and ink colours and its italic serif.
+- `social-card.png`: its export. In this folder, run headless Chrome with a throwaway profile: `--headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 --user-data-dir=<a temp folder> --screenshot=$PWD/social-card.png file://$PWD/social-card.html`.

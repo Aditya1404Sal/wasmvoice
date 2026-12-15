@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>wasmvoice social card</title>
+<!-- The GitHub social preview (1280 x 640). Export: see README.md in this folder. -->
+<style>
+  html, body { margin: 0; }
+  body {
+    width: 1280px; height: 640px; overflow: hidden;
+    background: #F5EFE4; color: #2A2420;
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    display: flex; align-items: center; gap: 56px;
+    padding: 0 88px; box-sizing: border-box; position: relative;
+  }
+  .mark { width: 248px; height: 248px; flex: none; }
+  .name { margin: 0; font-size: 116px; font-style: italic; font-weight: 400; letter-spacing: 0.5px; line-height: 1; }
+  .line { margin: 26px 0 0; font-size: 40px; line-height: 1.25; max-width: 760px; text-wrap: balance; }
+  .facts {
+    margin: 30px 0 0; font: 24px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #6B6158;
+    display: flex; flex-wrap: wrap; gap: 8px 20px;
+  }
+  .facts span::before { content: "✓ "; color: #2F5D50; font-weight: 600; }
+  .site { margin: 34px 0 0; font: 600 27px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #2F5D50; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; background: #F26A2E; }
+</style>
+</head>
+<body>
+  <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M0 0h24.6a7.4 7.4 0 0 0 14.8 0H64v64H0z" fill="#F26A2E"/><path d="M20 0a12 12 0 0 0 24 0M14 0a18 18 0 0 0 36 0M8 0a24 24 0 0 0 48 0" fill="none" stroke="#1C1917" stroke-width="2.4"/><path d="M5 48h7.5l2.5-8 3.5 16 3.5-11 3.5 11 3.5-16 2.5 8h6l2.5-8 4.5 16 4.5-16 2.5 8h7.5" fill="none" stroke="#1C1917" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.26 41.17L18.5 56 22 45 25.5 56 28.74 41.17M40.33 41.16L44.5 56 48.67 41.16" fill="none" stroke="#F26A2E" stroke-width="0.45" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div>
+    <h1 class="name">wasmvoice</h1>
+    <p class="line">Turn any book into an audiobook, right in your browser.</p>
+    <p class="facts"><span>Free</span><span>No sign-up</span><span>Books stay on your device</span><span>Open source</span></p>
+    <p class="site">wasmvoice.com</p>
+  </div>
+  <div class="bar"></div>
+</body>
+</html>
