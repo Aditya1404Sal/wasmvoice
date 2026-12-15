@@ -28,7 +28,7 @@ const bookWith = (language) => ({
  * addBookFromFile with a fake importBook that returns `book` for the file it gets, and a fake recommendation
  * that recommends `recommendedId` for every language.
  */
-async function add(book, { defaultLanguage = "en", choice = null, recommendedId = entry.id } = {}) {
+async function add(book, { defaultLanguage = "en", choice = null, recommendedId = entry.id, guess } = {}) {
   const shelf = createShelf(createFakeStorage());
   const file = { name: "a-book.epub" };
   const seen = [];
@@ -42,7 +42,7 @@ async function add(book, { defaultLanguage = "en", choice = null, recommendedId 
     return { recommendedId };
   };
   const result = await addBookFromFile({
-    file, defaultLanguage, catalogue, deviceClass: "computer", choice, recommendFor, fallback: FALLBACK, deps: { shelf, importBook },
+    file, defaultLanguage, catalogue, deviceClass: "computer", choice, recommendFor, fallback: FALLBACK, deps: { shelf, importBook, guess },
   });
   assert.deepEqual(seen, [file]);
   return { ...result, shelf, asked };
@@ -63,6 +63,17 @@ test("a TXT gets the default language", async () => {
   assert.equal(item.language, "de");
   assert.equal(error, null);
 });
+
+for (const code of ["und", "mul", "mis", "zxx", "UND"]) {
+  test(`an EPUB whose language is "${code}" gets the guess of its text`, async () => {
+    const { item, error } = await add(bookWith(code), { guess: async () => ({ language: "en" }) });
+    assert.equal(item.language, "en");
+    assert.equal(item.modelId, entry.id);
+    assert.equal(item.voice, "M1");
+    assert.equal(error, null);
+    assert.notEqual(item.state, "paused");
+  });
+}
 
 test("a TXT takes the language of its letters", async () => {
   const greek = { ...bookWith(null), chapters: [{ title: "One", text: "Καλημέρα σας. Ο καιρός είναι πολύ ωραίος σήμερα." }] };
