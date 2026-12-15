@@ -34,7 +34,7 @@ Each line is one step and its expected result. If a step does not give the expec
 1. About adb: on this Mac `command -v adb` finds nothing (adb is not on the PATH), but the Android platform tools are installed at `~/Library/Android/sdk/platform-tools/adb` (version 37.0.3); `adb reverse` needs it, so use that full path, or put that folder on the PATH yourself. Expected: `~/Library/Android/sdk/platform-tools/adb version` prints `Android Debug Bridge version 1.0.41`.
 2. Keep the server of part A running. Connect the phone with USB (USB debugging on) and run `~/Library/Android/sdk/platform-tools/adb reverse tcp:8590 tcp:8590`. Expected: no error message.
 3. On the phone, open `http://localhost:8590/lab/` in Chrome. Expected: the line `Ready.` and three buttons `Speak with Supertonic 3`, `Speak with Kokoro` and `Speak with PocketTTS` (no OmniVoice).
-4. Tick `Use the local copy of the models`. Expected: the models now come from the Mac over the USB cable.
+4. Tick `Use the local copy of the models`. Expected: the box is ticked. From now on the models come from the Mac over the USB cable: in the next steps, the row `model source` says `local copy` (or `already stored`), not `Hugging Face`.
 5. Tap `Check this device`. Expected: all six features say `yes` and `device class` says `phone`; if `aac` says `no`, write it down (the rows `AAC at 44100 Hz` and `AAC at 24000 Hz` show which rate failed).
 6. Keep `Test text` on `Paragraph` and tap `Speak with Supertonic 3`. Expected: clear speech plays; write down the speed.
 7. Tap `Speak with Kokoro`. Expected: clear speech plays; write down the speed.
