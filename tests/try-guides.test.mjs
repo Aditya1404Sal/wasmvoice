@@ -30,6 +30,6 @@ test("stage 0 Part B step 4 says what to see after the tick", () => {
 test("the stage 6 hand test names what the page shows", () => {
   const doc = read("docs/try/stage-6.md");
   for (const s of ["`Recommended`", "`Personal use only`", "`Describe a voice`", "`All 28`", "`Make the audio`", "`Start the audiobook`",
-    "`Hear it read from your book`", "`Hear it`", "files could not be read"]) assert.ok(doc.includes(s), s);
+    "`Hear it read from your book`", "`Hear it`", "files could not be read", "`Turn any book into an audiobook`"]) assert.ok(doc.includes(s), s);
   assert.ok(!/\d+\.\d+x/.test(doc), "a measured number");
 });

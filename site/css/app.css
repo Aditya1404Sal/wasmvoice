@@ -622,3 +622,16 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* The welcome panel of the empty book view. */
+.book-empty.welcome-open {
+  position: relative; max-width: 560px; box-sizing: border-box;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 26px 28px 24px;
+}
+.welcome h2 { margin: 0 44px 16px 0; font-family: var(--serif); font-size: 28px; line-height: 1.2; font-weight: 600; }
+.welcome ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 11px; font-size: 16px; }
+.welcome li { position: relative; padding-left: 28px; line-height: 1.45; }
+.welcome li svg { position: absolute; left: 0; top: 4px; color: var(--accent); }
+#welcome-close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; background: transparent; border-color: transparent; }
+.welcome-open .book-hint { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) { .welcome h2 { font-size: 24px; } }

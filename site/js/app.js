@@ -20,6 +20,7 @@ import { createBooksTool } from "./ui/books-tool.js";
 import { createManageView } from "./ui/manage-view.js";
 import { createPlayer } from "./ui/player.js";
 import { createIntro } from "./ui/intro.js";
+import { createWelcome } from "./ui/welcome.js";
 import { createVoicePane } from "./ui/voice-pane.js";
 import { createVoiceChooser } from "./ui/voice-chooser.js";
 import { createOwnVoiceForm } from "./ui/own-voice-form.js";
@@ -96,6 +97,7 @@ async function start() {
   // The speeds of this device; until the score is known every speed is the reference speed.
   const speeds = await createSpeeds();
   const clips = await loadClips();
+  createWelcome({ storage: localStorage, root: $("book-empty"), panel: $("welcome"), close: $("welcome-close") });
   const intro = createIntro({
     catalogue, deviceClass: deviceClass(), device: speeds, storage: localStorage,
     jobRuns: () => queue.converting() !== null || work !== null,

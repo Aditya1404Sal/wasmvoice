@@ -3,6 +3,8 @@
 import { closeIntro, js, poll, sleep, watchStatus } from "./helpers.mjs";
 import { DROP_ON, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { makePdf } from "../helpers/pdf.mjs";
+import { contrastRatio } from "../helpers/contrast.mjs";
+import { SCHEME } from "./stage-5-look.mjs";
 
 const LANGUAGE_MESSAGE = "This voice cannot speak the language of this book. Choose another language.";
 const GOOD = "Good Drop";
@@ -10,6 +12,24 @@ const SECOND = "Second Drop";
 const THIRD = "Third Drop";
 const b64 = (bytes) => Buffer.from(bytes).toString("base64");
 const dropLine = `document.getElementById("drop-status")`;
+const WELCOME_POINTS = ["Books of any length.", "Free. No sign-up and no account.",
+  "Your books stay on this device. The voices run in this browser.", "Open source (Apache-2.0)."];
+const HINT = "Drop an EPUB, PDF or TXT file on the shelf to make an audiobook.";
+/** Page code: each shown text of the welcome panel with its colour and the background behind it, as #rrggbb. */
+const WELCOME_COLOURS = `(() => {
+  const hex = (rgb) => "#" + rgb.match(/[\\d.]+/g).slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("");
+  const backdrop = (el) => {
+    for (let e = el; e; e = e.parentElement) {
+      const colour = getComputedStyle(e).backgroundColor;
+      if (!/^rgba\\(.*,\\s*0\\)$/.test(colour) && colour !== "transparent") return colour;
+    }
+    return "rgb(255, 255, 255)";
+  };
+  return [...document.querySelectorAll("#book-empty *")]
+    .filter((el) => el.getClientRects().length > 0 && [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim()))
+    .map((el) => ({ what: el.tagName.toLowerCase() + " " + JSON.stringify(el.textContent.trim().slice(0, 30)),
+      colour: hex(getComputedStyle(el).color), background: hex(backdrop(el)) }));
+})()`;
 const BUSY = "A narration is working. Try again when it is done.";
 
 export const hardenChecks = [
@@ -149,6 +169,52 @@ export const hardenChecks = [
       await page.waitFor(`document.getElementById("text-hear").textContent === "Hear it"`, { timeout: 5000, what: "the sample to stop" });
       await page.click("#tab-books");
       await removeBook(page, title);
+    },
+  },
+  {
+    name: "the welcome panel shows until it is closed",
+    timeout: 120_000,
+    async run({ page, site, assert }) {
+      await page.goto(site);
+      await page.eval(`localStorage.removeItem("wasmvoice.welcome")`);
+      await page.goto(site);
+      await closeIntro(page);
+      const shown = (id) => page.eval(`document.getElementById(${js(id)}).getClientRects().length > 0`);
+      assert.ok(await shown("welcome"), "the panel shows");
+      assert.equal(await page.text("#welcome-title"), "Turn any book into an audiobook");
+      assert.deepEqual(await page.eval(`[...document.querySelectorAll("#welcome li")].map((li) => li.textContent.trim())`), WELCOME_POINTS);
+      assert.equal(await page.eval(`document.querySelectorAll("#welcome li > svg[aria-hidden=true]").length`), 4, "a check mark each");
+      assert.deepEqual(await page.eval(`(() => { const a = document.querySelector("#welcome a");
+        return [a.textContent, a.getAttribute("href"), a.target, a.rel]; })()`),
+      ["Open source", "https://github.com/Aditya1404Sal/wasmvoice", "_blank", "noopener noreferrer"]);
+      const box = await page.eval(`(() => { const r = document.getElementById("welcome-close").getBoundingClientRect(); return [r.width, r.height]; })()`);
+      assert.ok(box[0] >= 44 && box[1] >= 44, `the close button is ${box} px`);
+      for (const value of ["light", "dark"]) {
+        await page.send("Emulation.setEmulatedMedia", SCHEME(value));
+        await page.waitFor(`matchMedia("(prefers-color-scheme: ${value})").matches`, { timeout: 5000, what: `the ${value} palette` });
+        await sleep(600);
+        const texts = await page.eval(WELCOME_COLOURS);
+        assert.ok(texts.length >= 7, `${texts.length} texts`);
+        const low = texts.map((t) => ({ ...t, ratio: contrastRatio(t.colour, t.background) })).filter((t) => t.ratio < 4.5);
+        assert.deepEqual(low, [], `${value}: texts under 4.5:1`);
+      }
+      await page.click("#welcome-close");
+      assert.ok(!(await shown("welcome")), "the panel is hidden after the close");
+      assert.equal(await page.text("#book-empty .book-hint"), HINT);
+      assert.ok(await page.eval(`document.querySelector("#book-empty .book-hint").getClientRects().length > 0`), "the hint stays");
+      await page.goto(site);
+      await closeIntro(page);
+      assert.ok(!(await shown("welcome")), "still closed after a reload");
+      await page.eval(`localStorage.removeItem("wasmvoice.welcome")`);
+      await page.goto(site);
+      await closeIntro(page);
+      assert.ok(await shown("welcome"), "open again without the key");
+      const title = "Welcome Away";
+      await page.eval(DROP_ON("#books-pane", [{ name: "Welcome Away.epub", base64: b64(shortBook(title)) }]));
+      await waitForBookView(page, title);
+      assert.ok(await page.eval(`document.getElementById("book-empty").hidden`), "the empty view is gone");
+      await removeBook(page, title);
+      await page.eval(`localStorage.removeItem("wasmvoice.welcome")`);
     },
   },
 ];
