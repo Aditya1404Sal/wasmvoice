@@ -133,6 +133,33 @@ test("list removes old folders without a readable meta.json, and keeps new ones"
   assert.deepEqual((await storage.list("voices/")).map((f) => f.path), [`voices/${ok.id}/meta.json`]);
 });
 
+test("list keeps an old folder whose meta.json read throws, and still removes a lost or damaged one", async () => {
+  const fake = createFakeStorage();
+  const removed = [];
+  const storage = {
+    ...fake,
+    async readJson(path) {
+      if (path === "voices/v1/meta.json") throw new DOMException("the file could not be read", "NotReadableError");
+      return fake.readJson(path);
+    },
+    async remove(path) { removed.push(path); return fake.remove(path); },
+  };
+  const store = createVoiceStore({ storage });
+  await fake.writeJson("voices/v1/meta.json", { name: "Kept", kind: "description", description: "calm", createdAt: "2026-01-01T00:00:00.000Z" });
+  // A remove that stopped after meta.json, and a damaged meta.json.
+  await fake.append("voices/lost/state.bin", new Uint8Array(10));
+  await fake.append("voices/bad/meta.json", new TextEncoder().encode("{oops"));
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.deepEqual(await store.list({ now: Date.now() + 11 * 60_000 }), []);
+  } finally {
+    console.error = log;
+  }
+  assert.deepEqual(removed.sort(), ["voices/bad", "voices/lost"]);
+  assert.deepEqual((await fake.list("voices/")).map((f) => f.path), ["voices/v1/meta.json"]);
+});
+
 test("remove takes meta.json first and leaves no empty folder", async () => {
   const fake = createFakeStorage();
   const removed = [];

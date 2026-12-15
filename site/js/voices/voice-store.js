@@ -37,15 +37,13 @@ export function createVoiceStore({ storage, now = Date.now }) {
   const dir = (id) => `voices/${checked(id)}/`;
   const metaPath = (id) => `${dir(id)}meta.json`;
 
-  /** The voice in the folder `id`; the folder's name is its id, whatever meta.json says. */
-  const get = async (id) => {
-    try {
-      const meta = await storage.readJson(metaPath(id));
-      return meta && typeof meta === "object" ? { ...meta, id } : null;
-    } catch {
-      return null;
-    }
+  /** The voice in the folder `id`, or null when meta.json is missing or not JSON; a read that fails throws. */
+  const read = async (id) => {
+    const meta = await storage.readJson(metaPath(id));
+    // The folder's name is its id, whatever meta.json says.
+    return meta && typeof meta === "object" ? { ...meta, id } : null;
   };
+  const get = (id) => read(id).catch(() => null);
 
   /** meta.json first (from then on the voice is gone), then every other file, then the folder (OPFS has folders). */
   const removeAll = async (id) => {
@@ -80,16 +78,21 @@ export function createVoiceStore({ storage, now = Date.now }) {
     },
 
     /**
-     * Newest first; the same date sorts by id. A folder without a readable meta.json is skipped, and removed once
-     * all its files are older than 10 minutes: a remove stopped there, or (when newer) a voice is being written.
+     * Newest first; the same date sorts by id. A folder whose meta.json is missing or not JSON is skipped, and removed
+     * once all its files are older than 10 minutes: a remove stopped there, or (when newer) a voice is being written.
+     * A folder whose read fails is skipped this time and kept.
      */
     async list({ now = Date.now() } = {}) {
       const files = await storage.list("voices/");
       const ids = [...new Set(files.map((f) => f.path.split("/")[1]))].filter(isName);
-      const found = await Promise.all(ids.map(get));
+      // A read that fails is no answer (undefined): the voice is left out, and its folder stays.
+      const found = await Promise.all(ids.map((id) => read(id).catch((e) => {
+        console.error(e);
+        return undefined;
+      })));
       for (const [i, id] of ids.entries()) {
         const old = files.filter((f) => f.path.startsWith(dir(id))).every((f) => now - f.modified > LOST_AFTER_MS);
-        if (!found[i] && old) await storage.remove(`voices/${id}`).catch((e) => console.error(e));
+        if (found[i] === null && old) await storage.remove(`voices/${id}`).catch((e) => console.error(e));
       }
       return found.filter(Boolean).sort((a, b) =>
         a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
