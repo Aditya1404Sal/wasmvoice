@@ -13,7 +13,20 @@ globalThis.document = {
   addEventListener() {},
 };
 const audio = document.getElementById("audio");
-Object.assign(audio, { paused: true, ended: false, currentTime: 0, duration: NaN, src: "", play: async () => {}, pause() {}, load() {} });
+// The audio element's listeners, so a check can fire an event; a new player starts with none.
+const listeners = new Map();
+let plays = 0;
+Object.assign(audio, {
+  paused: true, ended: false, currentTime: 0, duration: NaN, src: "", error: { code: 4 },
+  play: async () => { plays++; }, pause() {}, load() {},
+  getAttribute(name) { return name === "src" ? this.src || null : null; },
+  addEventListener(type, fn) { listeners.set(type, [...(listeners.get(type) ?? []), fn]); },
+});
+const fire = (type) => { for (const fn of listeners.get(type) ?? []) fn(); };
+const newPlayer = () => {
+  listeners.clear();
+  return createPlayer({ onPosition: () => {} });
+};
 globalThis.Option = class { constructor(text, value) { Object.assign(this, { text, value }); } };
 Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => null, setItem() {} }, configurable: true });
 const { createPlayer } = await import("../site/js/ui/player.js");
@@ -57,4 +70,55 @@ test("a read that fails is no Play any more", async () => {
   const item = { id: "b1", title: "Book", author: "", chapters: [{ title: "One", state: "ready", seconds: 1 }] };
   await assert.rejects(player.playBook({ item, chapter: 0, readChapter: () => Promise.reject(new Error("gone")), cover: null }));
   assert.equal(player.playing(), false);
+});
+
+const CANNOT_READ_CHAPTER = "The chapter could not be read. Try again.";
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test("a chapter file that cannot be played stops the player: no Play is pending, and Play reads the chapter again", async () => {
+  const player = newPlayer();
+  const item = { id: "b1", title: "Book", author: "", chapters: [{ title: "One", state: "ready", seconds: 1 }] };
+  let reads = 0;
+  const readChapter = async () => { reads++; return new Blob([new Uint8Array(4)]); };
+  await player.playBook({ item, chapter: 0, readChapter, cover: null });
+  const log = console.error;
+  console.error = () => {};
+  try {
+    fire("error");
+  } finally {
+    console.error = log;
+  }
+  const title = document.getElementById("player-title");
+  assert.equal(title.textContent, CANNOT_READ_CHAPTER);
+  assert.equal(player.playing(), false, "a Play still counts as pending after the error");
+  // The bar's Play: the chapter is read and loaded again, not the failed audio played again.
+  plays = 0;
+  document.getElementById("play").onclick();
+  await tick();
+  assert.equal(reads, 2, "Play did not read the chapter again");
+  assert.equal(plays, 0, "Play played the failed audio again");
+  assert.equal(title.textContent, "I · One");
+  assert.equal(player.playing(), true, "the new load is a Play");
+  player.clear();
+});
+
+test("a narration that cannot be played stops the player, and Play reads its files again", async () => {
+  const player = newPlayer();
+  const blob = new Blob([new Uint8Array(4)]);
+  let reads = 0;
+  await player.playNarration({ title: "Text", readFiles: async () => { reads++; return { m4a: blob, wav: blob }; } });
+  const log = console.error;
+  console.error = () => {};
+  try {
+    fire("error");
+  } finally {
+    console.error = log;
+  }
+  assert.equal(document.getElementById("player-title").textContent, "The narration could not be read. Try again.");
+  assert.equal(player.playing(), false);
+  document.getElementById("play").onclick();
+  await tick();
+  assert.equal(reads, 2, "Play did not read the narration again");
+  assert.equal(document.getElementById("player-title").textContent, "Text");
+  player.clear();
 });

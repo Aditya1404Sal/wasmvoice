@@ -51,6 +51,12 @@ export function createPlayer({ onPosition }) {
   let savedAt = 0;
   // True while the person holds the seek bar's thumb: the bar does not follow the audio meanwhile.
   let dragging = false;
+  // The `loading` number of the file in the audio element; an error of an older file is not shown.
+  let loaded = 0;
+  /** @type {(() => void) | null} after a file that could not be read or played: Play reads it again */
+  let retry = null;
+  /** @type {{ title: string, readFiles: () => Promise<{ m4a: Blob, wav: Blob }> } | null} the narration in play */
+  let narrationSource = null;
 
   /** Replaces one object URL; the old one is revoked. */
   function setUrl(name, blob, type) {
@@ -121,11 +127,24 @@ export function createPlayer({ onPosition }) {
     if (Number.isFinite(audio.duration)) moveTo(skipTo(audio.currentTime, delta, audio.duration));
   }
 
-  /** A file that cannot be read or played: the bar says so and stops. */
-  function cannotRead() {
+  /** A file that cannot be read or played: the bar says so and stops; its Play calls `again`. */
+  function cannotRead(again) {
     audio.pause();
+    // Nothing is about to play any more.
+    pending = null;
+    starting = 0;
+    retry = again;
     title.textContent = book ? CANNOT_READ.book : CANNOT_READ.narration;
     title.classList.remove("muted");
+  }
+
+  /** Runs `start` (a load); a read that fails says so, and Play runs it again. */
+  function tryLoad(start) {
+    const seq = loading + 1; // the load number that `start` takes
+    start().catch((e) => {
+      console.error(e);
+      if (seq === loading) cannotRead(() => tryLoad(start));
+    });
   }
 
   function load(src, start) {
@@ -133,6 +152,8 @@ export function createPlayer({ onPosition }) {
     pending = start;
     // From here `pending.play` counts a Play that is about to start.
     starting = 0;
+    loaded = loading;
+    retry = null;
     audio.src = src;
     setControls(true);
     syncPlay();
@@ -182,13 +203,34 @@ export function createPlayer({ onPosition }) {
   }
 
   function goTo(chapter) {
-    if (!book || chapter === null) return;
-    // openChapter takes this load number; a newer load keeps its own title.
-    const seq = loading + 1;
-    openChapter({ chapter }).catch((e) => {
-      console.error(e);
-      if (seq === loading) cannotRead();
-    });
+    if (book && chapter !== null) tryLoad(() => openChapter({ chapter }));
+  }
+
+  /** Reads the narration's files and loads them. @returns {Promise<boolean>} false when a newer load came first */
+  async function playNarration({ title: name, readFiles, play = true }) {
+    const seq = ++loading;
+    const { m4a, wav } = await read(seq, play, readFiles);
+    if (seq !== loading) return false;
+    leave();
+    book = null;
+    narration = true;
+    narrationSource = { title: name, readFiles };
+    setUrl("cover", null);
+    const src = setUrl("audio", m4a, "audio/mp4");
+    const base = fileBase(name);
+    m4aLink.href = src;
+    m4aLink.download = `${base}.m4a`;
+    wavLink.href = setUrl("wav", wav, "audio/wav");
+    wavLink.download = `${base}.wav`;
+    showLinks(true);
+    bookName.textContent = "";
+    title.textContent = name;
+    title.classList.remove("muted");
+    setMetadata({ title: name });
+    setHandler("previoustrack", null);
+    setHandler("nexttrack", null);
+    load(src, { seconds: 0, play });
+    return true;
   }
 
   /** At the end of a chapter: the next ready chapter plays, or the bar says why it stopped. */
@@ -201,6 +243,7 @@ export function createPlayer({ onPosition }) {
   }
 
   function play() {
+    if (retry) return retry();
     if (!audio.src) return;
     if (book && audio.ended) goOn();
     else audio.play().catch(() => {});
@@ -272,10 +315,14 @@ export function createPlayer({ onPosition }) {
     if (!dragging && audio.currentTime !== savedAt) save();
   });
   audio.addEventListener("error", () => {
-    // clear() takes the src away: that is no file to read.
-    if (!audio.getAttribute("src")) return;
+    // clear() takes the src away, and a newer load replaces this file: neither is a file to read.
+    if (!audio.getAttribute("src") || loaded !== loading) return;
     console.error(audio.error);
-    cannotRead();
+    // Play reads the same chapter or narration again, from the same place.
+    const seconds = ready ? audio.currentTime : (pending?.seconds ?? 0);
+    const chapter = book?.chapter;
+    const source = narrationSource;
+    cannotRead(() => tryLoad(() => (chapter === undefined ? playNarration(source) : openChapter({ chapter, seconds }))));
   });
 
   setHandler("play", play);
@@ -294,30 +341,7 @@ export function createPlayer({ onPosition }) {
      *   the files are read here, so a Play counts as playing while they are read
      * @returns {Promise<boolean>} false when a newer play call or clear() came first
      */
-    async playNarration({ title: name, readFiles, play = true }) {
-      const seq = ++loading;
-      const { m4a, wav } = await read(seq, play, readFiles);
-      if (seq !== loading) return false;
-      leave();
-      book = null;
-      narration = true;
-      setUrl("cover", null);
-      const src = setUrl("audio", m4a, "audio/mp4");
-      const base = fileBase(name);
-      m4aLink.href = src;
-      m4aLink.download = `${base}.m4a`;
-      wavLink.href = setUrl("wav", wav, "audio/wav");
-      wavLink.download = `${base}.wav`;
-      showLinks(true);
-      bookName.textContent = "";
-      title.textContent = name;
-      title.classList.remove("muted");
-      setMetadata({ title: name });
-      setHandler("previoustrack", null);
-      setHandler("nexttrack", null);
-      load(src, { seconds: 0, play });
-      return true;
-    },
+    playNarration,
 
     /**
      * @param {{ item: ShelfItem, chapter: number, seconds?: number, readChapter: (index: number) => Promise<Blob>,
@@ -334,7 +358,9 @@ export function createPlayer({ onPosition }) {
       ++loading;
       book = null;
       narration = false;
+      narrationSource = null;
       pending = null;
+      retry = null;
       ready = false;
       audio.pause();
       audio.removeAttribute("src");

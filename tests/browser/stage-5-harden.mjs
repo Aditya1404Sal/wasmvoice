@@ -576,6 +576,15 @@ function playerChecks() {
   const playerTitle = `document.getElementById("player-title").textContent`;
   const clock = `document.getElementById("clock").textContent`;
   const audio = `document.getElementById("audio")`;
+  const OTHER_BOOK = "Other Shelf Book";
+  /** Page code: a good chapter file of one second. */
+  const SINE_CHAPTER_FILE = (title) => `(await (${SINE_CHAPTER})(24000, 1, ${js(title)})).m4a`;
+  /** Page code: writes `bytes` (page code) as chapter `index` of the book. */
+  const writeChapter = (id, index, bytes) => `(async () => {
+    const [{ chapterFile }, { createShelf }, { createOpfsStorage }] = await Promise.all([
+      import("/js/jobs/convert-book.js"), import("/js/store/shelf.js"), import("/js/store/opfs.js")]);
+    await createShelf(await createOpfsStorage()).saveFile(${js(id)}, chapterFile(${index}), ${bytes});
+  })()`;
 
   /** Adds the book, reloads, opens it, and waits until the player holds its first chapter, paused. */
   async function openReadyBook(page, site, title, chapters) {
@@ -618,6 +627,22 @@ function playerChecks() {
         await page.click(playButton(3));
         await page.waitFor(`${playerTitle} === ${js(CANNOT_READ)}`, { timeout: 15_000, what: "the line for chapter 3" });
         assert.equal(await page.text("#play"), "Play");
+
+        // Try again with the bar's Play: the chapter is read again, and a good file now plays.
+        await page.eval(writeChapter(id, 2, SINE_CHAPTER_FILE("Three")));
+        await page.click("#play");
+        await page.waitFor(`${playerTitle} === "III · Three" && !${audio}.paused`, { timeout: 15_000, what: "chapter 3 to play again" });
+
+        // After a file that is no audio, a book chosen on the shelf goes in the player.
+        await page.eval(writeChapter(id, 0, `new TextEncoder().encode("no audio here")`));
+        await page.waitFor(`${audio}.ended || ${audio}.paused`, { timeout: 15_000, what: "chapter 3 to end" });
+        await page.click(playButton(1));
+        await page.waitFor(`${playerTitle} === ${js(CANNOT_READ)}`, { timeout: 15_000, what: "the line for chapter 1" });
+        await page.eval(addReadyBook(OTHER_BOOK, [{ title: "Only", seconds: 1 }]));
+        await page.eval(REDRAW);
+        await clickBook(page, OTHER_BOOK);
+        await page.waitFor(`${playerTitle} === "I · Only"`, { timeout: 15_000, what: "the chosen book in the player" });
+        await removeBook(page, OTHER_BOOK);
         await removeBook(page, UNREADABLE);
       },
     },
