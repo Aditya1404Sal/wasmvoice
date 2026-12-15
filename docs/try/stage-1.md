@@ -5,7 +5,7 @@ Each numbered line is one step and its expected result. Part A tests the new pag
 ## Before you start
 
 - In Terminal, run `cd ~/Desktop/wasmvoice && node tools/serve.mjs --mirror ~/Desktop/audiobook-spike/models`. Expected: it prints `wasmvoice: http://127.0.0.1:8590/` and keeps running. If it says the address is already in use, an old server runs (it may have been started without `--mirror`): stop it with `lsof -ti tcp:8590 | xargs kill`, then run the start command again.
-- Check for the local model copy: in a second Terminal window, run `curl -sI http://127.0.0.1:8590/hf-mirror/Supertonic-3-GGUF/supertonic-3-f16.gguf | head -1`. Expected: `HTTP/1.1 200 OK`. If it prints `404`, the server runs without `--mirror`: stop it and start it again as above.
+- Check for the local model copy: in a second Terminal window, run `curl -sI --max-time 60 http://127.0.0.1:8590/hf-mirror/Supertonic-3-GGUF/supertonic-3-f16.gguf | head -1`. Expected: `HTTP/1.1 200 OK`. If it prints `404`, the server runs without `--mirror`: stop it and start it again as above.
 - The local model copy: open `http://127.0.0.1:8590/lab/` and tick `Use the local copy of the models`. Then the Text tool copies the voice model from the Mac in a few seconds. For the real download from Hugging Face, untick it.
 - The lab and the Text tool share the stored models. If the lab already stored Supertonic 3, step 1 shows no download; to see the download, click `Remove the stored models` on the lab page first.
 - Use `http://127.0.0.1:8590/` for every step on the Mac, not `localhost`: the browser keeps the storage and the tick for each address apart.

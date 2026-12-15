@@ -45,12 +45,14 @@ emmake make -j 8 libavcodec/libavcodec.a libavutil/libavutil.a
 
 exports=_aac_open,_aac_extradata,_aac_extradata_size,_aac_encode,_aac_flush,_aac_receive
 exports+=,_aac_packet_data,_aac_packet_size,_aac_packet_duration,_aac_close,_malloc,_free
+# --trace names each object the linker takes; tools/aac-linked.mjs reads link-trace.txt for the notices.
 emcc -O3 -I"$BUILD" -I"$SRC" "$HERE/aac_shim.c" libavcodec/libavcodec.a libavutil/libavutil.a \
   -o "$OUT/aac.js" \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createAacModule \
   -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1 \
   "-sEXPORTED_FUNCTIONS=$exports" \
-  -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16
+  -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16 \
+  -Wl,--trace > "$BUILD/link-trace.txt"
 
 cp "$SRC/COPYING.LGPLv2.1" "$OUT/LICENSE.LGPL-2.1.txt"
 printf '%s  %s bytes\n' "$OUT/aac.wasm" "$(stat -f %z "$OUT/aac.wasm")"

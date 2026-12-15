@@ -2,7 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,4 +63,28 @@ test("a .gz file that does not gunzip is a finding", () => {
   const r = scanFolder("broken", { "source/y-1.tar.gz.part01": gzipSync(randomBytes(100_000)).subarray(0, 5000) });
   assert.equal(r.status, 1);
   assert.match(r.stdout, /source\/y-1\.tar\.gz: cannot gunzip/);
+});
+
+test("an env value with non-ASCII letters is found in a UTF-8 file, and not printed", () => {
+  const secret = "tök_ünï_not_real";
+  writeFileSync(join(tmp, "utf8.env"), `CLOUDFLARE_API_TOKEN=${secret}\n`);
+  const dir = join(tmp, "utf8"); mkdirSync(dir);
+  writeFileSync(join(dir, "page.html"), `<p>${secret}</p>`);
+  const r = spawnSync("node", [join(REPO, "deploy/scan.mjs"), "--env", join(tmp, "utf8.env"), dir], { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /page\.html: the value of CLOUDFLARE_API_TOKEN/);
+  assert.ok(!r.stdout.includes(secret) && !r.stderr.includes(secret));
+});
+
+test("a symlink in the deploy folder is a finding, also one that points to a folder", () => {
+  const dir = join(tmp, "links");
+  mkdirSync(join(dir, "real"), { recursive: true });
+  writeFileSync(join(dir, "real", "a.txt"), "clean");
+  symlinkSync(join(dir, "real"), join(dir, "folder-link"));
+  symlinkSync(join(dir, "real", "a.txt"), join(dir, "file-link"));
+  const r = spawnSync("node", [join(REPO, "deploy/scan.mjs"), "--env", join(tmp, "none.env"), dir], { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /^folder-link: a symlink/m);
+  assert.match(r.stdout, /^file-link: a symlink/m);
+  assert.ok(!/EISDIR/.test(r.stderr), r.stderr);
 });

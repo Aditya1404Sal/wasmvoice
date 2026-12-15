@@ -1,13 +1,13 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import http from "node:http";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stageSite, SOURCE_FILES } from "../deploy/stage-site.mjs";
+import { kokoroReadme, servedSiteFiles, stageSite, SOURCE_FILES } from "../deploy/stage-site.mjs";
 import { configProblems, TARGETS } from "../deploy/wr.mjs";
 import { SOURCE_INDEX } from "../deploy/source-files.mjs";
 
@@ -28,12 +28,35 @@ test("the deploy folder has no lab and has the source files", () => {
   assert.ok(existsSync(join(out, "codec/aac/aac.wasm")));
 });
 
-test("the deploy folder names the eSpeak-ng source next to the Kokoro engine", () => {
+/** The eSpeak-ng version that audio.cpp's cmake/espeak_static.cmake pins (the tarball the Kokoro build uses). */
+const espeakVersion = () =>
+  /DOWNLOAD_NAME espeak-ng-(\S+)\.tar\.gz/.exec(readFileSync(join(REPO, "engine/.src/audio.cpp/cmake/espeak_static.cmake"), "utf8"))[1];
+
+test("the deploy folder names the eSpeak-ng source next to the Kokoro engine, with the pinned versions", () => {
   const text = readFileSync(join(out, "engine/kokoro_tts/README.txt"), "utf8");
-  for (const s of ["eSpeak-ng 1.52.0", "GPL-3.0-or-later", "cmake/espeak_patch.cmake", "5c3becb",
-    "https://github.com/espeak-ng/espeak-ng/tree/1.52.0", "https://github.com/0xShug0/audio.cpp/tree/5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222",
-    "/source/index.html", "/source/espeak-ng-1.52.0.tar.gz", "/source/audio.cpp-5c3becb.tar.gz", "/licenses/espeak-ng-GPL-3.0.txt", "/notices.html"])
+  const { audioCpp } = JSON.parse(readFileSync(join(REPO, "engine/families.json"), "utf8"));
+  const short = audioCpp.commit.slice(0, 7), espeak = espeakVersion();
+  for (const s of [`eSpeak-ng ${espeak}`, "GPL-3.0-or-later", "cmake/espeak_patch.cmake", `commit ${short}`,
+    `https://github.com/espeak-ng/espeak-ng/tree/${espeak}`, `${audioCpp.repo.replace(/\.git$/, "")}/tree/${audioCpp.commit}`,
+    "/source/index.html", `/source/espeak-ng-${espeak}.tar.gz`, `/source/audio.cpp-${short}.tar.gz`, "/licenses/espeak-ng-GPL-3.0.txt", "/notices.html"])
     assert.ok(text.includes(s), s);
+});
+
+test("the notices name the eSpeak-ng version that audio.cpp pins", () => {
+  const notices = readFileSync(join(REPO, "site/notices.html"), "utf8");
+  const found = [...notices.matchAll(/eSpeak-ng(?:<\/b>)? (\d+\.\d+\.\d+)|espeak-ng\/tree\/([^"]+)/g)].map((m) => m[1] ?? m[2]);
+  assert.ok(found.length > 0);
+  for (const v of found) assert.equal(v, espeakVersion());
+});
+
+test("the Kokoro README takes its versions from the pins, not from typed text", () => {
+  const commit = "abcdef0123456789abcdef0123456789abcdef01";
+  const text = kokoroReadme({ repo: "https://github.com/someone/audio.cpp.git", commit },
+    { name: "audio.cpp-abcdef0.tar.gz", parts: [{}, {}, {}] }, { name: "espeak-ng-9.8.7.tar.gz" });
+  for (const s of ["eSpeak-ng 9.8.7 is in this folder", "at audio.cpp commit abcdef0.", "audio.cpp at commit abcdef0, which holds the changes",
+    "https://github.com/espeak-ng/espeak-ng/tree/9.8.7", `https://github.com/someone/audio.cpp/tree/${commit}`, "in 3 parts"])
+    assert.ok(text.includes(s), s);
+  assert.ok(!/1\.52\.0|5c3becb|0xShug0/.test(text), text);
 });
 
 test("every notices link is in the deploy folder", () => {
@@ -250,6 +273,38 @@ test("wrangler output stays filtered when wrangler is killed", () => {
   assert.ok(r.stdout.includes("<CLOUDFLARE_API_TOKEN>"));
 });
 
+test("wrangler's line about its log folder is dropped, because the wrapper removes that folder", () => {
+  const r = run("deploy/wr.sh", ["versions", "test"], {
+    WRANGLER_BIN: fakeWrangler('echo "🪵  Logs were written to \\"$WRANGLER_LOG_PATH/wrangler-1.log\\"" >&2; echo "after" >&2; exit 1'),
+    WASMVOICE_CF_ENV: goodEnv(),
+  });
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.includes("after"), r.stderr);
+  assert.ok(!r.stderr.includes("Logs were written"), r.stderr);
+});
+
+test("SIGHUP stops wrangler and removes the wrapper's working folder", async () => {
+  const cwdFile = join(tmp, "hup-cwd");
+  rmSync(cwdFile, { force: true });
+  const child = spawn("bash", [join(REPO, "deploy/wr.sh"), "versions", "test"], {
+    env: { ...process.env, WRANGLER_BIN: fakeWrangler(`pwd > "${cwdFile}"; exec sleep 20`), WASMVOICE_CF_ENV: goodEnv() }, stdio: "ignore",
+  });
+  const exited = new Promise((resolve) => child.on("exit", resolve));
+  for (let i = 0; i < 100 && !existsSync(cwdFile); i++) await new Promise((r) => setTimeout(r, 100));
+  const work = readFileSync(cwdFile, "utf8").trim();
+  assert.ok(existsSync(work) && work.includes("wasmvoice-wrangler-"), work);
+  child.kill("SIGHUP");
+  await exited;
+  assert.ok(!existsSync(work), `${work} is left`);
+});
+
+test("without WRANGLER_BIN and with no wrangler at the default path, the wrapper says so before it runs anything", () => {
+  const home = join(tmp, "empty-home"); mkdirSync(home, { recursive: true });
+  const r = run("deploy/wr.sh", ["versions", "test"], { WRANGLER_BIN: "", HOME: home, WASMVOICE_CF_ENV: goodEnv() });
+  assert.equal(r.status, 3, r.stderr);
+  assert.match(r.stderr, /set WRANGLER_BIN/);
+});
+
 test("a scan finding stops a deploy before wrangler runs, and a missing or empty env file does too", () => {
   rmSync(join(tmp, "wrangler-ran"), { force: true });
   const found = run("deploy/wr.sh", ["deploy", "test"], { WRANGLER_BIN: fakeWrangler(), WASMVOICE_CF_ENV: envFile("bad.env", "CLOUDFLARE_API_TOKEN=DOCTYPE\nCLOUDFLARE_ACCOUNT_ID=a1\n") });
@@ -264,6 +319,20 @@ test("a scan finding stops a deploy before wrangler runs, and a missing or empty
   const s = run("deploy/scan.mjs", ["--require-env", "--env", join(tmp, "missing.env"), join(tmp, "clean")]);
   assert.equal(s.status, 1);
   assert.match(s.stdout, /env file missing/);
+});
+
+test("staging refuses a symlink in site/, whether it points to a file or a folder", () => {
+  const site = join(tmp, "linked-site");
+  mkdirSync(join(site, "lab"), { recursive: true });
+  mkdirSync(join(site, "css"));
+  writeFileSync(join(site, "index.html"), "<p>x</p>");
+  writeFileSync(join(tmp, "outside.txt"), "outside");
+  assert.deepEqual(servedSiteFiles(site, join(site, "lab")), [join(site, "index.html")]);
+  symlinkSync(join(tmp, "outside.txt"), join(site, "css", "file-link.css"));
+  assert.throws(() => servedSiteFiles(site, join(site, "lab")), /css\/file-link\.css is a symlink/);
+  rmSync(join(site, "css", "file-link.css"));
+  symlinkSync(tmp, join(site, "folder-link"));
+  assert.throws(() => servedSiteFiles(site, join(site, "lab")), /folder-link is a symlink/);
 });
 
 test("a stage that fails while copying leaves no deploy folder", () => {
@@ -357,6 +426,21 @@ test("smoke.sh fails when a 404 has no isolation headers", async () => {
     assert.equal(r.status, 1);
     assert.match(r.stdout, /FAIL \/no-such-file-wasmvoice-smoke cross-origin-opener-policy/);
   } finally { server.close(); }
+});
+
+/** @returns {string[]} the commands of `text` that run curl (shell lines, or `curl ...` spans of a Markdown file) */
+const curlCommands = (text, markdown) => markdown
+  ? [...text.matchAll(/`(curl [^`]*)`/g)].map((m) => m[1])
+  : text.split("\n").filter((l) => /(^|[\s($])curl\s/.test(l) && !/^\s*#/.test(l));
+
+test("every curl in smoke.sh and in the try guides has a time limit, longer for the engine files", () => {
+  const smoke = readFileSync(join(REPO, "deploy/smoke.sh"), "utf8");
+  const lines = curlCommands(smoke, false);
+  assert.ok(lines.length >= 5, lines.join("\n"));
+  for (const l of lines) assert.match(l, /--max-time /, l);
+  assert.match(smoke, /\/engine\/\*\) echo 300 ;;/);
+  for (const f of readdirSync(join(REPO, "docs/try")).filter((n) => n.endsWith(".md")))
+    for (const c of curlCommands(readFileSync(join(REPO, "docs/try", f), "utf8"), true)) assert.match(c, /--max-time 60\b/, `${f}: ${c}`);
 });
 
 test("the Worker configs serve the deploy folder as assets only", () => {

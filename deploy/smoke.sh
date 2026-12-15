@@ -11,10 +11,12 @@ ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 note() { echo "note $1"; }
 header() { echo "$H" | awk -F': ' -v n="$1" 'tolower($1)==n{print $2}'; }
+# limit <path>: the seconds one fetch may take; a stalled host then fails the check instead of hanging it.
+limit() { case "$1" in /engine/*) echo 300 ;; *) echo 60 ;; esac; }
 # probe <path> <want status>: sets SIZE and H (the headers of the final response) and checks them.
 probe() {
   local raw got pair name want val
-  raw=$(curl -sS -L --max-redirs 2 -o /dev/null -D - -w '\nSIZE %{size_download}\n' "$B$1" | tr -d '\r')
+  raw=$(curl -sS -L --max-redirs 2 --connect-timeout 10 --max-time "$(limit "$1")" -o /dev/null -D - -w '\nSIZE %{size_download}\n' "$B$1" | tr -d '\r')
   SIZE=$(echo "$raw" | sed -n 's/^SIZE //p')
   H=$(echo "$raw" | awk '/^HTTP\//{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')
   got=$(echo "$H" | awk 'NR==1{print $2}')
@@ -26,7 +28,7 @@ probe() {
   done
 }
 # links <path> <prefix>: the local links (href="<prefix>...") of a page, once each.
-links() { curl -sS -L --max-redirs 2 "$B$1" | grep -o "href=\"$2[^\"#]*\"" | sed 's/^href="//; s/"$//' | sort -u; }
+links() { curl -sS -L --max-redirs 2 --connect-timeout 10 --max-time 60 "$B$1" | grep -o "href=\"$2[^\"#]*\"" | sed 's/^href="//; s/"$//' | sort -u; }
 
 probe / 200
 for name in nel report-to; do
@@ -45,7 +47,7 @@ probe /engine/kokoro_tts/espeak-ng-data.bin 200
 probe /engine/kokoro_tts/README.txt 200
 probe /catalogue.json 200
 probe /clips/clips.json 200
-clip=$(curl -sS "$B/clips/clips.json" | node -e 'const c=JSON.parse(require("fs").readFileSync(0,"utf8")).clips;const m=Object.keys(c)[0],l=Object.keys(c[m])[0],v=Object.keys(c[m][l])[0];console.log(`/clips/${m}/${l}/${v}.m4a`)')
+clip=$(curl -sS --connect-timeout 10 --max-time 60 "$B/clips/clips.json" | node -e 'const c=JSON.parse(require("fs").readFileSync(0,"utf8")).clips;const m=Object.keys(c)[0],l=Object.keys(c[m])[0],v=Object.keys(c[m][l])[0];console.log(`/clips/${m}/${l}/${v}.m4a`)')
 probe "$clip" 200
 [ "$(header content-type)" = audio/mp4 ] && ok "$clip content-type audio/mp4" || bad "$clip content-type: got '$(header content-type)', want audio/mp4"
 probe /source/index.html 200
@@ -60,11 +62,11 @@ done
 # Every file the source index lists answers (HEAD, so the archives are not downloaded).
 n=0
 for s in $(links /source/index.html /source/); do
-  c=$(curl -sS -I -L --max-redirs 2 -o /dev/null -w '%{http_code}' "$B$s")
+  c=$(curl -sS -I -L --max-redirs 2 --connect-timeout 10 --max-time 60 -o /dev/null -w '%{http_code}' "$B$s")
   [ "$c" = 200 ] && ok "$s status 200 (HEAD)" || bad "$s status (HEAD): got $c, want 200"
   n=$((n + 1))
 done
 [ "$n" -gt 0 ] && ok "source files checked ($n)" || bad "the source index lists no file"
-l=$(curl -sS -o /dev/null -w '%{http_code}' "$B/lab/")
+l=$(curl -sS --connect-timeout 10 --max-time 60 -o /dev/null -w '%{http_code}' "$B/lab/")
 [ "$l" != 200 ] && ok "/lab/ not served ($l)" || bad "/lab/ is served"
 exit $fail

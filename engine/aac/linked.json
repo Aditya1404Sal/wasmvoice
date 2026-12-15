@@ -1,0 +1,117 @@
+{
+  "made": "node tools/aac-linked.mjs, from the linker trace of engine/aac/build.sh",
+  "objects": [
+    "libavcodec/allcodecs",
+    "libavcodec/aacenc",
+    "libavcodec/aaccoder",
+    "libavcodec/aactab",
+    "libavcodec/aacenc_tns",
+    "libavcodec/aacenc_is",
+    "libavcodec/aacenctab",
+    "libavcodec/aacencdsp",
+    "libavcodec/audio_frame_queue",
+    "libavcodec/avcodec",
+    "libavcodec/bitstream",
+    "libavcodec/bsf",
+    "libavcodec/bitstream_filters",
+    "libavcodec/sink",
+    "libavcodec/bitstreamfilter",
+    "libavcodec/source",
+    "libavcodec/bsfgraph",
+    "libavcodec/codec_desc",
+    "libavcodec/codec_par",
+    "libavcodec/decode",
+    "libavcodec/encode",
+    "libavcodec/exif",
+    "libavcodec/get_buffer",
+    "libavcodec/kbdwin",
+    "libavcodec/lpc",
+    "libavcodec/mpeg4audio_sample_rates",
+    "libavcodec/options",
+    "libavcodec/packet",
+    "libavcodec/profiles",
+    "libavcodec/psymodel",
+    "libavcodec/aacpsy",
+    "libavcodec/sinewin",
+    "libavcodec/threadprogress",
+    "libavcodec/tiff_common",
+    "libavcodec/utils",
+    "libavutil/avstring",
+    "libavutil/bprint",
+    "libavutil/buffer",
+    "libavutil/channel_layout",
+    "libavutil/avsscanf",
+    "libavutil/container_fifo",
+    "libavutil/crc",
+    "libavutil/dict",
+    "libavutil/display",
+    "libavutil/error",
+    "libavutil/fifo",
+    "libavutil/float_dsp",
+    "libavutil/float_scalarproduct",
+    "libavutil/frame",
+    "libavutil/hwcontext",
+    "libavutil/imgutils",
+    "libavutil/lls",
+    "libavutil/log",
+    "libavutil/log2_tab",
+    "libavutil/mastering_display_metadata",
+    "libavutil/mathematics",
+    "libavutil/mem",
+    "libavutil/opt",
+    "libavutil/eval",
+    "libavutil/parseutils",
+    "libavutil/pixdesc",
+    "libavutil/random_seed",
+    "libavutil/file_open",
+    "libavutil/rational",
+    "libavutil/refstruct",
+    "libavutil/reverse",
+    "libavutil/samplefmt",
+    "libavutil/sha",
+    "libavutil/side_data",
+    "libavutil/time",
+    "libavutil/timecode_internal",
+    "libavutil/tx",
+    "libavutil/cpu",
+    "libavutil/tx_double",
+    "libavutil/tx_float",
+    "libavutil/tx_int32",
+    "libavutil/utils"
+  ],
+  "files": {
+    "config.h": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavutil/avconfig.h": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavcodec/codec_list.c": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "config_components.h": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavcodec/bsf_list.c": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavutil/avsscanf.c": {
+      "licences": [
+        "MIT"
+      ],
+      "copyright": [
+        "Copyright (c) 2005-2014 Rich Felker, et al."
+      ]
+    }
+  }
+}

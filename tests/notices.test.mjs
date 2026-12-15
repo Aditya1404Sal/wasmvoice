@@ -124,3 +124,41 @@ test("the privacy page names the host and says what Manage removes", () => {
   assert.ok(!/remove everything the site saved with the Manage button/.test(pages.privacy));
   assert.match(pages.privacy, /Manage removes your books, narrations, voices and model files/);
 });
+
+/** @returns {string[]} the group that matched, for every match of `re` in `text` */
+const allOf = (re, text) => [...text.matchAll(re)].map((m) => m.slice(1).find((g) => g !== undefined));
+
+test("the notices and the AAC README name the pins of engine/families.json and engine/aac/ffmpeg.json, and no other", () => {
+  const { audioCpp, emscripten } = JSON.parse(read("engine/families.json"));
+  const ffmpeg = JSON.parse(read("engine/aac/ffmpeg.json"));
+  const checks = [
+    [/audio\.cpp(?:<\/b>)? at commit ([0-9a-f]+)/g, audioCpp.commit.slice(0, 7)],
+    [/audio\.cpp\/tree\/([0-9a-f]+)/g, audioCpp.commit],
+    [/Emscripten(?:<\/b>)? (\d+\.\d+\.\d+)/g, emscripten],
+    [/FFmpeg(?:<\/b>)? (n\d+(?:\.\d+)*)/g, ffmpeg.tag],
+    [/FFmpeg\/tree\/([^"]+)/g, ffmpeg.tag],
+  ];
+  for (const [re, pin] of checks) {
+    const found = allOf(re, pages.notices);
+    assert.ok(found.length > 0, `${re} is not on the notices page`);
+    for (const value of found) assert.equal(value, pin, `${re}`);
+  }
+  assert.ok(read("site/codec/aac/README.txt").includes(`FFmpeg version: ${ffmpeg.tag} (commit ${ffmpeg.commit})`));
+  // The eSpeak-ng version is audio.cpp's pin (its cmake/espeak_static.cmake); deploy.test.mjs compares it with that.
+  assert.equal(new Set(allOf(/eSpeak-ng(?:<\/b>)? (\d+\.\d+\.\d+)|espeak-ng\/tree\/([^"]+)/g, pages.notices)).size, 1);
+});
+
+test("every FFmpeg file in aac.wasm with a licence other than the LGPL alone is a part of codec/aac/, with its licence text and copyright", () => {
+  const linked = JSON.parse(read("engine/aac/linked.json"));
+  assert.ok(linked.objects.includes("libavcodec/aacenc"), "the list of engine/aac/linked.json holds the AAC encoder");
+  const aacParts = [...(pages.notices.split("<h3>codec/aac/")[1]?.split("</section>")[0] ?? "").matchAll(/<li class="part">([\s\S]*?)<\/li>/g)]
+    .map((m) => m[1]);
+  for (const [file, { licences, copyright, generated }] of Object.entries(linked.files)) {
+    if (generated) continue; // written by FFmpeg's configure, part of the LGPL build
+    assert.ok(licences.length > 0, `${file}: no licence found in its head comment`);
+    const part = aacParts.find((p) => p.includes(file));
+    assert.ok(part, `${file} (${licences.join(", ")}) is not a part of codec/aac/`);
+    for (const line of copyright) assert.ok(part.includes(line), `${file}: ${line}`);
+    assert.ok(localLinks(part).some((l) => l.startsWith("/licenses/")), `${file}: no licence text`);
+  }
+});

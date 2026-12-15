@@ -50,7 +50,7 @@
       <li>Licence: <a href="/codec/aac/LICENSE.LGPL-2.1.txt">LGPL-2.1-or-later</a></li>
       <li>It makes the M4A and M4B files. It is in its own file, <code>codec/aac/aac.wasm</code>, with <a href="/codec/aac/aac.js">aac.js</a>. The source is unmodified.</li>
       <li>Source: on this site, at <a href="/source/index.html">/source/</a>. Upstream: <a href="https://github.com/FFmpeg/FFmpeg/tree/n9.1">FFmpeg n9.1</a>. The version and the build are written in <a href="/codec/aac/README.txt">codec/aac/README.txt</a>.</li>
-      <li>Some FFmpeg files have MIT, BSD or similar licences, as <a href="/licenses/ffmpeg-LICENSE.md.txt">FFmpeg's LICENSE.md</a> says. Their notices are in those files, in the FFmpeg source on this site. In combination, the LGPL-2.1-or-later applies.</li>
+      <li>Some FFmpeg files have MIT, BSD or similar licences, as <a href="/licenses/ffmpeg-LICENSE.md.txt">FFmpeg's LICENSE.md</a> says. Of these, aac.wasm holds only libavutil/avsscanf.c (MIT). Its notice is under <a href="#parts">Parts inside the engine files</a>. In combination, the LGPL-2.1-or-later applies.</li>
       <li>Our build files: <a href="/source/aac-build.sh">aac-build.sh</a>, <a href="/source/aac_shim.c">aac_shim.c</a> and <a href="/source/ffmpeg.json">ffmpeg.json</a>.</li>
       <li>Credit: the FFmpeg developers.</li>
     </ul>
@@ -105,6 +105,7 @@
     <p>With our own aac_shim.c (see wasmvoice above).</p>
     <ul>
       <li class="part"><b>FFmpeg</b> n9.1, libavcodec and libavutil (the native AAC encoder only; see above): <a href="/codec/aac/LICENSE.LGPL-2.1.txt">LGPL-2.1-or-later</a> and <a href="/licenses/ffmpeg-LICENSE.md.txt">FFmpeg's LICENSE.md</a>. Copyright (c) 2000-2026 the FFmpeg developers.</li>
+      <li class="part"><b>avsscanf.c</b> (FFmpeg's libavutil/avsscanf.c, its sscanf, taken from musl): <a href="/licenses/ffmpeg-avsscanf-MIT.txt">MIT</a>. Copyright (c) 2005-2014 Rich Felker, et al.</li>
       <li class="part"><b>Emscripten</b> 6.0.13: the JavaScript runtime in the .js file, the system libraries, and the WebGPU bindings webgpu.cpp and library_webgpu.js: <a href="/licenses/emscripten-LICENSE.txt">MIT or University of Illinois/NCSA</a>. Copyright (c) 2010-2014 Emscripten authors.</li>
       <li class="part"><b>musl</b> libc (in Emscripten's C library): <a href="/licenses/musl-COPYRIGHT.txt">MIT</a>. Copyright © 2005-2020 Rich Felker, et al.</li>
       <li class="part"><b>dlmalloc</b> (Emscripten's malloc), by Doug Lea: <a href="/licenses/dlmalloc-public-domain.txt">public domain</a> (CC0).</li>

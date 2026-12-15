@@ -3,7 +3,7 @@
 //   node deploy/stage-site.mjs test|live
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SOURCE_FILES, SOURCE_INDEX } from "./source-files.mjs";
 import { sourceArchives } from "./source-archives.mjs";
@@ -13,19 +13,26 @@ const REPO = fileURLToPath(new URL("../", import.meta.url));
 const MAX_BYTES = 25 * 1024 * 1024;
 const TARGETS = ["test", "live"];
 
-/** The GPL-3.0 6(d) directions next to the Kokoro engine files. */
-function kokoroReadme(audioCpp, espeak) {
-  return `eSpeak-ng 1.52.0 is in this folder under GPL-3.0-or-later. The licence text is at /licenses/espeak-ng-GPL-3.0.txt.
-It was changed by audio.cpp's cmake/espeak_patch.cmake at audio.cpp commit 5c3becb.
+/**
+ * The GPL-3.0 6(d) directions next to the Kokoro engine files.
+ * @param {{ repo: string, commit: string }} pin audioCpp of engine/families.json
+ * @param {{ name: string, parts: unknown[] }} audioCpp @param {{ name: string }} espeak the archives of sourceArchives()
+ */
+export function kokoroReadme(pin, audioCpp, espeak) {
+  const version = /^espeak-ng-(.+)\.tar\.gz$/.exec(espeak.name)?.[1];
+  if (!version) throw new Error(`${espeak.name} does not name an eSpeak-ng version`);
+  const short = pin.commit.slice(0, 7);
+  return `eSpeak-ng ${version} is in this folder under GPL-3.0-or-later. The licence text is at /licenses/espeak-ng-GPL-3.0.txt.
+It was changed by audio.cpp's cmake/espeak_patch.cmake at audio.cpp commit ${short}.
 
 The Corresponding Source is on this site. /source/index.html lists every file with its size and SHA-256:
-- the eSpeak-ng 1.52.0 source: /source/${espeak.name} (the original tarball the build used)
-- audio.cpp at commit 5c3becb, which holds the changes: /source/${audioCpp.name}, in ${audioCpp.parts.length} parts
+- the eSpeak-ng ${version} source: /source/${espeak.name} (the original tarball the build used)
+- audio.cpp at commit ${short}, which holds the changes: /source/${audioCpp.name}, in ${audioCpp.parts.length} parts
   (join them with: cat ${audioCpp.name}.part* > ${audioCpp.name})
 - our build files: /source/build.sh and /source/families.json
 
-Upstream: https://github.com/espeak-ng/espeak-ng/tree/1.52.0
-and https://github.com/0xShug0/audio.cpp/tree/5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222
+Upstream: https://github.com/espeak-ng/espeak-ng/tree/${version}
+and ${pin.repo.replace(/\.git$/, "")}/tree/${pin.commit}
 
 The full notices are at /notices.html.
 `;
@@ -72,12 +79,16 @@ ${upstream}
 `;
 }
 
-/** @param {string} dir @param {string} lab @returns {string[]} the files of site/ that are served */
-function servedSiteFiles(dir, lab) {
+/**
+ * @param {string} dir @param {string} lab @returns {string[]} the files of site/ that are served
+ * A symlink throws: the size check and the scan would not read what it points to.
+ */
+export function servedSiteFiles(dir, lab, top = dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const path = join(dir, e.name);
     if (path === lab || e.name === ".DS_Store") return [];
-    return e.isDirectory() ? servedSiteFiles(path, lab) : [path];
+    if (e.isSymbolicLink()) throw new Error(`site/${relative(top, path)} is a symlink; the deploy folder takes none`);
+    return e.isDirectory() ? servedSiteFiles(path, lab, top) : [path];
   });
 }
 
@@ -87,7 +98,8 @@ function servedSiteFiles(dir, lab) {
  */
 export function stageSite(target, out = join(REPO, ".deploy", "site")) {
   if (!TARGETS.includes(target)) throw new Error(`the target must be test or live, not ${target}`);
-  const families = Object.keys(JSON.parse(readFileSync(join(REPO, "engine/families.json"), "utf8")).families);
+  const pins = JSON.parse(readFileSync(join(REPO, "engine/families.json"), "utf8"));
+  const families = Object.keys(pins.families);
   for (const f of families) {
     if (!existsSync(join(REPO, "site/engine", f, "audiocpp_cli.wasm"))) throw new Error(`the engine folder site/engine/${f}/ is missing`);
   }
@@ -117,7 +129,7 @@ export function stageSite(target, out = join(REPO, ".deploy", "site")) {
     for (const f of archiveFiles) cpSync(f.path, join(out, "source", f.name));
     writeFileSync(join(out, SOURCE_INDEX), sourceIndex(archives, buildFiles));
     const [audioCpp, espeak] = archives;
-    writeFileSync(join(out, "engine/kokoro_tts/README.txt"), kokoroReadme(audioCpp, espeak));
+    writeFileSync(join(out, "engine/kokoro_tts/README.txt"), kokoroReadme(pins.audioCpp, audioCpp, espeak));
     if (target === "test") {
       const headers = readFileSync(join(out, "_headers"), "utf8");
       if (!/^\/\*\n/.test(headers)) throw new Error("_headers does not start with the /* rule");

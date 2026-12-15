@@ -144,6 +144,8 @@ async function main(args) {
   const secrets = parseEnv(readFileSync(envFile, "utf8"));
   const token = secrets.get("CLOUDFLARE_API_TOKEN"), account = secrets.get("CLOUDFLARE_ACCOUNT_ID");
   if (!token || !account) { console.error("wr.sh: the env file has no CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID"); return 3; }
+  const wrangler = process.env.WRANGLER_BIN || join(homedir(), "Desktop/android-unkernel/tools/wrangler/node_modules/.bin/wrangler");
+  if (!existsSync(wrangler)) { console.error(`wr.sh: no wrangler at ${wrangler}; set WRANGLER_BIN to the wrangler executable`); return 3; }
 
   if (verb === "deploy") {
     try { stageSite(target); } catch (e) { console.error(`wr.sh: staging failed: ${e.message}`); return 1; }
@@ -163,7 +165,6 @@ async function main(args) {
     env[k] = v;
   }
   Object.assign(env, { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, WRANGLER_SEND_METRICS: "false" });
-  const wrangler = process.env.WRANGLER_BIN || join(homedir(), "Desktop/android-unkernel/tools/wrangler/node_modules/.bin/wrangler");
   const wranglerArgs = verb === "deploy" ? ["deploy", "--config", config] : ["versions", "list", "--config", config];
 
   // An empty working folder of its own: wrangler finds no .env or config there, and its debug log goes away with it.
@@ -172,11 +173,13 @@ async function main(args) {
   return new Promise((resolve) => {
     const done = (code) => { rmSync(work, { recursive: true, force: true }); resolve(code); };
     const child = spawn(wrangler, wranglerArgs, { cwd: work, env, stdio: ["ignore", "pipe", "pipe"] });
-    const out = redactor(secrets, (s) => process.stdout.write(s));
-    const err = redactor(secrets, (s) => process.stderr.write(s));
+    // Wrangler names its log file on a failure; that folder is removed below, so the line goes too.
+    const dropLogLine = (s) => s.split(/(?<=\n)/).filter((l) => !/Logs were written to /.test(l)).join("");
+    const out = redactor(secrets, (s) => process.stdout.write(dropLogLine(s)));
+    const err = redactor(secrets, (s) => process.stderr.write(dropLogLine(s)));
     child.stdout.setEncoding("utf8").on("data", (d) => out.push(d));
     child.stderr.setEncoding("utf8").on("data", (d) => err.push(d));
-    for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
+    for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => child.kill(sig));
     child.on("error", (e) => { err.push(`wr.sh: could not start wrangler: ${e.code}\n`); err.end(); done(1); });
     child.on("close", (code, signal) => { out.end(); err.end(); done(code ?? (signal ? 128 + 9 : 1)); });
   });

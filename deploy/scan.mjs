@@ -32,10 +32,16 @@ export function parseEnv(text) {
   return values;
 }
 
-/** @param {string} dir @returns {string[]} */
+/** @param {string} dir @returns {{ files: string[], links: string[] }} the files below `dir`, and its symlinks (not followed) */
 function filesBelow(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? filesBelow(join(dir, e.name)) : [join(dir, e.name)]);
+  const found = { files: [], links: [] };
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, e.name);
+    if (e.isSymbolicLink()) found.links.push(path);
+    else if (e.isDirectory()) { const below = filesBelow(path); found.files.push(...below.files); found.links.push(...below.links); }
+    else found.files.push(path);
+  }
+  return found;
 }
 
 /** @returns {string} the owner's email from git (asked in the repo), or "" */
@@ -50,10 +56,9 @@ function rulesFor(envFile) {
   /** @type {Rule[]} */
   const rules = [];
   if (envFile && existsSync(envFile)) {
-    for (const [name, value] of parseEnv(readFileSync(envFile, "latin1"))) {
-      const bytes = Buffer.from(value, "utf8").toString("latin1");
-      rules.push({ name: `the value of ${name}`, private: true, test: (t) => t.includes(bytes) });
-    }
+    // The env file and the scanned files are both read as latin1, so a value's bytes compare as they are.
+    for (const [name, value] of parseEnv(readFileSync(envFile, "latin1")))
+      rules.push({ name: `the value of ${name}`, private: true, test: (t) => t.includes(value) });
   }
   const re = (name, regex, isPrivate) => rules.push({ name, private: isPrivate, test: (t) => regex.test(t) });
   re(MAC_PATH, /\/Users\//, true);
@@ -118,7 +123,10 @@ export async function scan({ dir, envFile, requireEnv = false }) {
 
   /** @type {Map<string, { n: number, file: string }[]>} a split .gz (its name without .partNN) -> its parts */
   const split = new Map();
-  for (const file of filesBelow(dir)) {
+  const { files, links } = filesBelow(dir);
+  // The deploy folder takes no symlink: its target is not what the scan or the size check reads.
+  for (const link of links) findings.push(`${relative(dir, link)}: a symlink`);
+  for (const file of files) {
     const rel = relative(dir, file);
     const bytes = readFileSync(file);
     const text = bytes.toString("latin1");
