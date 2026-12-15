@@ -29,8 +29,8 @@
 - The local server sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
 - Our code is Apache-2.0.
 - Git: commit locally with `git commit -s`. No co-author trailer. No `#123` references in messages. Never push, publish or deploy.
-- Before a heavy build on this Mac, take the shared build slot as `~/Desktop/golem/tmp/team/locks/README.md` describes, and free it after the build.
-- Work only in `~/Desktop/wasmvoice`. Never run a command in `~/Desktop/wasmCloud`. Never type `gl` (on this Mac it is an alias for `git pull`).
+- Before a heavy build on this Mac, take the build machine's shared build slot, and free it after the build.
+- Work only in this repo. Never type `gl` (on this Mac it is an alias for `git pull`).
 - First make it work from end to end. Do not add edge-case handling that this plan does not name.
 
 ## Review Focus

@@ -22,9 +22,9 @@ Branch: `build/plan-6` (head fccf6dd). Line numbers below are at fccf6dd.
 - Every button, chip, select and switch is at least 44 px high. Text contrast is at least 4.5:1 in light and dark; `tests/contrast.test.mjs` gets every new colour pair.
 - Book text never leaves the device. No ready clip exists for OmniVoice or for a described voice.
 - `tests/no-cloning.test.mjs` words stay out of `site/` text files: `getUserMedia`, `MediaRecorder`, `--voice-ref`, `reference_text`, a quoted `"clon"`, `READ_ALOUD`. `site/privacy.html` must not contain `recording|clip|transcript|Record` (case-sensitive).
-- Every served file is at most 25 MiB. The deploy scan words (`/Users/`, the user name, the private email, `.superpowers`, `Ruling: `, `P<n>-R<n>`, `subagent`, Betty, Golem, wasmCloud) never appear in `site/`.
+- Every served file is at most 25 MiB. The deploy scan words (`/Users/`, the user name, the private email, `.superpowers`, `Ruling: `, `P<n>-R<n>`, `subagent`, the private words from the local words file) never appear in `site/`.
 - Never start, stop or use ports 8581 or 8590. Browser checks run with `npm run check -- --only <name>` (the runner picks a free port). Unit tests: `npm test`.
-- Never run commands in `~/Desktop/wasmCloud`; never type `gl`.
+- Work only in this repo; never type `gl`.
 - Commits: `git commit -s`, no Co-Authored-By trailer, no `#N` in messages. Nothing is pushed. The test deploy of Task 12 is approved by the owner for this round; the live wasmvoice.com is not.
 - Code comments are one or two short lines. UI text: short plain sentences, like the existing messages.
 

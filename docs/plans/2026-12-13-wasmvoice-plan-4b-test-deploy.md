@@ -15,7 +15,7 @@
 - Everything in plan 4's Global Constraints still holds.
 - Deploy only to the Worker `wasmvoice-test` (test.wasmvoice.com). The live Worker `wasmvoice` (wasmvoice.com) gets a config file but no deploy (spec 6.13: deploys happen only on the owner's word; his word on 2026-12-13 covers the test site).
 - The deploy wrapper refuses any Worker name except `wasmvoice` and `wasmvoice-test`. The Cloudflare values in `~/.config/wasmvoice/cloudflare.env` are read only by the wrapper and the scan; nothing prints a value (names only).
-- No served file contains: a value of that env file, a Mac path (`/Users/`), the macOS user name, the owner's private email (read at run time from `git config user.email`, never written into a file), `.superpowers`, ledger words ("Ruling", "subagent"), or the names Betty, Golem or wasmCloud. The scan runs before every deploy and covers every file, `.wasm` included.
+- No served file contains: a value of that env file, a Mac path (`/Users/`), the macOS user name, the owner's private email (read at run time from `git config user.email`, never written into a file), `.superpowers`, ledger words ("Ruling", "subagent"), or the private words (from the local words file). The scan runs before every deploy and covers every file, `.wasm` included.
 - The isolation headers on every path are the ones `tools/serve.mjs` sends: `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, `Cross-Origin-Resource-Policy: cross-origin`.
 - One served file is at most 25 MiB (spec 6.2, 6.13).
 - The stage 0 lab (`site/lab/`) is not deployed.
@@ -37,7 +37,7 @@
 
 Today each `site/engine/<family>/audiocpp_cli.wasm` holds absolute source paths of this Mac (from `__FILE__` in ggml and libespeak-ng asserts, and eSpeak-ng's compiled data directory).
 
-- [ ] **Step 1:** Take the shared build slot `~/Desktop/golem/tmp/team/locks/build-1` (as earlier engine builds did) for the whole rebuild; free it at the end.
+- [ ] **Step 1:** Take the build machine's shared build slot (as earlier engine builds did) for the whole rebuild; free it at the end.
 - [ ] **Step 2:** Make the build map the repository root to a neutral prefix: `-ffile-prefix-map=<root>=/wasmvoice` (C and C++, also for the eSpeak-ng part). A path that the map does not reach (eSpeak-ng's data directory) gets a neutral value through a build option; if no option exists, `engine/build.sh` replaces it after the link with a byte string of the same length, and says so in a comment.
 - [ ] **Step 3:** Rebuild all four families. Expected: `LC_ALL=C grep -c -a /Users/ site/engine/*/*` prints 0 for every file; `node tools/check-engine-sizes.mjs` passes (each file under 25 MiB).
 - [ ] **Step 4:** `node tools/browser/run.mjs` (0 failed) and the unit suite.

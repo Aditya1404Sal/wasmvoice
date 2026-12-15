@@ -19,9 +19,9 @@ Branch: `build/plan-5` (from `build/describe-only` 017f4c2; the design is 9e84a3
 - Every button, chip, select and switch is at least 44 px high. Text contrast is at least 4.5:1 in light and dark (the token values in Task 8 are measured).
 - Book text never leaves the device. No ready clip exists for OmniVoice or for a described voice.
 - `tests/no-cloning.test.mjs` words stay out of `site/` text files: `getUserMedia`, `MediaRecorder`, `--voice-ref`, `reference_text`, a quoted `"clon"`, `READ_ALOUD`. `site/privacy.html` must not contain `recording|clip|transcript|Record` (case-sensitive): say "voice samples".
-- Every served file is at most 25 MiB. The deploy scan words (`/Users/`, the user name, the private email, `.superpowers`, `Ruling: `, `P<n>-R<n>`, `subagent`, Betty, Golem, wasmCloud) never appear in `site/`.
+- Every served file is at most 25 MiB. The deploy scan words (`/Users/`, the user name, the private email, `.superpowers`, `Ruling: `, `P<n>-R<n>`, `subagent`, the private words from the local words file) never appear in `site/`.
 - Never start, stop or use ports 8581 or 8590. Browser checks run with `npm run check -- --only <name>` (the runner picks a free port). Unit tests: `npm test`.
-- Never run commands in `~/Desktop/wasmCloud`; never type `gl`.
+- Work only in this repo; never type `gl`.
 - Commits: `git commit -s`, no Co-Authored-By trailer, no `#N` in messages. Never push, deploy or publish without the owner's word.
 - Code comments are one or two short lines. UI text: short plain sentences, like the existing messages.
 
@@ -240,7 +240,7 @@ Branch: `build/plan-5` (from `build/describe-only` 017f4c2; the design is 9e84a3
 - [ ] **Step 2: Run** → FAIL; implement → PASS; `npm test` → pass.
 - [ ] **Step 3: `tests/browser/background.check.mjs`** (from the scratch script `background2.mjs` of the session: minimize the window with `Browser.getWindowForTarget` + `Browser.setWindowBounds {windowState: "minimized"}`): a converting `shortBook` keeps converting while `document.visibilityState === "hidden"` and reaches `ready`. Run `npm run check -- --only background` → pass.
 - [ ] **Step 4: The rest of the engine area** of the backlog: for each line, a failing test where it can be tested, then the fix. A line that needs more than an M-size change or a design choice goes to the report as `not fixed: <id> — <why>`.
-- [ ] **Step 5: Measure, no change unless it pays:** run the 60-run engine check with `PTHREAD_POOL_SIZE` and `--threads` at 2 and at 4 in a scratch build (take build slot `build-1` in `~/Desktop/golem/tmp/team/locks` first); record speed and whether run 60 still passes. Change the build only when it is ≥ 1.5x faster and the 60-run check passes; else record the numbers in the report.
+- [ ] **Step 5: Measure, no change unless it pays:** run the 60-run engine check with `PTHREAD_POOL_SIZE` and `--threads` at 2 and at 4 in a scratch build (take the build machine's shared build slot first); record speed and whether run 60 still passes. Change the build only when it is ≥ 1.5x faster and the 60-run check passes; else record the numbers in the report.
 - [ ] **Step 6: Commit:** `git commit -s -m "fix: keep the engine's reason for a failed chapter, and stop once when it cannot start"`
 
 ### Task 11: Hardening — jobs and audio

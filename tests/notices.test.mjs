@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { SOURCE_FILES, SOURCE_INDEX } from "../deploy/source-files.mjs";
 
 const root = new URL("../", import.meta.url);
@@ -59,8 +61,14 @@ test("both pages use app.css, link to the start page and need no script", () => 
     assert.ok(!/<script/i.test(html));
   }
 });
+// The private words come from the local words file when it exists (the same file the deploy scan reads).
+const wordsFile = process.env.WASMVOICE_PRIVATE_WORDS || join(homedir(), ".config/wasmvoice/private-words");
+const privateWords = existsSync(wordsFile)
+  ? readFileSync(wordsFile, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))
+  : [];
 test("the pages hold no private path or name", () => {
-  for (const html of Object.values(pages)) assert.ok(!/\/Users\/|\.superpowers|wasmCloud|Betty|Golem/i.test(html));
+  const re = new RegExp(["\\/Users\\/", "\\.superpowers", ...privateWords.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))].join("|"), "i");
+  for (const html of Object.values(pages)) assert.ok(!re.test(html));
 });
 test("the start page links to both pages", () => {
   const index = read("site/index.html");

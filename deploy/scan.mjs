@@ -1,6 +1,8 @@
 // Reads every file of the deploy folder as bytes and reports `<file>: <rule>` for each private string it finds.
 // A .gz file (or the joined parts of a split one, `<name>.gz.part01` ...) is also gunzipped and its content scanned.
-//   node deploy/scan.mjs [--env <file>] [--require-env] [dir]      exit 1 on any finding
+// The private words come from a local file, one per line (# starts a comment): ~/.config/wasmvoice/private-words,
+// or WASMVOICE_PRIVATE_WORDS, or --words. The file is never in the repo.
+//   node deploy/scan.mjs [--env <file>] [--words <file>] [--require-env] [dir]      exit 1 on any finding, 2 on a missing file
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
@@ -51,8 +53,16 @@ function gitEmail() {
 
 /** @typedef {{ name: string, private: boolean, test: (text: string) => boolean }} Rule */
 
-/** @param {string | null} envFile @returns {Rule[]} */
-function rulesFor(envFile) {
+const defaultWordsFile = () => process.env.WASMVOICE_PRIVATE_WORDS || join(homedir(), ".config/wasmvoice/private-words");
+
+/** @param {string | null} wordsFile @returns {string[]} the words of the file, none if it is missing */
+function readWords(wordsFile) {
+  if (!wordsFile || !existsSync(wordsFile)) return [];
+  return readFileSync(wordsFile, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+}
+
+/** @param {string | null} envFile @param {string | null} wordsFile @returns {Rule[]} */
+function rulesFor(envFile, wordsFile) {
   /** @type {Rule[]} */
   const rules = [];
   if (envFile && existsSync(envFile)) {
@@ -70,7 +80,7 @@ function rulesFor(envFile) {
   re("Ruling", /Ruling: /i, false);
   re("a ruling number", /\bP[0-9]+b?-R[0-9]+\b/, false);
   re("subagent", /subagent/i, false);
-  for (const word of ["Betty", "Golem", "wasmCloud"]) re(`the name ${word}`, new RegExp(`\\b${word}\\b`, "i"), false);
+  for (const word of readWords(wordsFile)) re(`the name ${word}`, new RegExp(`\\b${escape(word)}\\b`, "i"), false);
   return rules;
 }
 
@@ -104,14 +114,16 @@ async function scanGunzipped(stream, rules) {
 }
 
 /**
- * @param {{ dir: string, envFile: string | null, requireEnv?: boolean }} options
+ * @param {{ dir: string, envFile: string | null, wordsFile?: string | null, requireEnv?: boolean }} options
  * @returns {Promise<string[]>} lines `<file>: <rule>`
  */
-export async function scan({ dir, envFile, requireEnv = false }) {
+export async function scan({ dir, envFile, wordsFile = defaultWordsFile(), requireEnv = false }) {
   if (requireEnv && !(envFile && existsSync(envFile) && parseEnv(readFileSync(envFile, "latin1")).size > 0))
     return ["env file missing or empty: the scan cannot check for its values"];
   if (requireEnv && !gitEmail()) return ["git user.email is missing or empty: the scan cannot check for the owner's email"];
-  const rules = rulesFor(envFile);
+  if (requireEnv && !(wordsFile && existsSync(wordsFile)))
+    return ["words file missing: the scan cannot check for the private words"];
+  const rules = rulesFor(envFile, wordsFile);
   const findings = [];
   const gunzipped = async (rel, stream, how) => {
     try {
@@ -145,17 +157,21 @@ export async function scan({ dir, envFile, requireEnv = false }) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   let envFile = process.env.WASMVOICE_CF_ENV || join(homedir(), ".config/wasmvoice/cloudflare.env");
+  let wordsFile = defaultWordsFile();
   let requireEnv = false;
   let dir = join(REPO, ".deploy/site");
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--env") envFile = resolve(args[++i] ?? "");
+    else if (args[i] === "--words") wordsFile = resolve(args[++i] ?? "");
     else if (args[i] === "--require-env") requireEnv = true;
     else dir = resolve(args[i]);
   }
   if (!existsSync(dir)) { console.error(`${dir} does not exist; run node deploy/stage-site.mjs test|live first`); process.exit(2); }
+  if (requireEnv && !existsSync(wordsFile)) { console.error("words file missing: the scan cannot check for the private words"); process.exit(2); }
+  if (!existsSync(wordsFile)) console.error("no words file; the private words are not scanned for");
   if (!existsSync(envFile)) console.error("no env file; its values are not scanned for");
   if (!gitEmail()) console.error("git has no user.email; the email is not scanned for");
-  const findings = await scan({ dir, envFile, requireEnv });
+  const findings = await scan({ dir, envFile, wordsFile, requireEnv });
   for (const line of findings) console.log(line);
   console.log(findings.length ? `${findings.length} finding(s)` : "scan clean");
   process.exit(findings.length ? 1 : 0);

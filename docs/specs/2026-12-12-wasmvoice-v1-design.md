@@ -89,7 +89,7 @@ A third tool, **timed narration from subtitles** (SRT or VTT in, one audio track
 - No Playwright, no Puppeteer, no npm test tools. **(2026-12-13, owner decision)** Browser checks are automated: the builder drives the installed Google Chrome over the DevTools Protocol with a script that uses Node built-ins only, always with a throwaway profile, and runs the checks himself. The owner gets only a short list of what needs ears or eyes. Other automatic tests use Node built-ins, the shell and curl.
 - First make it work from end to end. Edge cases wait for a hardening pass after the owner accepts the working version.
 - Nothing is pushed, published or deployed without his word.
-- Heavy builds on his Mac take the shared build slot first (`~/Desktop/golem/tmp/team/locks`).
+- Heavy builds on his Mac take the build machine's shared build slot first.
 
 ## 4. Approaches
 

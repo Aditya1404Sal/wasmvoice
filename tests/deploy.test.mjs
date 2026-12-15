@@ -145,9 +145,10 @@ test("the scan names an env value without printing it", () => {
 
 test("the scan finds the ledger words and the project names, and passes a clean folder", () => {
   const dir = join(tmp, "words"); mkdirSync(dir);
-  writeFileSync(join(dir, "a.txt"), "see .superpowers and Ruling: x and P4b-R3 and a subagent; BETTY, golem, wasmcloud");
-  const r = run("deploy/scan.mjs", ["--env", join(tmp, "none.env"), dir]);
-  for (const rule of [".superpowers", "Ruling", "a ruling number", "subagent", "Betty", "Golem", "wasmCloud"])
+  writeFileSync(join(dir, "a.txt"), "see .superpowers and Ruling: x and P4b-R3 and a subagent; ACMEWORD, zorblax");
+  writeFileSync(join(tmp, "words.txt"), "Acmeword\nZorblax\n");
+  const r = run("deploy/scan.mjs", ["--env", join(tmp, "none.env"), "--words", join(tmp, "words.txt"), dir]);
+  for (const rule of [".superpowers", "Ruling", "a ruling number", "subagent", "Acmeword", "Zorblax"])
     assert.ok(r.stdout.includes(rule), rule);
   const clean = join(tmp, "clean"); mkdirSync(clean);
   writeFileSync(join(clean, "a.txt"), "nothing private here");

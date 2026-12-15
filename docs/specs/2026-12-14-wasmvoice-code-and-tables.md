@@ -12,7 +12,7 @@ His decisions in the same conversation:
 - **"Before the test deploy"**: this work is built inside plan 5, before the deploy task.
 
 Today the site reads code badly. Checked on two real programming books (local files only, never in the repo):
-- **A PDF (304 pages, Manning).** Inline code moves to the end of its line, after the sentence it belongs to. Section headings come after their text. The page number sticks to the last word of the page. A watermark line and the page numbers repeat on every page. Footnote markers stay in the text.
+- **A PDF (304 pages, a Scala book).** Inline code moves to the end of its line, after the sentence it belongs to. Section headings come after their text. The page number sticks to the last word of the page. A watermark line and the page numbers repeat on every page. Footnote markers stay in the text.
 - **An EPUB (Pragmatic Bookshelf, converted by Calibre).** Every code line becomes a paragraph of its own, and the symbols are not read. Listings are `<table class="processedcode">` with `td.codeline` cells; their CSS has `font-family: UbuntuMono` and `white-space: pre-wrap`. There is no `<pre>` and no `<code>`. A real table is read with all its cells run together and no headers.
 
 ## 2. Goals, non-goals, anti-goals
@@ -70,7 +70,7 @@ Input: each page's `getTextContent()` (items and `styles`). Output: the page as 
 8. **Listings.** Code lines one after the other, with no other line between them, are one listing (also when the gap is large). Indentation: (line x − the listing's smallest x) / character width, as spaces. A gap of more than 2.5 × the size gives an empty line.
 9. **Paragraphs.** A new paragraph starts at a gap of more than 1.9 × the size, or when a line starts more than 0.8 × the size right of the line before. A hyphen between lower-case letters at a line end goes. **Short lines**: when a line is shorter than 60 % of the body width (the most common line width of body lines in the book) and does not end with `. ! ? : ; ,`, it ends a sentence (the voice pauses). This reads the numbered notes under a listing as separate notes.
 10. **Pages.** A paragraph at the end of a page joins the first paragraph of the next page when it does not end with `. ! ? : " ” )` or the next one starts with a lower-case letter.
-11. **Footnote prefix.** A small block that starts with `Footnote <n>m` followed by a capital (a Manning style) becomes `Footnote <n>: `.
+11. **Footnote prefix.** A small block that starts with `Footnote <n>m` followed by a capital (a publisher's style) becomes `Footnote <n>: `.
 12. **Tables** (best effort; no real test PDF has one). Split a non-code line into cells at gaps of more than 1.5 × its size. At least 3 lines one after the other, each with at least 2 cells, where at least 2 cell starts of each line are within 0.6 × the size of a cell start of the first line, are a table. The first line is the header.
 
 `pdfChapters` keeps its chapter rules (outline, else 10 pages); it now gets the page texts from the layout rebuild.
@@ -160,7 +160,7 @@ Symbol words and the words `Code.`, `End of code.`, `Table.`, `Row`, `End of tab
 
 ## 9. The check before the deploy
 
-Before the deploy task, the controller runs the import on the owner's two local books (the Manning PDF and the Pragmatic EPUB) and reads the speech text. Nothing of them is committed. A problem found there goes through the normal fix loop. A rule that cannot be fixed in that loop is switched off (the PDF table rule is the most likely one), and the owner hears about it at the deploy stop.
+Before the deploy task, the controller runs the import on the owner's two local books (a Scala book PDF and the Pragmatic EPUB) and reads the speech text. Nothing of them is committed. A problem found there goes through the normal fix loop. A rule that cannot be fixed in that loop is switched off (the PDF table rule is the most likely one), and the owner hears about it at the deploy stop.
 
 ## 10. Left to the builder
 

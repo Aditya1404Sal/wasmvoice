@@ -28,8 +28,8 @@
 - Storage: OPFS through the Storage interface of `site/js/store/model-store.js`, with `flush` (ruling R3). Space checks before a model download count twice the model size (rulings R19, R22).
 - The one model of stage 2 is Supertonic 3 (`supertonic-3-f16`), the stage 1 default; the job code takes any catalogue entry (`entryFor(modelId)`), so stage 3 only changes the choice.
 - Git: commit with `git commit -s`, no other trailer, no `#123` references in messages. Stage files by name; never `git add -A` or `git add .`. Never push, publish or deploy.
-- Work only in `~/Desktop/wasmvoice`. Never run a command in `~/Desktop/wasmCloud`. Never type `gl` (on this Mac it is an alias for `git pull`).
-- This plan rebuilds neither the engine nor the AAC encoder. If a task finds that it needs a rebuild, it stops and reports; a rebuild takes the shared build slot `~/Desktop/golem/tmp/team/locks/build-1` first.
+- Work only in this repo. Never type `gl` (on this Mac it is an alias for `git pull`).
+- This plan rebuilds neither the engine nor the AAC encoder. If a task finds that it needs a rebuild, it stops and reports; a rebuild takes the build machine's shared build slot first.
 - First make it work from end to end. Edge-case hardening goes to stage 5, unless it breaks a function this plan names.
 
 ## Review Focus

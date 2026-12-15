@@ -16,7 +16,7 @@
 
 ## Global Constraints
 
-- Everything in plan 2's Global Constraints still holds (no npm and no new library without the owner's yes; CDP browser checks with Node built-ins and a throwaway profile; port 8590 is the owner's; Node built-in tests; plain JavaScript; plain English page text; one engine at a time in the Web Lock `wasmvoice-convert`; runs of at most 20 chunks or about 30 seconds; AAC rules; OPFS through the Storage interface; `git commit -s` with no other trailer and no `#N`; stage files by name; never push, publish or deploy; work only in `~/Desktop/wasmvoice`, never in `~/Desktop/wasmCloud`, never type `gl`; no engine or encoder rebuild; working first, hardening in stage 5).
+- Everything in plan 2's Global Constraints still holds (no npm and no new library without the owner's yes; CDP browser checks with Node built-ins and a throwaway profile; port 8590 is the owner's; Node built-in tests; plain JavaScript; plain English page text; one engine at a time in the Web Lock `wasmvoice-convert`; runs of at most 20 chunks or about 30 seconds; AAC rules; OPFS through the Storage interface; `git commit -s` with no other trailer and no `#N`; stage files by name; never push, publish or deploy; work only in this repo, never type `gl`; no engine or encoder rebuild; working first, hardening in stage 5).
 - Nothing leaves the device except model files from `huggingface.co` (spec 6.12). The page never calls `LanguageDetector.create()` unless `LanguageDetector.availability()` says `"available"`: on `"downloadable"` Chrome would download a model from Google.
 - The device test downloads no model and runs no engine. It runs for about two seconds, never more than 10 seconds.
 - `localStorage` keys: `wasmvoice.device` (the device result), `wasmvoice.speeds` (measured speeds), `wasmvoice.choice` (the person's model and voice for each purpose). A `localStorage` that throws (private windows, a full quota) never stops the page: the value stays in memory for this visit.
@@ -68,7 +68,7 @@ docs/try/stage-3.md                              Task 11
 - Create: `tools/omnivoice-languages.mjs`
 
 **Interfaces:**
-- Consumes: the recon file (Kokoro voices by letter; PocketTTS folders, files, bytes, SHA-256; OmniVoice `language_map.inc` at `/Users/adityasalunkhe/Desktop/audiobook-spike/src/audio.cpp/src/models/omnivoice/language_map.inc`).
+- Consumes: the recon file (Kokoro voices by letter; PocketTTS folders, files, bytes, SHA-256; OmniVoice `language_map.inc` at `<home>/Desktop/audiobook-spike/src/audio.cpp/src/models/omnivoice/language_map.inc`).
 - Produces (catalogue.js):
   - A voice is `{ id, label, default?, language?, code?, file? }`. `language`: the primary tag the voice speaks; absent means every language of the entry. `default`: at most one for each language (or one for the entry when its voices have no language). `code`: the engine language code for this voice; it replaces `entry.languages[tag]` in `{language}`. `file`: `{ url, bytes, sha256, mount }`, a file this voice needs, downloaded only when the voice is used.
   - `voicesFor(entry, language) -> Voice[]`; `defaultVoice(entry, language) -> string` (the default of `voicesFor`, else its first).

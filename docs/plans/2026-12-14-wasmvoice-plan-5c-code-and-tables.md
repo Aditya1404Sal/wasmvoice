@@ -10,7 +10,7 @@
 
 **Spec:** `docs/specs/2026-12-14-wasmvoice-code-and-tables.md` (approved 2026-12-14). Section numbers below ("5.1 rule 6", "6.2") point into it.
 
-**Where it runs:** the worktree `/Users/adityasalunkhe/Desktop/wasmvoice-code`, branch `build/code-tables`, in parallel with plan 5 in `/Users/adityasalunkhe/Desktop/wasmvoice` (branch `build/plan-5`). This branch merges into `build/plan-5` before plan 5's Task 18.
+**Where it runs:** the worktree `<home>/Desktop/wasmvoice-code`, branch `build/code-tables`, in parallel with plan 5 in `<home>/Desktop/wasmvoice` (branch `build/plan-5`). This branch merges into `build/plan-5` before plan 5's Task 18.
 
 ## Global Constraints
 
@@ -19,8 +19,8 @@
 - Unit tests never load pdf.js in Node (it prints warnings there; test output stays pristine). `pdf-layout.js` takes text-content objects, so its tests build them by hand.
 - Markers are private-use characters, never shown and never spoken; text without markers passes through `speechText` unchanged (books already on a shelf convert as before).
 - Never start, stop or use ports 8581 or 8590. Browser checks: `npm run check -- --only <name>` (the runner picks a free port; plan 5 may run its own suite at the same time). Unit tests: `npm test`.
-- Never run commands in `~/Desktop/wasmCloud`; never type `gl`. Work only in `/Users/adityasalunkhe/Desktop/wasmvoice-code`; never change `/Users/adityasalunkhe/Desktop/wasmvoice`.
-- The deploy scan words (`/Users/`, the user name, an email, `.superpowers`, `Ruling: `, `P<n>-R<n>`, `subagent`, Betty, Golem, wasmCloud) never appear in `site/`.
+- Never type `gl`. Work only in `<home>/Desktop/wasmvoice-code`; never change `<home>/Desktop/wasmvoice`.
+- The deploy scan words (`/Users/`, the user name, an email, `.superpowers`, `Ruling: `, `P<n>-R<n>`, `subagent`, the private words from the local words file) never appear in `site/`.
 - Commits: `git commit -s`, no Co-Authored-By trailer, no `#N` in messages. Never push, deploy or publish.
 - Code comments are one or two short lines.
 
@@ -176,5 +176,5 @@
 ### After Task 5 (controller, not a task)
 
 - Final whole-branch review of `build/code-tables` (per the SDD final-review reference).
-- Spec section 9: run the import on the owner's two local books (the Manning PDF in `~/Downloads`, the Pragmatic EPUB in `~/Desktop/Linux-Downloads`) with a scratchpad script and read the speech text; nothing of them is committed. A problem goes through a fix round; a rule that cannot be fixed there is switched off and the owner hears about it at the deploy stop.
+- Spec section 9: run the import on the owner's two local books (a Scala book PDF in `~/Downloads`, the Pragmatic EPUB in `~/Desktop/Linux-Downloads`) with a scratchpad script and read the speech text; nothing of them is committed. A problem goes through a fix round; a rule that cannot be fixed there is switched off and the owner hears about it at the deploy stop.
 - Merge `build/code-tables` into `build/plan-5` (`git merge --no-ff`, signed off) before plan 5's Task 18; run `npm test` and `npm run check` on the merge.

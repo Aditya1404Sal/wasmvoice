@@ -10,7 +10,11 @@ import { gzipSync } from "node:zlib";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 let tmp;
-before(() => { tmp = mkdtempSync(join(tmpdir(), "wasmvoice-scan-")); writeFileSync(join(tmp, "none.env"), ""); });
+before(() => {
+  tmp = mkdtempSync(join(tmpdir(), "wasmvoice-scan-"));
+  writeFileSync(join(tmp, "none.env"), "");
+  writeFileSync(join(tmp, "words.txt"), "# made-up words\nAcmeword\n\n  Zorblax  \n");
+});
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 /** Writes `files` (relative path -> Buffer or text) into a new folder and runs the scan on it. */
@@ -20,7 +24,7 @@ function scanFolder(name, files) {
     mkdirSync(join(dir, rel, ".."), { recursive: true });
     writeFileSync(join(dir, rel), body);
   }
-  return spawnSync("node", [join(REPO, "deploy/scan.mjs"), "--env", join(tmp, "none.env"), dir], { encoding: "utf8" });
+  return spawnSync("node", [join(REPO, "deploy/scan.mjs"), "--env", join(tmp, "none.env"), "--words", join(tmp, "words.txt"), dir], { encoding: "utf8" });
 }
 /** Splits `buf` into `n` parts named `<name>.part01` ... */
 const split = (name, buf, n) => Object.fromEntries(Array.from({ length: n }, (_, i) =>
@@ -41,7 +45,7 @@ test("the scan joins the parts of a split archive before it gunzips them", () =>
 });
 
 test("the word rules skip the upstream archives; the private rules do not", () => {
-  const words = Buffer.from("Golem and Betty and wasmCloud, a subagent, Ruling: x, .superpowers, P4b-R3");
+  const words = Buffer.from("Zorblax and Acmeword, a subagent, Ruling: x, .superpowers, P4b-R3");
   const clean = scanFolder("upstream", { "source/up-1.0.tar.gz": gzipSync(words), ...split("source/big-2.tar.gz", gzipSync(words), 2) });
   assert.equal(clean.status, 0, clean.stdout);
   const mine = scanFolder("upstream-mac", { "source/up-1.0.tar.gz": gzipSync(Buffer.concat([words, Buffer.from(" /Users/someone/x ")])) });
@@ -49,7 +53,7 @@ test("the word rules skip the upstream archives; the private rules do not", () =
   assert.match(mine.stdout, /source\/up-1\.0\.tar\.gz \(gunzipped\): a Mac path/);
   const ours = scanFolder("ours", { "js/app.js.gz": gzipSync(words) });
   assert.equal(ours.status, 1);
-  assert.match(ours.stdout, /js\/app\.js\.gz \(gunzipped\): the name Golem/);
+  assert.match(ours.stdout, /js\/app\.js\.gz \(gunzipped\): the name Zorblax/);
 });
 
 test("Mac paths that are in the upstream sources themselves pass, in their archives only", () => {
@@ -87,4 +91,12 @@ test("a symlink in the deploy folder is a finding, also one that points to a fol
   assert.match(r.stdout, /^folder-link: a symlink/m);
   assert.match(r.stdout, /^file-link: a symlink/m);
   assert.ok(!/EISDIR/.test(r.stderr), r.stderr);
+});
+
+test("--require-env with a missing words file exits 2", () => {
+  const dir = join(tmp, "nowords"); mkdirSync(dir);
+  writeFileSync(join(tmp, "some.env"), "TOKEN=tok_not_real_1\n");
+  const r = spawnSync("node", [join(REPO, "deploy/scan.mjs"), "--env", join(tmp, "some.env"), "--words", join(tmp, "absent.txt"), "--require-env", dir], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /words file missing/);
 });
