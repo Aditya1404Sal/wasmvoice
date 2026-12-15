@@ -48,3 +48,5 @@ A browser check on a fresh profile: the panel shows with the heading, the four p
 ## Amendment, 2026-12-15: no link until the repo is public
 
 The repo is still private, and the owner approved the live site before the repo goes public; a link would give visitors a 404 page. His decision: the fourth point is plain text, `Open source (Apache-2.0).`, on the test and the live site. The link to https://github.com/Aditya1404Sal/wasmvoice (new tab, `rel="noopener noreferrer"`) comes back in one small change when he makes the repo public. The check asserts that the panel has no link.
+
+2026-12-15, later: the repo is public; the link is back.

@@ -247,7 +247,9 @@ export const hardenChecks = [
       assert.equal(await page.text("#welcome-title"), "Turn any book into an audiobook");
       assert.deepEqual(await page.eval(`[...document.querySelectorAll("#welcome li")].map((li) => li.textContent.trim())`), WELCOME_POINTS);
       assert.equal(await page.eval(`document.querySelectorAll("#welcome li > svg[aria-hidden=true]").length`), 4, "a check mark each");
-      assert.equal(await page.eval(`document.querySelectorAll("#welcome a").length`), 0, "no link in the panel");
+      assert.deepEqual(await page.eval(`(() => { const a = document.querySelector("#welcome a");
+        return [a.textContent, a.getAttribute("href"), a.target, a.rel]; })()`),
+      ["Open source", "https://github.com/Aditya1404Sal/wasmvoice", "_blank", "noopener noreferrer"]);
       const box = await page.eval(`(() => { const r = document.getElementById("welcome-close").getBoundingClientRect(); return [r.width, r.height]; })()`);
       assert.ok(box[0] >= 44 && box[1] >= 44, `the close button is ${box} px`);
       const dark = `matchMedia("(prefers-color-scheme: dark)").matches`;
