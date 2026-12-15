@@ -26,6 +26,16 @@ The engine files (`site/engine/<family>/`) and the AAC encoder (`site/codec/aac/
 3. `engine/build.sh all` builds the four engine families into `site/engine/` (or one family: `engine/build.sh kokoro_tts`). It stops when the toolchain or the source is missing, or when their versions differ from `engine/families.json`. Then `node tools/check-engine-sizes.mjs` checks that every engine file is below 25 MiB.
 4. `engine/aac/build.sh` fetches FFmpeg at the tag that `engine/aac/ffmpeg.json` pins and builds `site/codec/aac/`.
 
+## Make the ready voice clips
+
+    node tools/make-clips.mjs [--only <modelId>] [--force] [--headed]
+
+It makes one short clip for each built-in voice of Supertonic 3, Kokoro and PocketTTS, with the site's own engine and encoder in headless Chrome, and writes `site/clips/` and `site/clips/clips.json`. Run it on the owner's Mac when the catalogue or the sample sentences change; `tests/clips.test.mjs` fails until the clips match the catalogue. It needs the engine files (see above) and the local model copy in `~/Desktop/audiobook-spike/models`. Commit the clips.
+
+## Books and PDF
+
+The site reads EPUB, TXT and text PDF files. PDF import uses pdf.js 6.5.438, which is vendored in the repository. A PDF without an outline gets one chapter for every 10 pages; a scanned PDF has no text and gets a message.
+
 ## Run the tests
 
     npm test

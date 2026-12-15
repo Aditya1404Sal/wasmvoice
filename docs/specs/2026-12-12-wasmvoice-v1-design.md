@@ -259,6 +259,7 @@ On the owner's Mac this gives Supertonic 3 for both purposes, and marks OmniVoic
 - **TXT:** read as UTF-8. Chapters come from lines that look like chapter titles; if there are none, the book is one chapter split into parts of a fixed length.
 - **EPUB:** unzip with the browser's own `DecompressionStream`. Chapters come from the EPUB 3 table of contents, then the NCX file, then headings. This is the same order as VoiceStudio. The cover image is used on the shelf.
 - **PDF:** text PDFs only. This needs **pdf.js** (Mozilla, Apache-2.0), one vendored file with a fixed version and hash. **The owner must approve this download** when the build reaches it. Chapters come from the PDF outline if it has one, or else from a fixed number of pages. A PDF without text gets the message "This PDF has no text that the site can read."
+  - **(2026-12-14, stage 5 design)** pdf.js 6.5.438 is vendored in the repository (Mozilla's release, with its version and SHA-256). A PDF without an outline gets one chapter for every 10 pages.
 - **Designer's call:** the XML and XHTML inside an EPUB are read with a small reader of our own, not with the browser's `DOMParser`, so the same code runs in Node for automatic tests.
 - **Language (designer's call):**
   - An EPUB gives its language in its metadata.
@@ -280,6 +281,7 @@ On the owner's Mac this gives Supertonic 3 for both purposes, and marks OmniVoic
 - A failed chapter can be tried again alone. Other chapters continue.
 - **One voice for each book (designer's call).** If a person changes the voice of a book that has converted chapters, the site asks for confirmation and then converts the book again from the start.
 - **Background:** on a computer, the conversion must continue while the tab is in the background. The builder tests this and uses the browser's means to prevent a freeze (for example a Web Lock). On a phone, the system can stop a background tab. Then the job pauses and continues when the person comes back, and the page says this.
+- **(2026-12-14, stage 5 design)** A new book waits in "choosing" until the person presses Start. Only Start does the space check and puts the book in the queue. See docs/specs/2026-12-14-wasmvoice-stage-5-look-and-voice-choice.md, 5.2.
 
 ### 6.7 Audio output
 
@@ -296,6 +298,7 @@ On the owner's Mac this gives Supertonic 3 for both purposes, and marks OmniVoic
 - All data is in the browser's private file system (OPFS): `models/`, `shelf/<id>/` with the metadata, the chapters and the job state, and `voices/`.
 - The shelf has two groups, Books and Narrations. Each item shows its state: converting with percent, ready with length and language, waiting, or paused.
 - The shelf shows the space in use and has a "Manage" view: remove a book, remove a model's files, remove a voice.
+- **(2026-12-14, stage 5 design)** A book has one more state, "choosing": it shows "Choose a voice", it is not in the queue, it has no work, and it stays "choosing" after a reload. A "choosing" book follows the newest voice choice for books.
 - The site asks the browser to keep the storage (`navigator.storage.persist()`). Before a large download or a conversion, it checks the free quota and warns if the space is not sufficient.
 
 ### 6.9 The player
@@ -307,6 +310,7 @@ On the owner's Mac this gives Supertonic 3 for both purposes, and marks OmniVoic
 ### 6.10 Voices
 
 - **Built-in voices:** each catalogue entry lists them. A "Listen" button plays a short sample that is made on the device.
+  - **(2026-12-14, stage 5 design)** A built-in voice of Supertonic 3, Kokoro or PocketTTS has a ready clip, made once with the site's own engine and encoder (`tools/make-clips.mjs`) and shipped as `site/clips/<modelId>/<language>/<voiceId>.m4a`; it plays at once, with no model download. OmniVoice and described voices have no ready clip: their sample is made on the device, by "Listen" in the Text tool or by "Hear it read from your book" for a book (the first chunk of the first chapter with at least 400 characters). A click on such a voice only selects it.
 - **Voice from a description:** OmniVoice only (for example "female, young adult, moderate pitch"). **Designer's call:** in the first version this is a plain text field in the voice view of OmniVoice. (replaced 2026-12-14: see the next point)
 - **(2026-12-14, ruling P4-R15)** "Describe a voice" is a set of lists built from OmniVoice's own words: gender, age, pitch, style (normal or whisper) and an optional accent. The page joins the choices into the description, for example "female, young adult, moderate pitch". OmniVoice refuses any other word (for example "older"), so a plain text field would save voices that cannot speak.
 - **Your own voice (owner decision: in the first version):**
@@ -333,6 +337,8 @@ The wireframes that the owner confirmed are the reference (`site-v1.html`).
 - **First visit:** a short introduction, then the device test with its result.
 
 The colours and the style are not decided. The builder proposes a simple, calm look, and the owner reviews it on the working site.
+
+**(2026-12-14, stage 5 design)** The look is A, "Bookshelf" (warm paper, serif titles, cloth covers, a Contents list), in light and dark by the system setting. On a phone (up to 640 px) the shelf is one row of covers, and the player is a mini player fixed at the bottom. The voice pane has a bar at the bottom: "Chosen: <model> · <voice>", "Hear it read from your book" and "Start the audiobook" (or "Use this voice"). The book view has a switch, off by default, "Keep the screen on while this book converts", which holds a screen wake lock only while a book converts and the tab is visible; a browser without `navigator.wakeLock` does not show it. Details: docs/specs/2026-12-14-wasmvoice-stage-5-look-and-voice-choice.md, 5.1 to 5.4.
 
 ### 6.12 Privacy and notices
 
