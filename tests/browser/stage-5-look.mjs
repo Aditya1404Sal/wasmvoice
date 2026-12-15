@@ -68,11 +68,14 @@ export async function measure(page, ids, assert, log, what) {
   assert.deepEqual(small, [], `${what}: controls under 44 px`);
 }
 
-/** A screenshot without a hover, after the colour transitions of a palette change have ended. */
-export async function screenshot(page, reportDir, name, log) {
+/**
+ * A screenshot without a hover, after the colour transitions of a palette change have ended.
+ * @param {string} [scroll] page code that scrolls to the part to show; by default the top of the page
+ */
+export async function screenshot(page, reportDir, name, log, scroll = `window.scrollTo(0, 0)`) {
   await mkdir(reportDir, { recursive: true });
   await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
-  await page.eval(`window.scrollTo(0, 0)`);
+  await page.eval(scroll);
   await sleep(600);
   const path = join(reportDir, name);
   await page.screenshot(path);

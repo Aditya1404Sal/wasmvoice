@@ -11,13 +11,13 @@ import { SCHEME, measure, screenshot } from "./stage-5-look.mjs";
 
 const READY = "The Time Machine";
 const CHOOSING = "Pride and Prejudice";
-const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
+export const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
 const PHONE_ONLY = ["#add-book", "#player-open", ".player-mini-progress", "#player-book", "#page-foot"];
 const MINI_BG = "#2a2420";
 const MINI_PROGRESS = "#9cc7b8";
 
 /** Sets the page's size and waits until the layout has it, so no click lands in the old layout. */
-async function setWidth(page, metrics) {
+export async function setWidth(page, metrics) {
   await page.send("Emulation.setDeviceMetricsOverride", metrics);
   await page.waitFor(`innerWidth === ${metrics.width}`, { timeout: 5000, what: `a ${metrics.width} px layout` });
 }
