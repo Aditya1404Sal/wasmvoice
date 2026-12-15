@@ -324,6 +324,28 @@ Branch: `build/plan-6` (head fccf6dd). Line numbers below are at fccf6dd.
 - [ ] **Step 3:** try-guides.test `the stage 6 hand test names what the page shows`: stage-6.md includes `` `Recommended` ``, `` `Personal use only` ``, `` `Describe a voice` ``, `` `All 28` ``, `` `Make the audio` ``, `` `Start the audiobook` ``, `` `Hear it read from your book` ``, `` `Hear it` `` and `files could not be read`, and no `/\d+\.\d+x/`. `npm test` → pass.
 - [ ] **Step 4: Commit:** `git commit -s -m "docs: the stage 6 hand test guide and the chooser in the README"`
 
+### Task 11b: The welcome panel in the empty book view
+
+Added 2026-12-15 after the owner's request; design `docs/specs/2026-12-15-wasmvoice-welcome-panel.md` (approved, mockup A on the canvas "wasmvoice welcome panel mockups"). The exact copy is in the design; use it verbatim.
+
+**Files:**
+- Create: `site/js/ui/welcome.js`, `tests/welcome.test.mjs`
+- Modify: `site/index.html` (`<p id="book-empty" …>` :60 becomes the container below), `site/js/app.js` (one call), `site/css/app.css` (the panel rules), `tests/browser/stage-6-harden.mjs` (one check), `docs/try/stage-6.md` (one step, first after "Before you start"), `tests/try-guides.test.mjs`
+- `site/js/ui/book-view.js` does not change: it keeps hiding and showing `#book-empty` as today.
+
+**Interfaces:**
+- HTML: `<div id="book-empty" class="book-empty">` holds `<section id="welcome" class="welcome" aria-labelledby="welcome-title">` (`button#welcome-close[type=button][aria-label="Close"]` with `×`; `h2#welcome-title`; a `ul` of the four points, each `li` starting with an inline stroke check-mark `svg[aria-hidden="true"]`; the link `a[href="https://github.com/Aditya1404Sal/wasmvoice"][target="_blank"][rel="noopener noreferrer"]` on the words `Open source`), then `<p class="book-hint muted">Drop an EPUB, PDF or TXT file on the shelf to make an audiobook.</p>`.
+- `site/js/ui/welcome.js`: `export const WELCOME_KEY = "wasmvoice.welcome"`; `export function createWelcome({ storage, root, panel, close }) -> { isOpen: () => boolean }`. Open unless `storage.getItem(WELCOME_KEY) === "closed"` (a `getItem` that throws counts as open). Open: `panel.hidden = false`, `root.classList.add("welcome-open")`. A click on `close`: hidden, class removed, `storage.setItem(WELCOME_KEY, "closed")` (a throw is ignored: closed for this visit only). app.js calls it once with `localStorage`, `$("book-empty")`, `$("welcome")`, `$("welcome-close")`.
+- CSS from the site's tokens only: `.book-empty.welcome-open` is the card (`--panel`, 1 px `--line` border, radius 14 px, padding about 26px 28px 24px, `max-width: 560px`, `position: relative`); the heading in `var(--serif)`, about 28 px (24 px at `max-width: 640px`); list gap about 11 px, 16 px text; the check marks in `--accent`; `#welcome-close` absolute at the top right, 44 × 44 px; `.welcome-open .book-hint` gets a 1 px `--line` top border and about 16 px space above and below it. The closed state is today's one muted line.
+
+- [ ] **Step 1: Write the failing unit tests** (welcome.test.mjs, with small fake elements: `{ hidden, classList: { add, remove, contains }, onclick }` and a fake storage): `open by default` (`isOpen()` true, panel shown, root has `welcome-open`); `stays closed after a close` (storage `"closed"` → `isOpen()` false, panel hidden, no class); `a close hides it and remembers it` (click → hidden, class gone, storage holds `"closed"`); `a storage that throws on write still closes it for this visit`; `a storage that throws on read shows it`.
+- [ ] **Step 2: Run** `node --test tests/welcome.test.mjs` → FAIL (no module).
+- [ ] **Step 3: Add to `stage-6-harden.mjs`:** `the welcome panel shows until it is closed` — remove `wasmvoice.welcome` from localStorage, reload, close the intro dialog as the other checks do → `#welcome` shown; `#welcome-title` text `Turn any book into an audiobook`; the four `li` texts exactly the design's; the link's `href`, `target`, `rel`; `#welcome-close` at least 44 px high and wide; the welcome texts read at 4.5:1 on their background in light and dark (the helper of stage-6-look's contrast check); click `#welcome-close` → `#welcome` hidden and `.book-hint` shown with its text; reload → `#welcome` still hidden; drop `shortBook("Welcome Away")` → `#book-empty` hidden (the book view as before); remove the book and the key. Run `npm run check -- --only stage-6` → FAIL.
+- [ ] **Step 4: Implement** the HTML, welcome.js, the app.js call and the CSS.
+- [ ] **Step 5: Guide:** docs/try/stage-6.md gets the step: open the test site in a private window → the welcome panel with its heading, the four points and the GitHub link; press × → only the drop line stays; reload → it stays closed. try-guides.test adds `` `Turn any book into an audiobook` `` to the stage 6 strings.
+- [ ] **Step 6: Run** `node --test tests/welcome.test.mjs` → PASS; `npm test` → pass; `npm run check -- --only stage-6`, `--only stage-5`, `--only stage-2` → pass (screenshots of stage-5-look now show the panel in the empty view: that is expected).
+- [ ] **Step 7: Commit:** `git commit -s -m "feat: a welcome panel in the empty book view"`
+
 ### Task 12: Full checks and the test deploy
 
 - [ ] **Step 1:** `npm test` → all pass. `npm run check` → all pass (record passed/failed/skipped). `npm run check -- --epub "<the owner's EPUB path>"` (the controller gives the path; local only, no book text anywhere) → pass. `node deploy/stage-site.mjs test && node deploy/scan.mjs --require-env` → `scan clean`; record the staged size.
