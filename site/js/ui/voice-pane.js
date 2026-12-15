@@ -10,8 +10,8 @@ import { sampleFor } from "../text/samples.js";
 import { takesDescription, voiceOptions } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
 import { BUSY, messageFor } from "./messages.js";
-import { megabytes } from "./bytes.js";
-import { fillLanguages, modelLine } from "./text-tool.js";
+import { decimalSize } from "./bytes.js";
+import { fillLanguages } from "./text-tool.js";
 import { createOwnVoiceForm } from "./own-voice-form.js";
 
 const $ = (id) => document.getElementById(id);
@@ -34,11 +34,9 @@ function el(tag, className, text) {
 
 const bytesOf = (files) => files.reduce((n, f) => n + f.bytes, 0);
 
-/** "850 MB" under 1000 MB, else "1.35 GB" (decimal units). */
-function sizeText(files) {
-  const decimal = bytesOf(files) / 1e6;
-  return decimal < 1000 ? `${Math.round(decimal)} MB` : `${(decimal / 1000).toFixed(2)} GB`;
-}
+/** The download line of the bar, in the decimal sizes of the rows. */
+const downloadLine = ({ loadedBytes, totalBytes }) =>
+  `Getting the voice model: ${decimalSize(loadedBytes)} of ${decimalSize(totalBytes)} (one time)`;
 
 /** @param {Row} row */
 const speedText = ({ speed, kind }) => (kind === "unknown" ? "speed unknown" : `${Number(speed.toFixed(1))}x real time (${kind})`);
@@ -219,7 +217,7 @@ export function createVoicePane({
     licence.href = entry.licence.url;
     licence.target = "_blank";
     licence.rel = "noopener noreferrer";
-    const size = megabytes(bytesOf(filesFor(entry, defaultVoice(entry, language)))) + (stored ? " · on this device" : "");
+    const size = decimalSize(bytesOf(filesFor(entry, defaultVoice(entry, language)))) + (stored ? " · on this device" : "");
     const facts = el("p", "voice-facts muted small");
     facts.append(el("span", "voice-speed", speedText(row)), " · ", el("span", "voice-size", size), " · ",
       el("span", "voice-languages", languagesText(catalogue, entry)), " · ", licence);
@@ -276,7 +274,7 @@ export function createVoicePane({
     if (blocked || !found || (mode === "text" && !offered)) return;
     const stored = await store.isStored(found.row.entry, found.row.entry.voices.some((v) => v.id === chosen.voice) ? chosen.voice : defaultVoice(found.row.entry, language)).catch(() => false);
     if (mine !== barSeq || (sample && !sample.chip)) return;
-    note.textContent = stored ? "" : `First use downloads ${sizeText(filesFor(found.row.entry, chosen.voice))}`;
+    note.textContent = stored ? "" : `First use downloads ${decimalSize(bytesOf(filesFor(found.row.entry, chosen.voice)))}`;
   }
 
   /** Makes the sample of the chosen voice and plays it; a second click while it works or plays stops it. */
@@ -315,7 +313,7 @@ export function createVoicePane({
         entry, language, voice: chosen.voice, signal: mine.controller.signal,
         onProgress: (progress) => {
           if (sample !== mine) return;
-          if (progress.phase === "model") note.textContent = modelLine(progress);
+          if (progress.phase === "model") note.textContent = downloadLine(progress);
           else if (progress.phase === "speech") note.textContent = "Making the sample.";
         },
       });

@@ -58,7 +58,11 @@ export const paneChecks = [
       await sleep(3000);
       assert.equal(await page.eval(`performance.getEntriesByType("resource").some((e) => /\\/hf-mirror\\/.*omni/i.test(e.name))`), false,
         "an OmniVoice file was requested");
-      if (!stored) assert.match(await page.text("#voice-bar-note"), /^First use downloads /);
+      if (!stored) {
+        // The row and the bar give the model's size in one unit.
+        const size = (await page.text(`${row(OMNI)} .voice-size`)).replace(/ · on this device$/, "");
+        assert.equal(await page.text("#voice-bar-note"), `First use downloads ${size}`);
+      }
       assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), false, "the book sample button is offered");
     },
   },

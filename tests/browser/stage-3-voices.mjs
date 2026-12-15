@@ -57,7 +57,7 @@ export const voiceChecks = [
       assert.deepEqual(rows.map((r) => r.badge), ["Recommended", "", "", ""]);
       for (const r of rows) {
         assert.match(r.speed, /^\d+(\.\d)?x real time \(estimate\)$/, r.name);
-        assert.match(r.size, /^\d+ MB( · on this device)?$/, r.name);
+        assert.match(r.size, /^(\d+ MB|\d+\.\d\d GB)( · on this device)?$/, r.name);
         assert.match(r.languages, /^\d+ languages$/, r.name);
         assert.match(r.licence, /^https:\/\//, r.name);
       }
