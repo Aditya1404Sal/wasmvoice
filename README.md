@@ -4,7 +4,7 @@
 
 wasmvoice is a free, open-source website that turns books (EPUB, TXT and PDF with text) into audiobooks, and narrates text that you paste. The speech engine runs on your own device as WebAssembly, so your books stay on your device.
 
-Test site: https://test.wasmvoice.com
+Site: https://wasmvoice.com (test site: https://test.wasmvoice.com)
 
 ## What it does
 
@@ -55,7 +55,7 @@ OmniVoice is not for commercial use, and its model card forbids cloning a voice 
 
 ## Status
 
-The test site is https://test.wasmvoice.com. wasmvoice.com opens after testing.
+The site is live at https://wasmvoice.com. The test site, https://test.wasmvoice.com, gets each change first.
 
 Roadmap: version 2 adds timed narration from subtitles. You give an SRT or VTT file and get one audio track. The Subtitles tab in the page is switched off until then.
 
