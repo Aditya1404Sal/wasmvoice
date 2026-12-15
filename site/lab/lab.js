@@ -1,5 +1,6 @@
 // The stage 0 lab: the owner's hand checks of the device, the engine, the voices and the storage.
-import { findModel, modelsFor, engineArgs, chunkCharsFor } from "../js/catalogue/catalogue.js";
+import { findModel, modelsFor, engineArgs, chunkCharsFor, defaultVoice as catalogueVoice } from "../js/catalogue/catalogue.js";
+import { knownWorkMs } from "../js/text/narration.js";
 import { createModelStore } from "../js/store/model-store.js";
 import { createOpfsStorage } from "../js/store/opfs.js";
 import { splitIntoChunks } from "../js/text/chunker.js";
@@ -26,7 +27,7 @@ const PHASES = { mounting: "copying the model into the engine", working: "making
 
 const $ = (id) => document.getElementById(id);
 const mib = (bytes) => (bytes / 1048576).toFixed(0);
-const defaultVoice = (entry) => entry.voices[0].id;
+const defaultVoice = (entry) => catalogueVoice(entry, "en");
 const testText = () => TEXTS[$("text").value];
 
 const report = { page: "wasmvoice lab", userAgent: navigator.userAgent, deviceClass: deviceClass(), rows: [] };
@@ -34,8 +35,18 @@ const report = { page: "wasmvoice lab", userAgent: navigator.userAgent, deviceCl
 let lastSpeech = null;
 let store = null;
 let busy = false;
+// The object URLs of the one player and the one M4A link; a new one revokes the old.
+const urls = { audio: null, m4a: null };
 
-const catalogue = await (await fetch("/catalogue.json")).json();
+const catalogue = await fetch("/catalogue.json")
+  .then((response) => {
+    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    return response.json();
+  })
+  .catch((e) => {
+    status(`The catalogue could not be read: ${e.message}`);
+    throw e;
+  });
 const models = modelsFor(catalogue, { language: "en", deviceClass: report.deviceClass });
 
 $("mirror").checked = localStorage.getItem(MIRROR_KEY) === "1";
@@ -64,6 +75,13 @@ status("Ready.");
 
 function status(text) {
   $("status").textContent = text;
+}
+
+/** Replaces the object URL `name`; the old one is revoked. */
+function setUrl(name, blob) {
+  if (urls[name]) URL.revokeObjectURL(urls[name]);
+  urls[name] = URL.createObjectURL(blob);
+  return urls[name];
 }
 
 /** Adds one row to the table and to the JSON report. */
@@ -126,6 +144,7 @@ async function speak(check, entry, { files, args }) {
   /** @type {Int16Array[]} */
   const parts = [];
   let format = null;
+  /** @type {number | null} null once a line reported no time */
   let workMs = 0;
   let startMs = 0;
   for (const [i, lines] of runs.entries()) {
@@ -139,27 +158,32 @@ async function speak(check, entry, { files, args }) {
         status(`${check}: ${parts.length} of ${chunks.length} parts`);
       },
     });
-    workMs += result.wallMs.reduce((sum, ms) => sum + ms, 0);
+    const runMs = knownWorkMs(result.wallMs);
+    workMs = workMs === null || runMs === null ? null : workMs + runMs;
     startMs += result.initMs + result.mountMs;
   }
   const pcm = concatPcm(parts, Math.round(GAP_SECONDS * format.sampleRate) * format.channels);
   const audioSeconds = pcm.length / format.channels / format.sampleRate;
+  const NO_TIME = "unknown: a line has no time";
   row(check, "chunks", `${chunks.length} in ${runs.length} runs`);
   row(check, "audio seconds", audioSeconds);
-  row(check, "work seconds", workMs / 1000);
-  row(check, "speed (audio seconds / work seconds)", audioSeconds / (workMs / 1000));
+  row(check, "work seconds", workMs === null ? NO_TIME : workMs / 1000);
+  row(check, "speed (audio seconds / work seconds)", workMs === null ? NO_TIME : audioSeconds / (workMs / 1000));
   row(check, "engine start and copy seconds", startMs / 1000);
   const audio = { ...format, pcm };
   play(check, audio);
   return audio;
 }
 
+/** One player: the audio of the last Speak run replaces the one before. */
 function play(title, { sampleRate, channels, pcm }) {
   const label = document.createElement("p");
   label.textContent = title;
   const audio = document.createElement("audio");
   audio.controls = true;
-  audio.src = URL.createObjectURL(new Blob([encodeWav({ sampleRate, channels, pcm })], { type: "audio/wav" }));
+  audio.src = setUrl("audio", new Blob([encodeWav({ sampleRate, channels, pcm })], { type: "audio/wav" }));
+  for (const old of $("player").querySelectorAll("p.speech, audio")) old.remove();
+  label.className = "speech";
   $("player").prepend(label, audio);
   audio.play().catch(() => {});
 }
@@ -240,9 +264,10 @@ async function makeM4a(check) {
   row(check, "M4A bytes", m4a.length);
   row(check, "M4A audio seconds", seconds);
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([m4a], { type: "audio/mp4" }));
+  link.href = setUrl("m4a", new Blob([m4a], { type: "audio/mp4" }));
   link.download = "lab-test.m4a";
   link.textContent = "Download lab-test.m4a";
+  $("player").querySelector("a")?.remove();
   $("player").prepend(link);
 }
 

@@ -47,13 +47,8 @@ for (let i = 0; i < 26 * 26; i++) {
 }
 
 console.error(`unmapped 2-letter tags: ${unmapped.join(" ") || "none"}`);
-// The page names a language with OmniVoice's own name when `languageNames` has it, else with Intl.DisplayNames. Ship
-// the own name only where the browser has none (it returns the code) or two keys would get the same name.
-const browserName = (tag) => { const n = names.of(tag); return n && n !== tag ? n : null; };
-const label = (tag) => browserName(tag) ?? ownNames[tag];
-const seen = new Map();
-for (const tag of Object.keys(map)) seen.set(label(tag), (seen.get(label(tag)) ?? 0) + 1);
-for (const tag of Object.keys(ownNames)) if (browserName(tag) && seen.get(label(tag)) === 1) delete ownNames[tag];
+// Every key ships its own name: an older browser can lack names that this machine has. The page picks the name
+// (site/js/ui/language-names.js).
 
 const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
 const tables = { languages: sorted(map), languageNames: sorted(ownNames) };

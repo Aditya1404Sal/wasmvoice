@@ -59,3 +59,10 @@ test("an engine that cannot start asks for a reload; a stopped engine keeps its 
   assert.equal(messageFor(start, { book: true }), "The voice engine could not start. Reload the page, then press Continue.");
   assert.equal(messageFor(new EngineRunError("x", 1, [])), "The voice engine stopped. Try again.");
 });
+
+test("an audiobook too large for one M4B gets a plain sentence and a way on, also from the encoder worker", () => {
+  const plain = "This audiobook is too large for one M4B file. Split the book into smaller files and add each one.";
+  // The worker answers with the message only; the page gets a plain Error with that text.
+  assert.equal(messageFor(new Error("the audiobook is too large for one M4B file"), { book: true }), plain);
+  assert.equal(messageFor(new RangeError("the audiobook is too large for one M4B file"), { book: true }), plain);
+});

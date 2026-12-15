@@ -4,6 +4,7 @@ import { deviceClass } from "../features.js";
 import { bookPercent } from "../jobs/convert-book.js";
 import { formatClock } from "../player/playback.js";
 import { coverElement } from "./cover.js";
+import { replaceKeepingFocus } from "./keep-focus.js";
 import { roman } from "./roman.js";
 import { fillLanguages, fillVoices, showLicence, modelLine } from "./text-tool.js";
 import { formatLength, languageName } from "./shelf-view.js";
@@ -197,6 +198,7 @@ export function createBookView({
     );
     if (chapter.state === "ready") {
       const play = button("chapter-play", "", () => onPlay(item, index));
+      play.dataset.id = `play:${item.id}:${index}`;
       play.setAttribute("aria-label", `Play chapter ${index + 1}`);
       li.append(span("chapter-length", formatClock(chapter.seconds)), play);
     } else {
@@ -206,6 +208,7 @@ export function createBookView({
           event.currentTarget.disabled = true;
           onRetry(item, index);
         });
+        retry.dataset.id = `retry:${item.id}:${index}`;
         // The engine's reason, for the person who wants to know why.
         if (chapter.error) retry.title = chapter.error;
         li.append(retry);
@@ -286,7 +289,7 @@ export function createBookView({
 
       const inWork = item.state === "converting" ? live : null;
       rows = item.chapters.map((chapter, i) => chapterRow(item, chapter, i, inWork));
-      chapters.replaceChildren(...rows);
+      replaceKeepingFocus(chapters, rows);
     },
 
     /** Live progress of the shown book: the progress line and its chapter's mark, without a storage read. */

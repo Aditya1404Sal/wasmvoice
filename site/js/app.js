@@ -98,7 +98,7 @@ async function start() {
   const intro = createIntro({
     catalogue, deviceClass: deviceClass(), device: speeds, storage: localStorage,
     jobRuns: () => queue.converting() !== null || work !== null,
-    runExclusive: (fn) => navigator.locks.request(LOCK, fn),
+    runExclusive: (fn) => navigator.locks.request(LOCK, fn), lockHeld,
   });
   /** The models for a purpose and a language, with the speeds of this device as they are now. */
   const recommendFor = ({ purpose, language }) =>
@@ -148,7 +148,14 @@ async function start() {
   const tabs = { books: $("tab-books"), text: $("tab-text") };
   const panes = { books: $("books-pane"), text: $("text-pane") };
   let current = "books";
-  const hideTools = () => { for (const key of Object.keys(panes)) panes[key].hidden = true; };
+  /** Hides both tools; no tab is the current one while Manage or Choose a voice is open. */
+  const hideTools = () => {
+    for (const key of Object.keys(panes)) {
+      panes[key].hidden = true;
+      tabs[key].classList.remove("on");
+      tabs[key].removeAttribute("aria-current");
+    }
+  };
   // body.pane-open: on a phone the mini player hides while the voice pane is open.
   const voicePane = createVoicePane({
     catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice, narrationRuns: () => narrating,

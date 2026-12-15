@@ -2,6 +2,8 @@
 import { listName } from "../catalogue/catalogue.js";
 import { languageName } from "./language-names.js";
 import { megabytes } from "./bytes.js";
+import { replaceKeepingFocus } from "./keep-focus.js";
+import { messageFor } from "./messages.js";
 import { isOwnVoice, ownVoiceId } from "../voices/voice-options.js";
 
 const $ = (id) => document.getElementById(id);
@@ -40,9 +42,16 @@ export function createManageView({
   const pane = $("manage-pane");
   const lists = { books: $("manage-books"), narrations: $("manage-narrations"), voices: $("manage-voices"), models: $("manage-models") };
   let seq = 0;
+  /** @type {Map<string, string>} the message of a removal that failed, by row id; it shows until the next click */
+  const failed = new Map();
 
-  /** @param {string} sizeText @param {string} [kind] @param {string} [note] a line under the row: why Remove is off, or what the row is */
-  function row(name, sizeText, label, disabled, onClick, kind, note) {
+  /**
+   * @param {{ id: string, name: string, sizeText: string, label: string, disabled: boolean, onClick: () => Promise<void>,
+   *   kind?: string, note?: string, busy?: () => boolean }} options `id` names the row across drawings; `note`: a line
+   *   under the row (why Remove is off, or what the row is); `busy`: checked again at the click, as a job can start
+   *   after the drawing
+   */
+  function row({ id, name, sizeText, label, disabled, onClick, kind, note, busy }) {
     const li = document.createElement("li");
     li.className = "manage-row";
     const title = document.createElement("span");
@@ -54,11 +63,18 @@ export function createManageView({
     const button = document.createElement("button");
     button.type = "button";
     button.className = "manage-remove";
+    button.dataset.id = id;
     button.textContent = label;
     button.disabled = disabled;
+    // One drawing afterwards: refreshLater draws the shelf, the book view and these lists.
     button.onclick = () => {
       button.disabled = true;
-      onClick().catch((e) => console.error(e)).finally(() => { refreshLater(); draw().catch((e) => console.error(e)); });
+      failed.delete(id);
+      if (busy?.()) return refreshLater();
+      onClick().catch((e) => {
+        console.error(e);
+        failed.set(id, messageFor(e));
+      }).finally(refreshLater);
     };
     li.append(title);
     if (kind) {
@@ -67,10 +83,11 @@ export function createManageView({
       kindText.textContent = kind;
       li.append(kindText);
     }
-    if (note) {
+    const error = failed.get(id);
+    if (error || note) {
       const noteText = document.createElement("span");
-      noteText.className = "manage-note muted small";
-      noteText.textContent = note;
+      noteText.className = error ? "manage-note error small" : "manage-note muted small";
+      noteText.textContent = error ?? note;
       li.append(noteText);
     }
     li.append(size, button);
@@ -83,7 +100,7 @@ export function createManageView({
       li.className = "muted";
       li.textContent = "Nothing stored.";
       list.replaceChildren(li);
-    } else list.replaceChildren(...rows);
+    } else replaceKeepingFocus(list, rows);
   }
 
   /** Reads the sizes from storage and draws the three lists. */
@@ -95,23 +112,28 @@ export function createManageView({
     const ownSizes = await Promise.all(own.map((v) => voices.bytesOf(v.id)));
     const stored = await Promise.all(catalogue.models.map(async (entry) => ({ entry, files: await storage.list(`models/${entry.id}/`) })));
     if (mine !== seq) return;
-    const itemRows = (kind) => items.flatMap((item, i) => item.kind !== kind ? [] : [row(
-      item.title, megabytes(sizes[i]), "Remove",
-      kind === "narration" && item.state === "converting" && jobRuns(),
-      () => removeItem(item),
-    )]);
+    const itemRows = (kind) => items.flatMap((item, i) => item.kind !== kind ? [] : [row({
+      id: `item:${item.id}`, name: item.title, sizeText: megabytes(sizes[i]), label: "Remove",
+      disabled: kind === "narration" && item.state === "converting" && jobRuns(),
+      onClick: () => removeItem(item),
+    })]);
     fill(lists.books, itemRows("book"));
     fill(lists.narrations, itemRows("narration"));
     // The engine reads a voice's files while a job speaks with it, like the model files below.
     const speaking = new Set(jobVoices(items).filter(isOwnVoice).map(ownVoiceId));
     // No job speaks with a voice made from a recording: its Remove is always on.
-    fill(lists.voices, own.map((v, i) => v.kind === "clip"
-      ? row(v.name, voiceSize(ownSizes[i]), "Remove", false, () => removeVoice(v), undefined, FROM_RECORDING)
-      : row(v.name, voiceSize(ownSizes[i]), "Remove", speaking.has(v.id), () => removeVoice(v),
-        "from a description", speaking.has(v.id) ? IN_USE : "")));
+    fill(lists.voices, own.map((v, i) => row({
+      id: `voice:${v.id}`, name: v.name, sizeText: voiceSize(ownSizes[i]), label: "Remove", onClick: () => removeVoice(v),
+      ...(v.kind === "clip"
+        ? { disabled: false, note: FROM_RECORDING }
+        : { disabled: speaking.has(v.id), kind: "from a description", note: speaking.has(v.id) ? IN_USE : "" }),
+    })));
     // The engine reads the model files while a job runs.
-    fill(lists.models, stored.filter((s) => s.files.length > 0).map(({ entry, files }) =>
-      row(listName(catalogue, entry, languageName), megabytes(sum(files)), "Remove the files", jobRuns(), () => store.remove(entry))));
+    const running = jobRuns();
+    fill(lists.models, stored.filter((s) => s.files.length > 0).map(({ entry, files }) => row({
+      id: `model:${entry.id}`, name: listName(catalogue, entry, languageName), sizeText: megabytes(sum(files)),
+      label: "Remove the files", disabled: running, note: running ? IN_USE : "", busy: jobRuns, onClick: () => store.remove(entry),
+    })));
   }
 
   const open = () => {

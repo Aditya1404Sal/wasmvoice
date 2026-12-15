@@ -16,7 +16,7 @@ export const introChecks = [
       await page.eval(`localStorage.removeItem("wasmvoice.device")`);
       await page.reload();
       await page.waitFor(STARTED, { what: "the page to start" });
-      assert.equal(await page.eval(`document.getElementById("intro").hidden`), false, "#intro is not shown");
+      assert.equal(await page.eval(`document.getElementById("intro").open`), true, "#intro is not shown");
       const text = await page.text("#intro");
       assert.match(text, /Hugging Face/);
       assert.equal(await page.eval(`document.getElementById("intro-start").disabled`), true);
@@ -25,7 +25,7 @@ export const introChecks = [
       assert.equal(await page.text("#intro-status"), LINE);
       assert.equal(await page.text("#device"), LINE);
       await page.click("#intro-start");
-      assert.equal(await page.eval(`document.getElementById("intro").hidden`), true);
+      assert.equal(await page.eval(`document.getElementById("intro").open`), false);
       const stored = await storedResult(page);
       log(`stored ${JSON.stringify(stored)}`);
       assert.ok(stored.score > 0, `score ${stored.score}`);
@@ -43,7 +43,7 @@ export const introChecks = [
       const seconds = (Date.now() - started) / 1000;
       log(`the device line after ${seconds.toFixed(2)} s`);
       assert.ok(seconds < 1, `the device line came after ${seconds} s`);
-      assert.equal(await page.eval(`document.getElementById("intro").hidden`), true, "#intro is shown again");
+      assert.equal(await page.eval(`document.getElementById("intro").open`), false, "#intro is shown again");
       assert.equal(await page.text("#device"), LINE);
       assert.deepEqual(await storedResult(page), before);
     },
@@ -61,7 +61,7 @@ export const introChecks = [
       })()`);
       await page.reload();
       await page.waitFor(STARTED, { what: "the page to start" });
-      assert.equal(await page.eval(`document.getElementById("intro").hidden`), false, "#intro is not shown");
+      assert.equal(await page.eval(`document.getElementById("intro").open`), true, "#intro is not shown");
       await closeIntro(page);
       assert.equal(await page.text("#device"), LINE);
       assert.ok(!(await storedResult(page)).key.endsWith("|1.0.0.0"), "the stored key is still the old one");

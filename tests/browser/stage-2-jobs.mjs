@@ -14,8 +14,8 @@ const LANGUAGE_MESSAGE = "This voice cannot speak the language of this book. Cho
 const PHONE_MESSAGE = "On a phone, the work pauses while the page is in the background. It goes on now.";
 const TWO_SENTENCES = "The ferry left the harbour at noon. By the evening it reached the island.";
 
-const ANDROID_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
-const ANDROID_METADATA = {
+export const ANDROID_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
+export const ANDROID_METADATA = {
   brands: [{ brand: "Google Chrome", version: "158" }, { brand: "Chromium", version: "158" }],
   platform: "Android", platformVersion: "14.0.0", architecture: "", model: "Pixel 8", mobile: true,
 };
@@ -29,7 +29,7 @@ const VIEW = `({
 })`;
 
 /** Sets document.visibilityState and fires visibilitychange, as a phone does when the page goes to the background. */
-const setVisibility = (page, state) => page.eval(`(() => {
+export const setVisibility = (page, state) => page.eval(`(() => {
   Object.defineProperty(document, "visibilityState", { value: ${js(state)}, configurable: true });
   Object.defineProperty(document, "hidden", { value: ${state === "hidden"}, configurable: true });
   document.dispatchEvent(new Event("visibilitychange"));

@@ -8,6 +8,8 @@ import {
 import { moovEnd, readM4aHead, sameBytes } from "./mp4-read.js";
 
 const LIMIT = 2 ** 32;
+// The encoder worker passes only the message to the page, so the page knows this error by its text.
+export const M4B_TOO_LARGE = "the audiobook is too large for one M4B file";
 const NERO_MAX = 255;
 const HEAD_READ = 64 * 1024;
 const COVER_TYPES = { "image/jpeg": 13, "image/png": 14 };
@@ -152,7 +154,7 @@ export function buildM4b({ sampleRate, audioSpecificConfig, chapters, priming, t
   };
   const dataStart = ftyp.length + moov(0).length + 8; // the frames start after the mdat header
   const totalBytes = dataStart + audioBytes + tail.length;
-  if (totalBytes >= LIMIT) throw new RangeError("the audiobook is too large for one M4B file");
+  if (totalBytes >= LIMIT) throw new RangeError(M4B_TOO_LARGE);
   const head = concat([ftyp, moov(dataStart), mdatHeader(audioBytes + tail.length)]);
   return { head, tail, totalBytes };
 }

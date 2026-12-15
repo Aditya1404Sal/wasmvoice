@@ -14,7 +14,7 @@ export const STOPPED = "Stopped.";
 export async function closeIntro(page) {
   await page.waitFor(`(() => {
     if (document.getElementById("app")?.hidden !== false) return false;
-    if (document.getElementById("intro").hidden) return true;
+    if (!document.getElementById("intro").open) return true;
     const start = document.getElementById("intro-start");
     if (start.disabled) return false;
     start.click();

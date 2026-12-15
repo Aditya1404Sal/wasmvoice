@@ -31,3 +31,10 @@ test("an exact id wins over an id that only maps to the same tag, also when it c
   assert.equal(languages.ak, "fat");
   assert.equal(languages.en, "en");
 });
+
+test("every language key ships OmniVoice's own name, also where this machine's browser data names it", () => {
+  const { languages, languageNames } = tables([["fr", "French"], ["arb", "Standard Arabic"], ["xx1", "Made-up Tongue"]]);
+  assert.deepEqual(Object.keys(languageNames).sort(), Object.keys(languages).sort());
+  assert.equal(languageNames.fr, "French");
+  assert.equal(languageNames.ar, "Standard Arabic");
+});

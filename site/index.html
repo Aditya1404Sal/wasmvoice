@@ -11,7 +11,7 @@
 <body class="tool-books">
 <p id="loading" class="loading" role="status">Checking this browser.</p>
 
-<div id="intro" class="intro" role="dialog" aria-labelledby="intro-title" hidden>
+<dialog id="intro" class="intro" aria-labelledby="intro-title">
   <div class="intro-box">
     <h1 id="intro-title">Welcome to wasmvoice</h1>
     <p>wasmvoice turns text and books into speech, and it does the work inside this browser.</p>
@@ -20,7 +20,7 @@
     <p id="intro-status" class="status" role="status"></p>
     <button id="intro-start" class="primary" type="button" disabled>Start</button>
   </div>
-</div>
+</dialog>
 
 <div id="app" class="app" hidden>
   <header class="top">
@@ -90,14 +90,15 @@
   </main>
 
   <main id="manage-pane" class="tool" hidden>
-    <h2>Books</h2>
-    <ul id="manage-books" class="manage-list"></ul>
-    <h2>Narrations</h2>
-    <ul id="manage-narrations" class="manage-list"></ul>
-    <h2>Voices</h2>
-    <ul id="manage-voices" class="manage-list"></ul>
-    <h2>Voice models</h2>
-    <ul id="manage-models" class="manage-list"></ul>
+    <h2 class="visually-hidden">Manage</h2>
+    <h3>Books</h3>
+    <ul id="manage-books" class="manage-list" aria-label="Stored books"></ul>
+    <h3>Narrations</h3>
+    <ul id="manage-narrations" class="manage-list" aria-label="Stored narrations"></ul>
+    <h3>Voices</h3>
+    <ul id="manage-voices" class="manage-list" aria-label="Stored voices"></ul>
+    <h3>Voice models</h3>
+    <ul id="manage-models" class="manage-list" aria-label="Stored voice models"></ul>
     <p><button id="manage-close" type="button">Close</button></p>
   </main>
 

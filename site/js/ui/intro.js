@@ -5,6 +5,7 @@ import { recommend, deviceLabel } from "../device/recommend.js";
 
 const TESTING = (word) => `Testing this ${word}…`;
 const FAILED = "The speed test did not work on this computer. Speeds are estimates.";
+const WAITS = "The test waits for work in another tab. You can start now.";
 const LABEL_LANGUAGE = "en";
 
 /**
@@ -12,9 +13,10 @@ const LABEL_LANGUAGE = "en";
  *   catalogue: { models: any[] }, deviceClass: "computer" | "phone",
  *   device: { key: string, score: number | null, measured: () => Record<string, number> },
  *   storage: Storage, jobRuns: () => boolean, runExclusive: <T>(fn: () => Promise<T>) => Promise<T>,
- * }} options `device.score` is set here, from the stored result or from the test
+ *   lockHeld: () => Promise<boolean>,
+ * }} options `device.score` is set here, from the stored result or from the test; `lockHeld`: a job holds the engine
  */
-export function createIntro({ catalogue, deviceClass, device, storage, jobRuns, runExclusive }) {
+export function createIntro({ catalogue, deviceClass, device, storage, jobRuns, runExclusive, lockHeld }) {
   const $ = (id) => document.getElementById(id);
   const word = deviceClass === "phone" ? "phone" : "computer";
   let testing = false;
@@ -33,15 +35,18 @@ export function createIntro({ catalogue, deviceClass, device, storage, jobRuns, 
     $("device-again").disabled = testing || jobRuns();
   }
 
-  /** @returns {Promise<string>} the plain note, empty when the test worked */
-  async function runTest() {
+  /** @param {() => void} [onRun] called when the engine is free and the test begins @returns {Promise<string>} the plain note, empty when the test worked */
+  async function runTest(onRun) {
     testing = true;
     $("device").textContent = TESTING(word);
     $("device-note").textContent = "";
     refresh();
     try {
       // Inside the engine lock: no job of this tab or another tab shares the GPU with the test.
-      device.score = await runExclusive(() => measureGpuScore());
+      device.score = await runExclusive(() => {
+        onRun?.();
+        return measureGpuScore();
+      });
       saveDeviceResult(storage, { key: device.key, score: device.score, at: new Date().toISOString() });
       return "";
     } catch (e) {
@@ -72,14 +77,35 @@ export function createIntro({ catalogue, deviceClass, device, storage, jobRuns, 
       refresh();
       return Promise.resolve();
     }
-    $("intro").hidden = false;
-    $("intro-start").disabled = true;
-    $("intro-start").onclick = () => { $("intro").hidden = true; };
-    $("intro-status").textContent = TESTING(word);
-    return runTest().then((note) => {
-      $("intro-status").textContent = note || $("device").textContent;
+    const dialog = $("intro");
+    const startButton = $("intro-start");
+    const status = $("intro-status");
+    const enable = () => {
+      startButton.disabled = false;
+      if (dialog.open) startButton.focus();
+    };
+    startButton.disabled = true;
+    startButton.onclick = () => dialog.close();
+    // Escape closes the intro only when Start would.
+    dialog.oncancel = (event) => { if (startButton.disabled) event.preventDefault(); };
+    status.textContent = TESTING(word);
+    // A modal dialog: the page behind it takes no focus and no clicks.
+    dialog.showModal();
+    let waiting = true;
+    // Asked before the test asks for the lock, so a held lock is another tab's job: Start is on meanwhile.
+    lockHeld().then((held) => {
+      if (!held || !waiting) return;
+      status.textContent = WAITS;
+      enable();
+    }, (e) => console.error(e));
+    return runTest(() => {
+      waiting = false;
+      status.textContent = TESTING(word);
+      startButton.disabled = true;
+    }).then((note) => {
+      status.textContent = note || $("device").textContent;
       $("device-note").textContent = note;
-      $("intro-start").disabled = false;
+      enable();
     });
   }
 

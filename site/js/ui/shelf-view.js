@@ -4,6 +4,7 @@ import { bookPercent } from "../jobs/convert-book.js";
 import { coverElement } from "./cover.js";
 import { languageName } from "./language-names.js";
 import { megabytes } from "./bytes.js";
+import { replaceKeepingFocus } from "./keep-focus.js";
 
 export { languageName };
 
@@ -53,6 +54,7 @@ export function createShelfView({ onSelect, onRemove }) {
     const title = document.createElement("button");
     title.type = "button";
     title.className = "item-title";
+    title.dataset.id = `open:${item.id}`;
     title.textContent = item.title;
     // A book opens in every state; a narration plays once it is ready.
     title.disabled = item.kind !== "book" && item.state !== "ready";
@@ -66,6 +68,7 @@ export function createShelfView({ onSelect, onRemove }) {
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "remove";
+    remove.dataset.id = `remove:${item.id}`;
     remove.textContent = "Remove";
     // The narration in work belongs to the running Make; Cancel stops it.
     remove.disabled = item.kind !== "book" && busy && item.state === "converting";
@@ -85,7 +88,7 @@ export function createShelfView({ onSelect, onRemove }) {
       li.textContent = empty;
       list.replaceChildren(li);
     } else {
-      list.replaceChildren(...items.map((item) =>
+      replaceKeepingFocus(list, items.map((item) =>
         row(item, { selected: item.id === state.selectedId, busy: state.busy, cover: state.covers.get(item.id) ?? null })));
     }
   }

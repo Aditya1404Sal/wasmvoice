@@ -4,6 +4,7 @@ import { ModelStoreError } from "../store/model-store.js";
 import { EngineRunError, EngineStartError } from "../engine/run-controller.js";
 import { BookError } from "../books/book.js";
 import { VoiceError } from "../voices/voice-store.js";
+import { M4B_TOO_LARGE } from "../audio/m4b.js";
 
 export const VOICE_GONE = "This voice is no longer available. Choose another voice.";
 const VOICE_MESSAGES = {
@@ -56,5 +57,6 @@ export function messageFor(error, { book = false } = {}) {
   if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
   // A storage write that found the device full (a voice, a narration file).
   if (error?.name === "QuotaExceededError") return "There is not enough space on this device.";
+  if (error?.message === M4B_TOO_LARGE) return "This audiobook is too large for one M4B file. Split the book into smaller files and add each one.";
   return `Something went wrong: ${error?.message ?? error}`;
 }
