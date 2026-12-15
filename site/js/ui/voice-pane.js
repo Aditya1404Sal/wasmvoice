@@ -67,15 +67,16 @@ function bookTime(seconds) {
  *   ownVoices?: () => import("../voices/choice.js").OwnVoice[],
  *   saveVoice: Parameters<typeof createOwnVoiceForm>[0]["save"],
  *   narrationRuns?: () => boolean,
+ *   onSample?: () => void,
  *   onOpen: () => void,
  *   onClose: () => void,
  * }} options `listen` makes the sample of a voice; `clips` gives the URL of a ready clip; `ownVoices` gives the person's
  *   voices as they are now; `saveVoice` adds one; `narrationRuns` is true while a text narration works;
- *   `onOpen` hides the other panes; `onClose` shows the pane that was open before
+ *   `onSample` runs when a sample starts to play; `onOpen` hides the other panes; `onClose` shows the pane that was open before
  */
 export function createVoicePane({
   catalogue, store, recommendFor, listen, clips = { urlFor: () => null }, ownVoices = () => [], saveVoice, narrationRuns = () => false,
-  onOpen, onClose,
+  onSample = () => {}, onOpen, onClose,
 }) {
   const pane = $("voice-pane");
   const list = $("voice-rows");
@@ -176,6 +177,7 @@ export function createVoicePane({
     setPlaying(chip, true);
     audio.src = url;
     audio.onended = () => { if (sample?.chip === chip) stopSample(); };
+    onSample();
     audio.play().catch(() => { if (sample?.chip === chip) stopSample(); });
   }
 
@@ -328,6 +330,7 @@ export function createVoicePane({
       note.textContent = "";
       audio.src = mine.url;
       audio.onended = () => { if (sample === mine) stopSample(); };
+      onSample();
       audio.play().catch(() => {});
     } catch (e) {
       if (sample !== mine) return;

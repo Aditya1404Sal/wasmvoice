@@ -158,9 +158,11 @@ async function start() {
       tabs[key].removeAttribute("aria-current");
     }
   };
-  // body.pane-open: on a phone the mini player hides while the voice pane is open.
+  // body.pane-open: on a phone the mini player hides while the voice pane is open. A sample pauses the player;
+  // Play resumes it.
   const voicePane = createVoicePane({
     catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice, narrationRuns: () => narrating,
+    onSample: () => player.pause(),
     onOpen: () => { manage.hide(); hideTools(); document.body.classList.add("pane-open"); },
     onClose: () => showTool(current),
   });

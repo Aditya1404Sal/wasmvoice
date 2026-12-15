@@ -349,6 +349,12 @@ export function createPlayer({ onPosition }) {
      */
     playBook: (options) => openChapter(options),
 
+    /** Pauses what plays; a Play whose file still loads does not start. */
+    pause() {
+      if (pending) pending.play = false;
+      audio.pause();
+    },
+
     /** @param {ShelfItem} item new chapter states of the book in play */
     update(item) {
       if (book?.id === item.id) book.item = item;

@@ -122,3 +122,25 @@ test("a narration that cannot be played stops the player, and Play reads its fil
   assert.equal(document.getElementById("player-title").textContent, "Text");
   player.clear();
 });
+
+test("pause() pauses, and a Play whose file still loads does not start", async () => {
+  const player = newPlayer();
+  const item = { id: "b1", title: "Book", author: "", chapters: [{ title: "One", state: "ready", seconds: 1 }] };
+  let pauses = 0;
+  audio.pause = () => { pauses++; };
+  try {
+    await player.playBook({ item, chapter: 0, readChapter: async () => new Blob([new Uint8Array(4)]), cover: null });
+    assert.equal(player.playing(), true, "the load is a Play");
+    player.pause();
+    assert.equal(pauses, 1);
+    assert.equal(player.playing(), false);
+    plays = 0;
+    audio.duration = 1;
+    fire("loadedmetadata");
+    assert.equal(plays, 0, "the loaded file played after pause()");
+  } finally {
+    audio.pause = () => {};
+    audio.duration = NaN;
+    player.clear();
+  }
+});

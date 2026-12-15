@@ -149,6 +149,45 @@ export const lookChecks = [
     },
   },
   {
+    name: "a pane sample pauses the player",
+    timeout: 240_000,
+    async run({ page, assert }) {
+      // The chapter loops, so it still plays when the sample starts unless the sample pauses it.
+      await page.eval(`${AUDIO}.loop = true`);
+      try {
+        await page.click(playButton(1));
+        await waitUntilPlaying(page);
+        await page.click("#book-change-voice");
+        // The rows first: the bar moves down when they are drawn.
+        await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-chip").length > 0 &&
+          !document.getElementById("voice-hear").hidden && !document.getElementById("voice-hear").disabled`,
+          { timeout: 30_000, what: "the pane with Hear it read from your book" });
+        // Hear it read from your book, in the book's own voice.
+        await page.click("#voice-hear");
+        await page.waitFor(`document.getElementById("voice-audio").src.startsWith("blob:") && document.getElementById("voice-audio").currentTime > 0`,
+          { timeout: 180_000, what: "the book sample to play" });
+        assert.equal(await page.eval(`${AUDIO}.paused`), true, "the chapter plays on under the book sample");
+        await page.click("#voice-hear");
+        await page.waitFor(`document.getElementById("voice-audio").paused`, { timeout: 5000, what: "the sample to stop" });
+        // A chip with a ready clip.
+        await page.click("#play");
+        await waitUntilPlaying(page);
+        const clipChip = "#voice-rows .voice-chip.has-clip";
+        await page.click(clipChip);
+        await page.waitFor(`document.getElementById("voice-audio").currentTime > 0`, { timeout: 5000, what: "the clip to play" });
+        assert.equal(await page.eval(`${AUDIO}.paused`), true, "the chapter plays on under the clip");
+        await page.click(clipChip);
+        await page.waitFor(`document.getElementById("voice-audio").paused`, { timeout: 5000, what: "the clip to stop" });
+      } finally {
+        await page.eval(`${AUDIO}.loop = false`);
+      }
+      // The sample does not start the chapter again; Play does.
+      assert.equal(await page.eval(`${AUDIO}.paused`), true);
+      await page.click("#voice-close");
+      await page.waitFor(`!document.getElementById("books-pane").hidden`, { timeout: 10_000, what: "the book view" });
+    },
+  },
+  {
     name: "serif titles",
     timeout: 30_000,
     async run({ page, assert }) {
