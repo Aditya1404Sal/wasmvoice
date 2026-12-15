@@ -1,7 +1,7 @@
 // Stage 6 browser checks of the voice chooser's look (site/css/app.css) in the voice pane and the Text tab: two cards a
 // row on a computer, one on a phone, 44 px controls, text at 4.5:1 and the speed and licence colours in light and dark.
 import { contrastRatio } from "../helpers/contrast.mjs";
-import { closeIntro, js, sleep } from "./helpers.mjs";
+import { clearWidth, closeIntro, js, sleep } from "./helpers.mjs";
 import { clickBook, removeBook, shortBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { PANE, TEXT, pickCard, settled, visible } from "./stage-3-voices.mjs";
 import { SCHEME, measure, screenshot } from "./stage-5-look.mjs";
@@ -234,9 +234,8 @@ export const lookChecks = [
       await openPlace(page, TEXT);
       await pickCard(page, TEXT, KOKORO);
       await screenshot(page, reportDir, "chooser-light-390.png", log, TEXT_CHOOSER);
-      await setWidth(page, COMPUTER);
       await page.send("Emulation.setEmulatedMedia", { features: [] });
-      await page.send("Emulation.clearDeviceMetricsOverride", {});
+      await clearWidth(page);
       await removeBook(page, CHOOSING);
     },
   },

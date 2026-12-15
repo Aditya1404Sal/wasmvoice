@@ -2,7 +2,7 @@
 // light and dark, serif titles, 44 px controls, the Contents rows, cloth covers, and two screenshots at 1280 x 900.
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { closeIntro, js, sleep } from "./helpers.mjs";
+import { clearWidth, closeIntro, js, sleep } from "./helpers.mjs";
 import {
   AUDIO, PLAYER_TITLE, bookState, clickBook, closeChoosePane, playButton, removeBook, shortBook, tmpFile,
   waitForBookView, waitForReady, waitUntilPlaying,
@@ -256,7 +256,7 @@ export const lookChecks = [
     async run({ page, reportDir, log }) {
       await screenshot(page, reportDir, "look-dark-1280.png", log);
       await page.send("Emulation.setEmulatedMedia", { features: [] });
-      await page.send("Emulation.clearDeviceMetricsOverride", {});
+      await clearWidth(page);
       for (const title of [READY, CHOOSING]) await removeBook(page, title);
     },
   },
@@ -291,7 +291,7 @@ export const lookChecks = [
           }
         }
       } finally {
-        await page.send("Emulation.clearDeviceMetricsOverride", {});
+        await clearWidth(page);
         for (const title of titles) await removeBook(page, title);
       }
     },

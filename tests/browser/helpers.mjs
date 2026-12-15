@@ -88,6 +88,13 @@ export async function poll(read, test, what, timeout = 10_000) {
 
 export const waitForShelf = (page, test, what) => poll(() => shelfRows(page), test, what);
 
+/** Ends the size emulation and waits until the page has its window's own width, so no click lands in the old layout. */
+export async function clearWidth(page) {
+  const { bounds } = await page.send("Browser.getWindowForTarget");
+  await page.send("Emulation.clearDeviceMetricsOverride", {});
+  await page.waitFor(`innerWidth === ${bounds.width}`, { timeout: 5000, what: `the window's own width, ${bounds.width} px` });
+}
+
 /** Gives the element that `find` (a page expression) returns a data-check attribute, for click(). */
 export async function mark(page, find, name) {
   const found = await page.eval(`(() => { const el = ${find}; if (el) el.dataset.check = ${js(name)}; return !!el; })()`);
