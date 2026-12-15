@@ -26,3 +26,10 @@ test("the stage 3 hand list names what the runner and the page show", () => {
 test("stage 0 Part B step 4 says what to see after the tick", () => {
   assert.match(step(read("docs/try/stage-0.md"), "## Part B", 4), /Expected: the box is ticked/);
 });
+
+test("the stage 6 hand test names what the page shows", () => {
+  const doc = read("docs/try/stage-6.md");
+  for (const s of ["`Recommended`", "`Personal use only`", "`Describe a voice`", "`All 28`", "`Make the audio`", "`Start the audiobook`",
+    "`Hear it read from your book`", "`Hear it`", "files could not be read"]) assert.ok(doc.includes(s), s);
+  assert.ok(!/\d+\.\d+x/.test(doc), "a measured number");
+});

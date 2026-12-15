@@ -9,10 +9,10 @@ Test site: https://test.wasmvoice.com
 ## What it does
 
 - **Audiobooks.** Drop an EPUB, TXT or text PDF file. The site splits it into chapters. A PDF without an outline gets one chapter for every 10 pages. A scanned PDF has no text and gets a message.
-- **Choose a voice, then start.** A new book waits until you press Start. Before that you can hear a short ready clip of each built-in voice, and hear the chosen voice read the first lines of your own book.
+- **Choose a voice, then start.** A new book waits until you press Start. The models show side by side as cards (speed on this device, download size, languages, quality, licence), and the chosen model's voices show as chips. A chip plays a short ready clip, and the chosen voice can read the first lines of your own book.
 - **Play while it converts.** Each finished chapter plays in the page while the other chapters convert. Books and narrations are kept on a shelf in the browser. A book that a reload interrupted is paused, and you can continue it. An optional switch keeps the screen on during a conversion.
 - **M4B download.** A finished book downloads as one M4B file with chapter marks, title, author and cover.
-- **Text narration.** Paste text and get one audio file, as M4A or WAV. The site offers only the models that support the language of the text.
+- **Text narration.** Paste text and get one audio file, as M4A or WAV. You choose the model and the voice in the same cards and chips. The site offers only the models that support the language of the text.
 - **Programming books.** In a book that the site recognises as a programming book, code listings and inline code are read in words, line by line, with symbols as words. Tables are read row by row, with the header of each cell. Code is read in words for English only. In any other book, code is read as plain text.
 - **Your own voice, by description.** The OmniVoice model can speak with a voice that you describe in words. The site makes no voice from a recording or a file.
 
