@@ -84,11 +84,15 @@ export async function createOpfsStorage() {
   // because a first write that is still going on is empty too; the next write replaces it.
   async function readJson(path) {
     let text;
-    try {
-      text = await (await (await fileHandle(path, false)).getFile()).text();
-    } catch (e) {
-      if (isMissing(e)) return null;
-      throw e;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        text = await (await (await fileHandle(path, false)).getFile()).text();
+        break;
+      } catch (e) {
+        if (isMissing(e)) return null;
+        // A write that commits between getFile() and the read makes that File unreadable: read the new one.
+        if (e?.name !== "NotReadableError" || attempt === 3) throw e;
+      }
     }
     try {
       return JSON.parse(text);
