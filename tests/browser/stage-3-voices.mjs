@@ -8,29 +8,78 @@ const SUPERTONIC = "supertonic-3-f16";
 /** One paragraph of the test text: about 250 characters, more than 10 seconds of audio (a speed is stored). */
 const PARAGRAPH = TEST_TEXT.split("\n\n")[0];
 
-export const row = (model) => `.voice-row[data-model=${js(model)}]`;
-/** The chip of a voice in a model's row. */
-export const chip = (model, voice) => `${row(model)} .voice-chip[data-voice=${js(voice)}]`;
+/** The two places of the voice chooser: the voice pane and the Text tab. */
+export const PANE = "#voice-rows";
+export const TEXT = "#text-voices";
 export const visible = (id) => `document.getElementById(${js(id)}).hidden === false`;
 
-/** @returns {Promise<{ model: string, name: string, badge: string, speed: string, size: string, languages: string, licence: string, text: string }[]>} */
-export const paneRows = (page) => page.eval(`[...document.querySelectorAll("#voice-rows .voice-row")].map((li) => ({
-  model: li.dataset.model,
-  name: li.querySelector(".voice-name").textContent,
-  badge: li.querySelector(".voice-badge")?.textContent ?? "",
-  speed: li.querySelector(".voice-speed").textContent,
-  size: li.querySelector(".voice-size").textContent,
-  languages: li.querySelector(".voice-languages").textContent,
-  licence: li.querySelector("a.voice-licence")?.href ?? "",
-  text: li.textContent,
+/** The card of a model in a chooser. */
+export const card = (scope, model) => `${scope} .model-card[data-model=${js(model)}]`;
+/** The chip of a voice of a model: drawn only while the model's card is chosen. */
+export const chipIn = (scope, model, voice) => `${scope} .voice-chips[data-model=${js(model)}] .voice-chip[data-voice=${js(voice)}]`;
+/** Page code: the label of a chip, without its ▶ or ■ mark. */
+export const CHIP_LABEL = `((chip) => [...chip.childNodes].filter((n) => !n.classList?.contains("voice-chip-play"))
+  .map((n) => n.textContent).join("").trim())`;
+
+/** Chooses the model's card unless it is chosen, and waits for its voice chips. */
+export async function pickCard(page, scope, model) {
+  const pick = `${card(scope, model)} .model-pick`;
+  if (await page.eval(`document.querySelector(${js(pick)})?.getAttribute("aria-checked") !== "true"`)) await page.click(pick);
+  await page.waitFor(`!!document.querySelector(${js(`${scope} .voice-chips[data-model=${js(model)}]`)})`,
+    { timeout: 10_000, what: `the voices of ${model}` });
+}
+
+/** Presses the "All <n>" filter of the chosen card when another filter is pressed. */
+async function allVoices(page, scope) {
+  const all = `${scope} .voice-filters .voice-filter:first-child`;
+  if (await page.eval(`document.querySelector(${js(all)})?.getAttribute("aria-pressed") === "false"`)) await page.click(all);
+}
+
+/** Chooses the model's card, then clicks the chip of the voice (behind "N more" too). */
+export async function pickVoice(page, scope, model, voice) {
+  await pickCard(page, scope, model);
+  await allVoices(page, scope);
+  if (await page.eval(`!document.querySelector(${js(chipIn(scope, model, voice))})`)) await page.click(`${scope} .voice-more`);
+  await page.click(chipIn(scope, model, voice));
+}
+
+/** @returns {Promise<{ modelId: string | null, voice: string | null }>} the checked card and chip of a chooser */
+export const chosenIn = (page, scope) => page.eval(`({
+  modelId: document.querySelector(${js(`${scope} .model-pick[aria-checked=true]`)})?.closest(".model-card").dataset.model ?? null,
+  voice: document.querySelector(${js(`${scope} .voice-chip[aria-checked=true]`)})?.dataset.voice ?? null,
+})`);
+
+/**
+ * @returns {Promise<{ model: string, name: string, badge: string, speed: string, size: string, languages: string, voices: string,
+ *   quality: string, licence: string, text: string }[]>} the facts of each card of a chooser
+ */
+export const cardRows = (page, scope) => page.eval(`[...document.querySelectorAll(${js(`${scope} .model-card`)})].map((card) => ({
+  model: card.dataset.model,
+  name: card.querySelector(".voice-name").textContent,
+  badge: card.querySelector(".voice-badge")?.textContent ?? "",
+  speed: card.querySelector(".voice-speed").textContent,
+  size: card.querySelector(".voice-size").textContent,
+  languages: card.querySelector(".voice-languages").textContent,
+  voices: card.querySelector(".voice-count").textContent,
+  quality: card.querySelector(".quality-dots").getAttribute("aria-label"),
+  licence: card.querySelector("a.voice-licence")?.href ?? "",
+  text: card.textContent,
 }))`);
 
-/** Clicks Change voice and waits for the rows. */
+/** @returns {Promise<string[]>} the voice ids of all the chips of a model (it chooses the model's card) */
+export async function cardVoices(page, scope, model) {
+  await pickCard(page, scope, model);
+  await allVoices(page, scope);
+  if (await page.eval(`!!document.querySelector(${js(`${scope} .voice-more`)})`)) await page.click(`${scope} .voice-more`);
+  return page.eval(`[...document.querySelectorAll(${js(`${scope} .voice-chips[data-model=${js(model)}] .voice-chip`)})].map((c) => c.dataset.voice)`);
+}
+
+/** Clicks Change voice and waits for the cards. */
 async function openPane(page) {
   await page.click("#change-voice");
-  await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-row").length > 0`,
-    { timeout: 10_000, what: "the rows of Choose a voice" });
-  return paneRows(page);
+  await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .model-card").length > 0`,
+    { timeout: 10_000, what: "the cards of Choose a voice" });
+  return cardRows(page, PANE);
 }
 
 /** The stored choice of a purpose. */
@@ -75,7 +124,7 @@ export const voiceChecks = [
     timeout: 300_000,
     async run({ page, assert, log }) {
       await openPane(page);
-      await page.click(chip(KOKORO, "af_bella"));
+      await pickVoice(page, PANE, KOKORO, "af_bella");
       await page.click("#voice-primary");
       assert.equal(await page.eval(visible("text-pane")), true, "the pane did not close");
       assert.equal(await page.text("#licence"), "Voice model: Kokoro (Apache-2.0)");
@@ -104,7 +153,7 @@ export const voiceChecks = [
       log(`Kokoro: ${kokoro.speed} · ${kokoro.size}`);
       assert.match(kokoro.speed, /^\d+(\.\d)?x real time \(measured\)$/);
       assert.equal(kokoro.size.endsWith(" · on this device"), true, kokoro.size);
-      assert.equal(await page.eval(`document.querySelector(${js(`${chip(KOKORO, "af_bella")}`)}).getAttribute("aria-checked")`), "true", "the current voice is not selected");
+      assert.equal(await page.eval(`document.querySelector(${js(chipIn(PANE, KOKORO, "af_bella"))}).getAttribute("aria-checked")`), "true", "the current voice is not selected");
       await page.click("#voice-close");
     },
   },
@@ -138,7 +187,7 @@ export const voiceChecks = [
       const filesBefore = await files();
       const itemsBefore = await shelfRows(page);
       await openPane(page);
-      await page.click(chip(SUPERTONIC, "M2"));
+      await pickVoice(page, PANE, SUPERTONIC, "M2");
       assert.equal(await page.text("#voice-hear"), "Listen");
       await page.click("#voice-hear");
       assert.equal(await page.text("#voice-hear"), "Stop");
@@ -165,7 +214,7 @@ export const voiceChecks = [
       const hear = `document.getElementById("voice-hear")`;
       const note = `document.getElementById("voice-bar-note").textContent`;
       await openPane(page);
-      await page.click(chip(SUPERTONIC, "M2"));
+      await pickVoice(page, PANE, SUPERTONIC, "M2");
       const logged = page.console.length;
       await page.click("#voice-hear");
       // Stop, another chip and Listen again, in one task: the stopped sample still holds the engine, so Listen
@@ -173,7 +222,7 @@ export const voiceChecks = [
       const pending = await page.eval(`(() => {
         ${hear}.click();
         const stopped = ${note};
-        document.querySelector(${js(chip(SUPERTONIC, "F3"))}).click();
+        document.querySelector(${js(chipIn(PANE, SUPERTONIC, "F3"))}).click();
         ${hear}.click();
         return { stopped, disabled: ${hear}.disabled, label: ${hear}.textContent, chosen: document.getElementById("voice-chosen").textContent };
       })()`);

@@ -6,7 +6,7 @@ import { closeIntro, js, poll } from "./helpers.mjs";
 import {
   chapterMark, clickBook, removeBook, shortBook, storedBook, tmpFile, waitForBookView, waitForReady, waitForStart,
 } from "./book-helpers.mjs";
-import { chip, paneRows, row, storedChoice, visible } from "./stage-3-voices.mjs";
+import { PANE, cardRows, cardVoices, pickVoice, storedChoice, visible } from "./stage-3-voices.mjs";
 
 const KOKORO = "kokoro-82m-q8";
 const SUPERTONIC = "supertonic-3-f16";
@@ -24,16 +24,19 @@ const frenchBook = () => makeEpub({
   ],
 });
 
-/** Clicks the book view's Change voice and waits for the pane: its rows, or its line for no row. */
+/** Clicks the book view's Change voice and waits for the pane: its cards, or its line for no card. */
 async function openBookPane(page) {
   await page.click("#book-change-voice");
-  await page.waitFor(`${visible("voice-pane")} && document.querySelector("#voice-rows .voice-row, #voice-rows .voice-none")`,
-    { timeout: 10_000, what: "the rows of Choose a voice" });
+  await page.waitFor(`${visible("voice-pane")} && document.querySelector("#voice-rows .model-card, #voice-rows .voice-none")`,
+    { timeout: 10_000, what: "the cards of Choose a voice" });
 }
 
-/** @returns {Promise<Record<string, string[]>>} the voice ids of each row of the pane, by model id */
-const rowVoices = (page) => page.eval(`Object.fromEntries([...document.querySelectorAll("#voice-rows .voice-row")].map((li) =>
-  [li.dataset.model, [...li.querySelectorAll(".voice-chip")].map((c) => c.dataset.voice)]))`);
+/** @returns {Promise<Record<string, string[]>>} the voice ids of each card of the pane, by model id (it chooses each card) */
+async function rowVoices(page, rows) {
+  const voices = [];
+  for (const r of rows) voices.push([r.model, await cardVoices(page, PANE, r.model)]);
+  return Object.fromEntries(voices);
+}
 
 /** @returns {Promise<string[]>} the voice ids of the book view's voice list */
 const bookVoices = (page) => page.eval(`[...document.querySelectorAll("#book-voice option")].map((o) => o.value)`);
@@ -51,11 +54,11 @@ export const bookChecks = [
       log(`added with ${added.modelId} ${added.voice}; the view says ${js(await page.text("#book-model"))}`);
 
       // The pane of a new book is open: Choose a voice for the book.
-      await page.waitFor(`${visible("voice-pane")} && document.querySelector("#voice-rows .voice-row")`, { timeout: 10_000, what: "the rows of Choose a voice" });
+      await page.waitFor(`${visible("voice-pane")} && document.querySelector("#voice-rows .model-card")`, { timeout: 10_000, what: "the cards of Choose a voice" });
       assert.equal(await page.text("#voice-for"), "For a book in French");
       assert.equal(await page.eval(`document.getElementById("books-pane").hidden`), true, "the book view shows under the pane");
-      const rows = await paneRows(page);
-      const voices = await rowVoices(page);
+      const rows = await cardRows(page, PANE);
+      const voices = await rowVoices(page, rows);
       for (const r of rows) log(`${r.name} (${r.model})${r.badge ? ` [${r.badge}]` : ""}: ${r.speed} · ${voices[r.model].length} voices`);
       assert.deepEqual(rows.map((r) => r.name).sort(), ["Kokoro", "OmniVoice", "PocketTTS", "Supertonic 3"]);
       assert.deepEqual(rows.map((r) => r.model).sort(), [KOKORO, "omnivoice-q8-16", "pocket-tts-fr-q8", SUPERTONIC]);
@@ -80,7 +83,7 @@ export const bookChecks = [
     timeout: 420_000,
     async run({ page, assert, log }) {
       const dialogs = page.dialogs.length;
-      await page.click(chip(KOKORO, "ff_siwis"));
+      await pickVoice(page, PANE, KOKORO, "ff_siwis");
       await page.click("#voice-primary");
       assert.equal(await page.eval(visible("books-pane")), true, "the pane did not close");
       // The book starts after a storage read: the choice is saved a moment after the click.
@@ -134,7 +137,7 @@ export const bookChecks = [
       // Change voice is the way out: another model makes the book again, and the message goes.
       const dialogs = page.dialogs.length;
       await openBookPane(page);
-      await page.click(chip(SUPERTONIC, "M1"));
+      await pickVoice(page, PANE, SUPERTONIC, "M1");
       await page.click("#voice-primary");
       await poll(() => storedBook(page, FRENCH), (b) => b?.modelId === SUPERTONIC, "the book on Supertonic 3", 30_000);
       assert.deepEqual(page.dialogs.slice(dialogs), [VOICE_QUESTION]);
@@ -166,7 +169,7 @@ export const bookChecks = [
       await openBookPane(page);
       assert.equal(await page.text("#voice-for"), "For a book in Faroese");
       assert.equal(await page.text("#voice-rows"), "No voice on this computer speaks Faroese.");
-      assert.equal(await page.eval(`document.querySelectorAll("#voice-rows .voice-row").length`), 0);
+      assert.equal(await page.eval(`document.querySelectorAll("#voice-rows .model-card").length`), 0);
       await page.click("#voice-close");
       assert.equal(await page.eval(visible("books-pane")), true, "Close does not go back to the book view");
       await removeBook(page, FAROESE);

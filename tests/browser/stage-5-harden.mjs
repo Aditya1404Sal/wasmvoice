@@ -6,7 +6,7 @@ import {
   SINE_CHAPTER, bookState, bookTitleButton, clickBook, playButton, removeBook, storedBook, waitForBookView, waitForStart,
 } from "./book-helpers.mjs";
 import { FAKE_ENGINE, REAL_ENGINE, startBook } from "./engine-failures.mjs";
-import { row, visible } from "./stage-3-voices.mjs";
+import { PANE, card, visible } from "./stage-3-voices.mjs";
 import { OMNI, openForm, openPane, saveAndBack } from "./stage-4-form.mjs";
 
 const RETRIED = "Retried Book";
@@ -491,8 +491,8 @@ export const hardenChecks = [
       await openTextTool(page, site);
       await page.choose("#language", "sw");
       await page.click("#change-voice");
-      await page.waitFor(`${visible("voice-pane")} && !!document.querySelector(${js(row(OMNI))}) && ${shown("voice-hear")}`,
-        { timeout: 10_000, what: "the OmniVoice row and Listen" });
+      await page.waitFor(`${visible("voice-pane")} && !!document.querySelector(${js(card(PANE, OMNI))}) && ${shown("voice-hear")}`,
+        { timeout: 10_000, what: "the OmniVoice card and Listen" });
       assert.equal(await page.text("#voice-hear"), "Listen");
       await page.click("#voice-hear");
       await page.waitFor(`${barNote} === ${js(NO_SAMPLE)}`, { timeout: 10_000, what: "the no-sample line" });

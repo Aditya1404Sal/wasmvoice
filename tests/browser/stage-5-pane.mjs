@@ -1,8 +1,9 @@
-// Stage 5 browser checks of the voice pane (site/js/ui/voice-pane.js): a chip for each voice and one bar at the bottom.
+// Stage 5 browser checks of the voice pane (site/js/ui/voice-pane.js): a card for each model, a chip for each voice of
+// the chosen one, and one bar at the bottom.
 // The checks run in order on one page.
 import { closeIntro, js, poll, sleep } from "./helpers.mjs";
 import { bookState, clickBook, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
-import { chip, row, visible } from "./stage-3-voices.mjs";
+import { PANE, card, chipIn, pickCard, pickVoice, visible } from "./stage-3-voices.mjs";
 import { TEST_TEXT } from "./texts.mjs";
 
 const OMNI = "omnivoice-q8-16";
@@ -15,33 +16,39 @@ const BLOB_PLAYS = `(() => {
   return a.src.startsWith("blob:") && !a.paused && a.currentTime > 0 && a.duration > 0.5;
 })()`;
 
-const paneModels = (page) => page.eval(`[...document.querySelectorAll("#voice-rows .voice-row")].map((li) => li.dataset.model)`);
+const paneModels = (page) => page.eval(`[...document.querySelectorAll("#voice-rows .model-card")].map((c) => c.dataset.model)`);
 
 export const paneChecks = [
   {
-    name: "chips replace the voice list",
+    name: "cards and chips replace the rows",
     timeout: 120_000,
     async run({ page, site, tmp, assert }) {
       await page.goto(site);
       await closeIntro(page);
       await page.setFiles("#book-file", [await tmpFile(tmp, "pane-book.epub", shortBook(TITLE))]);
       await waitForBookView(page, TITLE);
-      await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-row").length > 0`,
-        { timeout: 30_000, what: "the rows of the pane" });
-      const found = await page.eval(`({
-        rows: document.querySelectorAll("#voice-rows .voice-row").length,
-        bare: [...document.querySelectorAll("#voice-rows .voice-row")].filter((li) => li.querySelector(".voice-chip") === null).length,
-        selects: document.querySelectorAll("#voice-rows select.voice-voice").length,
-        old: document.querySelectorAll(".voice-listen, .voice-use, .voice-sample").length,
-        small: [...document.querySelectorAll("#voice-rows .voice-chip")].filter((c) => c.getBoundingClientRect().height < 44).length,
-        title: document.getElementById("voice-title").textContent,
-        groups: [...document.querySelectorAll("#voice-rows .voice-chips")].every((g) => g.getAttribute("role") === "radiogroup" && g.getAttribute("aria-label").startsWith("Voices of ")),
-        primary: document.getElementById("voice-primary").textContent,
-        checked: document.querySelectorAll("#voice-rows .voice-chip[aria-checked=true]").length,
-      })`);
-      assert.ok(found.rows > 0);
-      assert.deepEqual({ ...found, rows: 0 }, {
-        rows: 0, bare: 0, selects: 0, old: 0, small: 0, title: `Choose a voice for "${TITLE}"`, groups: true,
+      await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .model-card").length > 0`,
+        { timeout: 30_000, what: "the cards of the pane" });
+      const found = await page.eval(`(() => {
+        const cards = [...document.querySelectorAll("#voice-rows .model-card")];
+        const groups = [...document.querySelectorAll("#voice-rows .voice-chips")];
+        return {
+          cards: cards.length,
+          picks: cards.every((c) => c.querySelector(".model-pick[role=radio]") !== null),
+          picked: document.querySelectorAll("#voice-rows .model-pick[aria-checked=true]").length,
+          groups: groups.length,
+          group: groups.every((g) => g.getAttribute("role") === "radiogroup" && g.getAttribute("aria-label").startsWith("Voices of ")),
+          selects: document.querySelectorAll("#voice-rows select.voice-voice").length,
+          old: document.querySelectorAll(".voice-listen, .voice-use, .voice-sample").length,
+          small: [...document.querySelectorAll("#voice-rows .voice-chip")].filter((c) => c.getBoundingClientRect().height < 44).length,
+          title: document.getElementById("voice-title").textContent,
+          primary: document.getElementById("voice-primary").textContent,
+          checked: document.querySelectorAll("#voice-rows .voice-chip[aria-checked=true]").length,
+        };
+      })()`);
+      assert.ok(found.cards > 0);
+      assert.deepEqual({ ...found, cards: 0 }, {
+        cards: 0, picks: true, picked: 1, groups: 1, group: true, selects: 0, old: 0, small: 0, title: `Choose a voice for "${TITLE}"`,
         primary: "Start the audiobook", checked: 1,
       });
     },
@@ -50,17 +57,17 @@ export const paneChecks = [
     name: "a chip without a clip only selects",
     timeout: 60_000,
     async run({ page, assert }) {
-      assert.ok((await paneModels(page)).includes(OMNI), "no OmniVoice row");
-      const stored = await page.eval(`document.querySelector(${js(`${row(OMNI)} .voice-size`)}).textContent.endsWith("on this device")`);
-      await page.click(chip(OMNI, "auto"));
-      assert.equal(await page.eval(`document.querySelector(${js(chip(OMNI, "auto"))}).getAttribute("aria-checked")`), "true");
+      assert.ok((await paneModels(page)).includes(OMNI), "no OmniVoice card");
+      const stored = await page.eval(`document.querySelector(${js(`${card(PANE, OMNI)} .voice-size`)}).textContent.endsWith("on this device")`);
+      await pickVoice(page, PANE, OMNI, "auto");
+      assert.equal(await page.eval(`document.querySelector(${js(chipIn(PANE, OMNI, "auto"))}).getAttribute("aria-checked")`), "true");
       assert.match(await page.text("#voice-chosen"), /^Chosen: .*OmniVoice.* · Automatic$/);
       await sleep(3000);
       assert.equal(await page.eval(`performance.getEntriesByType("resource").some((e) => /\\/hf-mirror\\/.*omni/i.test(e.name))`), false,
         "an OmniVoice file was requested");
       if (!stored) {
-        // The row and the bar give the model's size in one unit.
-        const size = (await page.text(`${row(OMNI)} .voice-size`)).replace(/ · on this device$/, "");
+        // The card and the bar give the model's size in one unit.
+        const size = (await page.text(`${card(PANE, OMNI)} .voice-size`)).replace(/ · on this device$/, "");
         assert.equal(await page.text("#voice-bar-note"), `First use downloads ${size}`);
       }
       assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), false, "the book sample button is offered");
@@ -73,7 +80,8 @@ export const paneChecks = [
       const KOKORO = "kokoro-82m-q8";
       const mirrorCalls = () => page.eval(`performance.getEntriesByType("resource").filter((e) => e.name.includes("/hf-mirror/")).length`);
       const before = await mirrorCalls();
-      const selector = `${row(KOKORO)} .voice-chip.has-clip[data-voice="af_heart"]`;
+      await pickCard(page, PANE, KOKORO);
+      const selector = `${chipIn(PANE, KOKORO, "af_heart")}.has-clip`;
       assert.equal(await page.eval(`document.querySelector(${js(selector)}) !== null`), true, "no Kokoro chip with a clip");
       await page.click(selector);
       await page.waitFor(`document.getElementById("voice-audio").currentTime > 0`, { timeout: 2000, what: "the clip to play" });
@@ -88,7 +96,8 @@ export const paneChecks = [
     name: "a clip gives way to the book sample",
     timeout: 180_000,
     async run({ page, assert }) {
-      const selector = `${chip(KOKORO, "af_heart")}.has-clip`;
+      await pickCard(page, PANE, KOKORO);
+      const selector = `${chipIn(PANE, KOKORO, "af_heart")}.has-clip`;
       await page.click(selector);
       await page.waitFor(`document.getElementById("voice-audio").currentTime > 0`, { timeout: 5000, what: "the clip to play" });
       assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), false, "no book sample button");
@@ -122,7 +131,7 @@ export const paneChecks = [
       await page.waitFor(`document.getElementById("voice-bar-note").textContent === "Making the sample."`,
         { timeout: 120_000, what: "the book sample at work" });
       // Another voice while the sample is made: the sample stops; no narration runs.
-      await page.click(chip(OMNI, "auto"));
+      await pickVoice(page, PANE, OMNI, "auto");
       assert.notEqual(await page.text("#voice-bar-note"), BUSY);
       await page.waitFor(`!document.getElementById("voice-hear").disabled`, { timeout: 60_000, what: "Hear on" });
       await sleep(1000);
@@ -167,14 +176,14 @@ export const paneChecks = [
       await waitForBookView(page, CONVERTING);
       await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-chip").length > 0`,
         { timeout: 30_000, what: "the pane of the second book" });
-      await page.click(chip(KOKORO, "af_heart"));
+      await pickVoice(page, PANE, KOKORO, "af_heart");
       await page.click("#voice-primary");
       await page.waitFor(`/^(converting|ready)/.test(${bookState(CONVERTING)})`, { timeout: 120_000, what: "the second book to convert" });
       await clickBook(page, TITLE);
       await waitForBookView(page, TITLE);
       await page.click("#book-choose");
       await page.waitFor(`${visible("voice-pane")} && !document.getElementById("voice-hear").hidden`, { timeout: 10_000, what: "the pane of the first book" });
-      await page.click(chip(KOKORO, "af_heart"));
+      await pickVoice(page, PANE, KOKORO, "af_heart");
       await page.click("#voice-hear");
       await page.waitFor(BLOB_PLAYS, { timeout: 180_000, what: "the book sample to play" });
       assert.match(await page.eval(bookState(CONVERTING)), /^(converting|ready)/);
@@ -189,7 +198,7 @@ export const paneChecks = [
       assert.equal(await page.eval(`document.getElementById("voice-language").closest("[hidden]") === null`), true);
       const before = await paneModels(page);
       await page.choose("#voice-language", "fr");
-      await poll(() => paneModels(page), (m) => m.length > 0 && m.join() !== before.join(), "the rows of French", 30_000);
+      await poll(() => paneModels(page), (m) => m.length > 0 && m.join() !== before.join(), "the cards of French", 30_000);
       const stored = await poll(() => storedBook(page, TITLE), (b) => /^fr/.test(b?.language ?? ""), "the book in French", 30_000);
       assert.match(stored.language, /^fr/);
       assert.equal(await page.eval(`document.getElementById("voice-language").value`), "fr");
@@ -211,7 +220,7 @@ export const paneChecks = [
       assert.equal(await page.text("#voice-primary"), "Use this voice");
       assert.equal(await page.text("#voice-hear"), "Listen");
       // A voice with a ready clip needs no Listen button; a chip without a clip does.
-      await page.click(chip(OMNI, "auto"));
+      await pickVoice(page, PANE, OMNI, "auto");
       assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), false);
       assert.equal(await page.eval(`document.getElementById("voice-language-field").hidden`), true);
       assert.equal(await page.text("#voice-title"), "Choose a voice");

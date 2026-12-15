@@ -4,7 +4,7 @@ import { closeIntro, js, poll, sleep } from "./helpers.mjs";
 import {
   DROP_ON, bookState, clickBook, removeBook, shortBook, startNewBook, stateOf, storedBook, tmpFile, waitForBookView, waitForStart,
 } from "./book-helpers.mjs";
-import { chip, row, storedChoice, visible } from "./stage-3-voices.mjs";
+import { PANE, card, pickVoice, storedChoice, visible } from "./stage-3-voices.mjs";
 
 const SUPERTONIC = "supertonic-3-f16";
 const ONE = "Choosing One";
@@ -85,10 +85,10 @@ export const chooseChecks = [
     async run({ page, assert }) {
       // One drop of two files on the book pane.
       assert.deepEqual(await page.eval(DROP_ON("#books-pane", epubFiles([FIRST, SECOND]))), { dragover: true, drop: true });
-      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(`${row(SUPERTONIC)} .voice-chip`)})`,
+      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(card(PANE, SUPERTONIC))})`,
         { timeout: 30_000, what: "the pane for the first book" });
       await waitForBookView(page, FIRST);
-      await page.click(chip(SUPERTONIC, "F1"));
+      await pickVoice(page, PANE, SUPERTONIC, "F1");
       await page.click("#voice-primary");
       await poll(() => storedBook(page, FIRST), (b) => b?.state !== "choosing", "the first book to start", 60_000);
       const first = await storedBook(page, FIRST);
@@ -119,8 +119,8 @@ export const chooseChecks = [
       assert.equal(await page.text("#voice-title"), paneTitle(DROP_A[1]));
       await waitForBookView(page, DROP_A[1]);
       // Drop A has no other book that waits: its last Start opens no pane, though drop B still waits.
-      await page.waitFor(`document.querySelector(${js(`${row(SUPERTONIC)} .voice-chip`)}) && !document.getElementById("voice-primary").disabled`,
-        { timeout: 30_000, what: "the pane rows" });
+      await page.waitFor(`document.querySelector(${js(card(PANE, SUPERTONIC))}) && !document.getElementById("voice-primary").disabled`,
+        { timeout: 30_000, what: "the pane cards" });
       await page.click("#voice-primary");
       await poll(() => storedBook(page, DROP_A[1]), (b) => b?.state !== "choosing", `${DROP_A[1]} to start`, 60_000);
       await sleep(2000);

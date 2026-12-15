@@ -4,7 +4,7 @@
 import { OMNI, openForm, openPane, ownLabels, saveAndBack } from "./stage-4-form.mjs";
 import { clickBook, removeBook, storedBook, tmpFile, waitForBookView, waitForReady } from "./book-helpers.mjs";
 import { js, openTextTool, poll, storageMb, waitForEnd } from "./helpers.mjs";
-import { chip, row, visible } from "./stage-3-voices.mjs";
+import { PANE, card, pickVoice, visible } from "./stage-3-voices.mjs";
 
 const GONE = "This voice is no longer available. Choose another voice.";
 const IN_USE = "In use. You can remove it when the job is done.";
@@ -90,7 +90,7 @@ export const manageVoiceChecks = [
       const voiceId = optionId.slice("own:".length);
       // The Text tool speaks with it.
       await openPane(page);
-      await page.click(chip(OMNI, optionId));
+      await pickVoice(page, PANE, OMNI, optionId);
       await page.click("#voice-primary");
       assert.equal(await page.eval(`document.getElementById("voice").value`), optionId);
       assert.ok((await filesOf(page, `voices/${voiceId}/`)).length > 0, "the voice has no files before Remove");
@@ -149,7 +149,7 @@ export const manageVoiceChecks = [
       const { page, assert, log } = ctx;
       const optionId = await makeVoice(ctx, "Listen voice");
       await openPane(page);
-      await page.click(chip(OMNI, optionId));
+      await pickVoice(page, PANE, OMNI, optionId);
       assert.equal(await page.text("#voice-hear"), "Listen");
       await page.click("#voice-hear");
       // A failed sample ends with Listen and its message in the bar.
@@ -183,7 +183,7 @@ export const manageVoiceChecks = [
       const voiceId = optionId.slice("own:".length);
       // The Text tool speaks with it, so its list shows whether the page read the voices again.
       await openPane(page);
-      await page.click(chip(OMNI, optionId));
+      await pickVoice(page, PANE, OMNI, optionId);
       await page.click("#voice-primary");
       assert.equal(await page.eval(`document.getElementById("voice").value`), optionId);
       await page.click("#manage");
@@ -225,8 +225,8 @@ export const manageVoiceChecks = [
       await page.setFiles("#book-file", [await tmpFile(tmp, `${BOOK}.txt`, BOOK_TEXT)]);
       await waitForBookView(page, BOOK);
       // The book's own voice: the OmniVoice row of Choose a voice (open for the new book), with the described voice.
-      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(row(OMNI))})`, { timeout: 10_000, what: "the OmniVoice row" });
-      await page.click(chip(OMNI, voiceId));
+      await page.waitFor(`${visible("voice-pane")} && document.querySelector(${js(card(PANE, OMNI))})`, { timeout: 10_000, what: "the OmniVoice card" });
+      await pickVoice(page, PANE, OMNI, voiceId);
       await page.click("#voice-primary");
       await poll(() => storedBook(page, BOOK), (b) => b?.modelId === OMNI && b.voice === voiceId, "the book with the own voice", 30_000);
       await waitForReady(page, BOOK, 10 * 60_000);
@@ -275,7 +275,7 @@ export const manageVoiceChecks = [
       await makeVoice(ctx, "Idle voice");
       const busy = await makeVoice(ctx, "Busy voice");
       await openPane(page);
-      await page.click(chip(OMNI, busy));
+      await pickVoice(page, PANE, OMNI, busy);
       await page.click("#voice-primary");
       await page.fill("#text", LONG_TEXT);
       await page.click("#make");
