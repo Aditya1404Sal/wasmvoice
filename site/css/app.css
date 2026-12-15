@@ -129,7 +129,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
   border-bottom: 1px solid var(--line);
 }
 .name { display: flex; align-items: center; gap: 10px; }
-.logo-mark { flex: none; color: var(--accent); }
+.logo-mark { flex: none; }
 .name-text { font-family: var(--serif); font-size: 24px; font-style: italic; letter-spacing: 0.2px; }
 .tabs { display: flex; gap: 22px; margin-left: 12px; align-self: stretch; }
 .tab {

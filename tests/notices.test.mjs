@@ -123,9 +123,11 @@ test("llama_tokenizer carries llama.cpp's MIT notice, with its commit and SHA-25
   const sha = createHash("sha256").update(readFileSync(new URL("site/licenses/llama.cpp-MIT.txt", root))).digest("hex");
   assert.ok(part.includes(sha), "the SHA-256 of the licence file");
 });
-test("every page has an icon link, so a visit asks for no favicon.ico", () => {
-  for (const page of ["site/index.html", "site/notices.html", "site/privacy.html"])
-    assert.ok(read(page).includes('<link rel="icon" href="data:,">'), page);
+test("every page links the SVG favicon, so a visit asks for no favicon.ico", () => {
+  for (const page of ["site/index.html", "site/notices.html", "site/privacy.html"]) {
+    assert.ok(read(page).includes('<link rel="icon" type="image/svg+xml" href="/favicon.svg">'), page);
+    assert.ok(!read(page).includes('href="data:,"'), page);
+  }
 });
 test("the privacy page names the host and says what Manage removes", () => {
   assert.match(pages.privacy, /Cloudflare/);

@@ -383,6 +383,10 @@ const runAsync = (file, args) => new Promise((resolve) => {
   execFile("bash", [join(REPO, file), ...args], (error, stdout) => resolve({ status: error ? error.code : 0, stdout }));
 });
 
+test("the source index links the SVG favicon", { skip: NO_ENGINE }, () => {
+  assert.ok(readFileSync(join(out, SOURCE_INDEX), "utf8").includes('<link rel="icon" type="image/svg+xml" href="/favicon.svg">'));
+});
+
 test("smoke.sh passes on a Workers-like site with redirects", { skip: NO_ENGINE }, async () => {
   const server = await workersLike(out, { extra: NOINDEX });
   try {
@@ -394,6 +398,7 @@ test("smoke.sh passes on a Workers-like site with redirects", { skip: NO_ENGINE 
     assert.ok(r.stdout.includes("ok   / x-robots-tag noindex"));
     assert.ok(r.stdout.includes("note / no nel header"));
     assert.ok(r.stdout.includes("ok   /notices.html status 200"));
+    assert.ok(r.stdout.includes("ok   /favicon.svg status 200"));
     assert.ok(r.stdout.includes("ok   /catalogue.json status 200"));
     assert.ok(r.stdout.includes("ok   /clips/clips.json status 200"));
     assert.match(r.stdout, /ok   \/clips\/.*\.m4a content-type audio\/mp4/);
