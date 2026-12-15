@@ -19,7 +19,9 @@ const shelfRow = (title) =>
   `[...document.querySelectorAll("#books-list .item")].find((li) => li.querySelector(".item-title").textContent === ${js(title)})`;
 
 /** Titles that come from a file name: one long word joined by `_` or `-`. */
-const FILE_NAME_TITLES = ["the_time_machine", "programming-in-scala-5th-edition"];
+const FILE_NAME_TITLES = ["the_time_machine", "programming-in-scala-5th-edition", "Supercalifragilisticexpialidocious"];
+/** Titles of words that fit: none of their words may be split over two lines. */
+const WORD_TITLES = [READY];
 
 /** Page code: each shown cloth cover with this title, its title's font size and whether the title's box stays inside the cover. */
 const clothTitles = (title) => `[...document.querySelectorAll(".cloth-cover")]
@@ -28,7 +30,15 @@ const clothTitles = (title) => `[...document.querySelectorAll(".cloth-cover")]
     const text = cover.querySelector(".cloth-title");
     const outer = cover.getBoundingClientRect();
     const inner = text.getBoundingClientRect();
+    const node = text.firstChild;
+    const split = [...node.textContent.matchAll(/[^\\s]+/g)].filter((m) => {
+      const range = document.createRange();
+      range.setStart(node, m.index);
+      range.setEnd(node, m.index + m[0].length);
+      return range.getClientRects().length !== 1;
+    }).map((m) => m[0]);
     return {
+      split,
       where: cover.closest("#book-cover") ? "book view" : "shelf",
       size: parseFloat(getComputedStyle(text).fontSize),
       inside: inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5 && inner.top >= outer.top - 0.5 &&
@@ -226,6 +236,18 @@ export const lookChecks = [
     },
   },
   {
+    name: "a cloth title keeps each word on one line",
+    timeout: 30_000,
+    async run({ page, assert, log }) {
+      const covers = await page.eval(clothTitles(READY));
+      assert.equal(covers.length, 2, "the shelf cover and the big cover");
+      for (const c of covers) {
+        log(`${c.where}: ${c.size.toFixed(1)} px, split words: ${c.split.join(", ") || "none"}`);
+        assert.deepEqual(c.split, [], `${c.where}: words split over lines`);
+      }
+    },
+  },
+  {
     name: "screenshot look-dark-1280.png",
     timeout: 120_000,
     async run({ page, reportDir, log }) {
@@ -242,7 +264,8 @@ export const lookChecks = [
       await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
       await page.goto(site);
       await closeIntro(page);
-      for (const [i, title] of FILE_NAME_TITLES.entries()) {
+      const titles = [...FILE_NAME_TITLES, ...WORD_TITLES];
+      for (const [i, title] of titles.entries()) {
         await page.setFiles("#book-file", [await tmpFile(tmp, `file-name-${i}.epub`, shortBook(title))]);
         await closeChoosePane(page, title);
       }
@@ -250,7 +273,7 @@ export const lookChecks = [
         for (const width of [1280, 390]) {
           await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
           await page.waitFor(`innerWidth === ${width}`, { timeout: 5000, what: `a ${width} px layout` });
-          for (const title of FILE_NAME_TITLES) {
+          for (const title of titles) {
             // The shelf shows both covers; the book view shows the selected one, on a computer only.
             await clickBook(page, title);
             await waitForBookView(page, title);
@@ -260,12 +283,13 @@ export const lookChecks = [
             for (const c of covers) {
               assert.ok(c.size >= 9, `${width} px, ${title}, ${c.where}: the title is ${c.size.toFixed(1)} px`);
               assert.ok(c.inside, `${width} px, ${title}, ${c.where}: the title runs outside its cover`);
+              if (WORD_TITLES.includes(title)) assert.deepEqual(c.split, [], `${width} px, ${title}, ${c.where}: words split over lines`);
             }
           }
         }
       } finally {
         await page.send("Emulation.clearDeviceMetricsOverride", {});
-        for (const title of FILE_NAME_TITLES) await removeBook(page, title);
+        for (const title of titles) await removeBook(page, title);
       }
     },
   },
