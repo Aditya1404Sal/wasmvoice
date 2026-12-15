@@ -28,8 +28,9 @@ const $ = (id) => document.getElementById(id);
  *   storage: Storage,
  *   recommendFor: (input: { purpose: "book", language: string }) => { recommendedId: string | null },
  *   openVoicePane: (options: { purpose: "book", language: string, textLength?: number, current?: Choice, title?: string,
- *     mode?: "book" | "new-book", onLanguage?: (language: string) => Promise<{ language: string, current: Choice }>,
+ *     mode?: "book" | "new-book", bookId?: string, onLanguage?: (language: string) => Promise<{ language: string, current: Choice }>,
  *     onUse: (choice: Choice) => void }) => void,
+ *   closeVoicePane: (bookId: string) => void,
  *   fallback: Choice,
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   store: ReturnType<typeof import("../store/model-store.js").createModelStore>,
@@ -44,12 +45,13 @@ const $ = (id) => document.getElementById(id);
  *   listen: (input: { entry: import("../catalogue/catalogue.js").ModelEntry, language: string, voice: string, text?: string,
  *     signal: AbortSignal, onProgress: (progress: any) => void }) => Promise<{ wav: Uint8Array }>,
  * }} options `selection` is the page's selected item, shared with app.js; a newer `seq` ends an older selection.
+ *   `closeVoicePane` closes the voice pane when it is open for that book.
  *   `storage` keeps the person's choice for books; `fallback` is the model of a book that no model speaks;
  *   `ownVoices` gives the person's voices as they are now.
  */
 export function createBooksTool({
-  entryFor, catalogue, storage, recommendFor, openVoicePane, fallback, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, listen,
-  ownVoices = () => [], wakeLock = null,
+  entryFor, catalogue, storage, recommendFor, openVoicePane, closeVoicePane, fallback, shelf, store, queue, player, selection, checkSpace,
+  showTool, refreshLater, listen, ownVoices = () => [], wakeLock = null,
 }) {
   /** @type {Map<string, import("../jobs/convert-book.js").BookProgress>} the newest progress of a book in work */
   const live = new Map();
@@ -239,6 +241,7 @@ export function createBooksTool({
       title: `Choose a voice for "${item.title}"`,
       current: { modelId: item.modelId, voice: item.voice },
       mode: "new-book",
+      bookId: id,
       bookSample: bookSampleOf(id),
       onLanguage: (language) => chooseLanguage(id, language),
       onUse: (picked) => start(id, picked).catch(showError),
@@ -361,6 +364,7 @@ export function createBooksTool({
     openVoicePane({
       purpose: "book",
       mode: "book",
+      bookId: item.id,
       bookSample: bookSampleOf(item.id),
       language: item.language,
       textLength: item.textLength,
@@ -392,6 +396,7 @@ export function createBooksTool({
 
   async function remove(item) {
     if (!confirm("Remove this book and its audio?")) return refreshLater();
+    closeVoicePane(item.id);
     // The bar empties first, so no position of this book is saved afterwards.
     if (player.current()?.id === item.id) player.clear();
     if (item.id === selection.id) {

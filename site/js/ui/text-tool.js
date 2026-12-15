@@ -6,7 +6,7 @@ import { defaultLanguage, defaultVoice, findModel, languagesFor } from "../catal
 import { deviceClass } from "../features.js";
 import { voiceOptions } from "../voices/voice-options.js";
 import { loadChoice, saveChoice, pickModel, hasVoice } from "../voices/choice.js";
-import { messageFor } from "./messages.js";
+import { SAMPLE_WAITING, messageFor } from "./messages.js";
 import { languageName } from "./language-names.js";
 import { mb } from "./bytes.js";
 import { guessLanguage } from "../text/language-guess.js";
@@ -16,6 +16,7 @@ const GUESS_DELAY_MS = 500;
 // Hear it reads the language's sample sentence for an empty box; no other language stands in for it.
 const NO_SAMPLE = "No sample sentence for this language.";
 const HEAR = "Hear it";
+const CANNOT_PLAY = "The sample could not play. Press Hear it again.";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -232,7 +233,8 @@ export function createTextTool({
         entry, language: code, voice: voiceId, text: line, signal: mine.controller.signal,
         onProgress: (progress) => {
           if (sample !== mine) return;
-          if (progress.phase === "model") showStatus(modelLine(progress));
+          if (progress.phase === "waiting") showStatus(SAMPLE_WAITING);
+          else if (progress.phase === "model") showStatus(modelLine(progress));
           else if (progress.phase === "speech") showStatus("Making the sample.");
         },
       });
@@ -242,7 +244,11 @@ export function createTextTool({
       onSample();
       sampleAudio.src = mine.url;
       sampleAudio.onended = () => { if (sample === mine) stopSample(); };
-      sampleAudio.play().catch(() => { if (sample === mine) stopSample(); });
+      sampleAudio.play().catch(() => {
+        if (sample !== mine) return;
+        stopSample();
+        showStatus(CANNOT_PLAY);
+      });
     } catch (e) {
       if (sample !== mine) return;
       sample = null;
@@ -300,8 +306,9 @@ export function createTextTool({
     /** Stops a playing sample and aborts a working one, with no status line. */
     stopSample,
 
-    /** @param {boolean} busy */
+    /** @param {boolean} busy a narration that starts stops the sample, so no Stop stays on a disabled button */
     setBusy(busy) {
+      if (busy) stopSample();
       narrating = busy;
       cancel.hidden = !busy;
       cancel.disabled = false;

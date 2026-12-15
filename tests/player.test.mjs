@@ -144,3 +144,56 @@ test("pause() pauses, and a Play whose file still loads does not start", async (
     player.clear();
   }
 });
+
+/** A read that waits until `finish(value)` is called. */
+function heldRead() {
+  let finish = () => {};
+  const read = new Promise((resolve) => { finish = resolve; });
+  return { read: () => read, finish };
+}
+
+test("pause() while a Play reads its chapter: it loads and does not play", async () => {
+  const player = newPlayer();
+  const item = { id: "b1", title: "Book", author: "", chapters: [{ title: "One", state: "ready", seconds: 1 }] };
+  const { read, finish } = heldRead();
+  try {
+    const started = player.playBook({ item, chapter: 0, readChapter: read, cover: null });
+    assert.equal(player.playing(), true, "the read is a Play");
+    player.pause();
+    assert.equal(player.playing(), false, "a Play still counts while its chapter is read");
+    finish(new Blob([new Uint8Array(4)]));
+    await started;
+    plays = 0;
+    audio.duration = 1;
+    fire("loadedmetadata");
+    assert.equal(plays, 0, "the chapter played after pause()");
+    assert.equal(player.playing(), false);
+    assert.deepEqual(player.current(), { kind: "book", id: "b1", chapter: 0 });
+  } finally {
+    audio.duration = NaN;
+    player.clear();
+  }
+});
+
+test("pause() while a Play reads its narration: it loads and does not play", async () => {
+  const player = newPlayer();
+  const blob = new Blob([new Uint8Array(4)]);
+  const { read, finish } = heldRead();
+  try {
+    const started = player.playNarration({ title: "Text", readFiles: read });
+    assert.equal(player.playing(), true, "the read is a Play");
+    player.pause();
+    assert.equal(player.playing(), false, "a Play still counts while its files are read");
+    finish({ m4a: blob, wav: blob });
+    assert.equal(await started, true, "the narration did not load");
+    plays = 0;
+    audio.duration = 1;
+    fire("loadedmetadata");
+    assert.equal(plays, 0, "the narration played after pause()");
+    assert.equal(player.playing(), false);
+    assert.deepEqual(player.current(), { kind: "narration" });
+  } finally {
+    audio.duration = NaN;
+    player.clear();
+  }
+});

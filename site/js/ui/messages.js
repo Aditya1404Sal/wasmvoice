@@ -13,6 +13,8 @@ const VOICE_MESSAGES = {
 };
 
 export const BUSY = "A narration is working. Try again when it is done.";
+/** A sample waits for the run boundary of a converting book (or a job of another tab). */
+export const SAMPLE_WAITING = "Waiting: a book is converting. The sample comes next.";
 const DAMAGED = "The voice model file was damaged. Try again; it downloads again.";
 const MESSAGES = {
   empty: "Type or paste some text first.",

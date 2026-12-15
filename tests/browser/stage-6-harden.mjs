@@ -1,6 +1,6 @@
-// Stage 6 hardening of book import as the person sees it: several files dropped at once name the ones that could
-// not be read, and the file button takes several files.
-import { closeIntro, js, poll, sleep } from "./helpers.mjs";
+// Stage 6 hardening as the person sees it: several files dropped at once name the ones that could not be read, the
+// file button takes several files, the voice pane of a removed book closes, and a stopped sample holds no other one.
+import { closeIntro, js, poll, sleep, watchStatus } from "./helpers.mjs";
 import { DROP_ON, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { makePdf } from "../helpers/pdf.mjs";
 
@@ -10,6 +10,7 @@ const SECOND = "Second Drop";
 const THIRD = "Third Drop";
 const b64 = (bytes) => Buffer.from(bytes).toString("base64");
 const dropLine = `document.getElementById("drop-status")`;
+const BUSY = "A narration is working. Try again when it is done.";
 
 export const hardenChecks = [
   {
@@ -85,6 +86,68 @@ export const hardenChecks = [
       await sleep(3000);
       assert.equal(await engineCalls(), before, "no engine file was fetched");
       assert.deepEqual(page.dialogs.slice(dialogs), []);
+      await removeBook(page, title);
+    },
+  },
+  {
+    name: "the pane closes when its book is removed beside it",
+    timeout: 120_000,
+    async run({ page, site, tmp }) {
+      const title = "Removed Beside";
+      await page.goto(site);
+      await closeIntro(page);
+      await page.setFiles("#book-file", [await tmpFile(tmp, "removed-beside.epub", shortBook(title))]);
+      await waitForBookView(page, title);
+      await page.waitFor(`!document.getElementById("voice-pane").hidden`, { timeout: 30_000, what: "the voice pane" });
+      await removeBook(page, title);
+      await page.waitFor(`document.getElementById("voice-pane").hidden && !document.getElementById("books-pane").hidden`,
+        { timeout: 5000, what: "the Audiobooks tool in place of the pane" });
+    },
+  },
+  {
+    name: "a sample stopped in the pane does not hold Hear it in the Text tab",
+    timeout: 300_000,
+    async run({ page, site, tmp, assert, log }) {
+      const title = "Two Samples";
+      await page.goto(site);
+      await closeIntro(page);
+      await page.setFiles("#book-file", [await tmpFile(tmp, "two-samples.epub", shortBook(title))]);
+      await waitForBookView(page, title);
+      await page.waitFor(`!document.getElementById("voice-pane").hidden && !document.getElementById("voice-hear").hidden
+        && !document.getElementById("voice-hear").disabled`, { timeout: 30_000, what: "Hear it read from your book" });
+      await watchStatus(page);
+      await page.click("#voice-hear");
+      // While the sample is made, Close stops it (its job still ends) and the Text tab's Hear it comes in the same
+      // task, before that end.
+      await page.waitFor(`new Promise((resolve) => {
+        const note = document.getElementById("voice-bar-note");
+        const atWork = () => {
+          if (note.textContent !== "Making the sample.") return;
+          observer.disconnect();
+          document.getElementById("voice-close").click();
+          document.getElementById("tab-text").click();
+          document.getElementById("text-hear").click();
+          resolve(true);
+        };
+        const observer = new MutationObserver(atWork);
+        observer.observe(note, { childList: true, characterData: true, subtree: true });
+        atWork();
+      })`, { timeout: 120_000, what: "the book sample at work" });
+      const end = await page.waitFor(`(() => {
+        const audio = document.getElementById("text-sample-audio");
+        if (audio.currentTime > 0.2 && !audio.paused) return "playing";
+        const status = document.getElementById("status");
+        return status.classList.contains("error") && status.textContent;
+      })()`, { timeout: 180_000, what: "the Text tab's sample to play" });
+      const seen = await page.eval("window.__statusSeen");
+      const download = (line) => line?.startsWith("Getting the voice model");
+      log(`the status lines (the last download line only): ${js(seen.filter((line, i) => !download(line) || !download(seen[i + 1])))}`);
+      assert.equal(end, "playing", `the status lines: ${js(seen)}`);
+      assert.equal(seen.includes(BUSY), false, `the status lines: ${js(seen)}`);
+      assert.equal(seen.includes("Starting."), true, `the status lines: ${js(seen)}`);
+      await page.click("#text-hear");
+      await page.waitFor(`document.getElementById("text-hear").textContent === "Hear it"`, { timeout: 5000, what: "the sample to stop" });
+      await page.click("#tab-books");
       await removeBook(page, title);
     },
   },

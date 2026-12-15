@@ -9,7 +9,7 @@ import { runEngine } from "./engine/engine-client.js";
 import { encodeM4a, openSegmentEncoder, joinSegments } from "./audio/encoder-client.js";
 import { rewriteModelUrl } from "./config.js";
 import { probeFeatures, checkFeatures } from "./features.js";
-import { narrate, makeSample, checkText, spaceNeeded, NarrationError } from "./text/narration.js";
+import { narrate, makeSample, checkText, spaceNeeded, throwIfAborted, NarrationError } from "./text/narration.js";
 import { convertBook } from "./jobs/convert-book.js";
 import { createJobQueue } from "./jobs/queue.js";
 import { createWakeLock } from "./device/wake-lock.js";
@@ -121,6 +121,8 @@ async function start() {
   let workVoice = null;
   /** True while a text narration works; a voice sample does not count. */
   let narrating = false;
+  /** @type {Promise<void>} settles when the sample job in `work` has ended */
+  let sampleEnded = Promise.resolve();
   let rendered = 0;
 
   const wakeLock = createWakeLock();
@@ -194,8 +196,9 @@ async function start() {
     onSample: () => player.pause(), onMake: make, onCancel: () => work?.abort(),
   });
   const books = createBooksTool({
-    entryFor, catalogue, storage: localStorage, recommendFor, openVoicePane: voicePane.openVoicePane, fallback: BOOK_FALLBACK,
-    shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, ownVoices: () => ownVoices, listen, wakeLock,
+    entryFor, catalogue, storage: localStorage, recommendFor, openVoicePane: voicePane.openVoicePane, closeVoicePane: voicePane.closeFor,
+    fallback: BOOK_FALLBACK, shelf, store, queue, player, selection, checkSpace, showTool, refreshLater, ownVoices: () => ownVoices,
+    listen, wakeLock,
   });
 
   const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));
@@ -299,10 +302,15 @@ async function start() {
   /**
    * The sample of a voice (the Text tab's Hear it, a book's Hear it read from your book): a short job like a narration,
    * with no shelf item and no file. `work` holds its controller, so the Test again button and the next job see a short
-   * job at work.
+   * job at work. A stopped sample whose job still runs (the pane's or the Text tab's) holds this one until it ends.
    */
   async function listen({ entry, language, voice, text, signal, onProgress }) {
+    // A narration at work gives busy; a stopped sample ends soon, so this one waits for it.
+    while (work !== null && !narrating && work.signal.aborted) await sampleEnded;
     if (work !== null) throw new NarrationError("busy", "a narration is working");
+    throwIfAborted(signal);
+    let ended = () => {};
+    sampleEnded = new Promise((resolve) => { ended = resolve; });
     busy = true;
     work = new AbortController();
     workVoice = voice;
@@ -312,6 +320,8 @@ async function start() {
     try {
       const need = spaceNeeded({ textLength: text.length, entry, language, voice, modelStored: await store.isStored(entry, voice) });
       await checkSpace(need, new Error("There is not enough free space for this sample."));
+      // Like a narration, the sample waits for the next run boundary of a book in work.
+      if (queue.converting() !== null || (await lockHeld())) onProgress({ phase: "waiting" });
       return await queue.runShort((jobSignal) => makeSample({
         text, entry, language, voice, speed: speeds.speedOf(entry).speed,
         deps, signal: jobSignal, onProgress,
@@ -320,6 +330,7 @@ async function start() {
       signal.removeEventListener("abort", stop);
       busy = false;
       work = null;
+      ended();
       workVoice = null;
       intro.refresh();
       refreshLater();

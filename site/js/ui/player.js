@@ -149,7 +149,8 @@ export function createPlayer({ onPosition }) {
 
   function load(src, start) {
     ready = false;
-    pending = start;
+    // A pause() while the file was read ended its Play: the file loads at its place and does not play.
+    pending = { ...start, play: start.play && starting === loading };
     // From here `pending.play` counts a Play that is about to start.
     starting = 0;
     loaded = loading;
@@ -166,7 +167,7 @@ export function createPlayer({ onPosition }) {
     }
   }
 
-  /** Reads the file of load number `seq`; for a Play, playing() is true meanwhile, until load() or a failed read. */
+  /** Reads the file of load number `seq`; for a Play, playing() is true meanwhile, until load(), pause() or a failed read. */
   async function read(seq, play, reader) {
     if (play) starting = seq;
     try {
@@ -349,8 +350,9 @@ export function createPlayer({ onPosition }) {
      */
     playBook: (options) => openChapter(options),
 
-    /** Pauses what plays; a Play whose file still loads does not start. */
+    /** Pauses what plays; a Play whose file is still read or loads does not start. */
     pause() {
+      starting = 0;
       if (pending) pending.play = false;
       audio.pause();
     },

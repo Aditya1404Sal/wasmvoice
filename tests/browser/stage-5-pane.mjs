@@ -2,7 +2,7 @@
 // the chosen one, and one bar at the bottom.
 // The checks run in order on one page.
 import { closeIntro, js, poll, sleep } from "./helpers.mjs";
-import { bookState, clickBook, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
+import { bookState, checkBook, clickBook, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { PANE, TEXT, card, chipIn, pickCard, pickVoice, settled, visible } from "./stage-3-voices.mjs";
 import { TEST_TEXT } from "./texts.mjs";
 
@@ -11,6 +11,7 @@ const TITLE = "Pane Book";
 const CONVERTING = "Converting Book";
 const KOKORO = "kokoro-82m-q8";
 const BUSY = "A narration is working. Try again when it is done.";
+const SAMPLE_WAITING = "Waiting: a book is converting. The sample comes next.";
 const BLOB_PLAYS = `(() => {
   const a = document.getElementById("voice-audio");
   return a.src.startsWith("blob:") && !a.paused && a.currentTime > 0 && a.duration > 0.5;
@@ -172,20 +173,33 @@ export const paneChecks = [
     async run({ page, tmp, assert }) {
       await page.click("#voice-close");
       await page.waitFor(`!document.getElementById("books-pane").hidden`, { timeout: 10_000, what: "the book view" });
-      await page.setFiles("#book-file", [await tmpFile(tmp, "converting-book.epub", shortBook(CONVERTING))]);
+      // The check book's long middle chapter keeps it converting while the sample waits for a run boundary.
+      await page.setFiles("#book-file", [await tmpFile(tmp, "converting-book.epub", checkBook(CONVERTING))]);
       await waitForBookView(page, CONVERTING);
       await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-chip").length > 0`,
         { timeout: 30_000, what: "the pane of the second book" });
       await pickVoice(page, PANE, KOKORO, "af_heart");
       await page.click("#voice-primary");
-      await page.waitFor(`/^(converting|ready)/.test(${bookState(CONVERTING)})`, { timeout: 120_000, what: "the second book to convert" });
+      await page.waitFor(`/^converting/.test(${bookState(CONVERTING)})`, { timeout: 120_000, what: "the second book to convert" });
       await clickBook(page, TITLE);
       await waitForBookView(page, TITLE);
       await page.click("#book-choose");
       await page.waitFor(`${visible("voice-pane")} && !document.getElementById("voice-hear").hidden`, { timeout: 10_000, what: "the pane of the first book" });
       await pickVoice(page, PANE, KOKORO, "af_heart");
-      await page.click("#voice-hear");
+      // Each line of the bar from before the click; the state of the converting book at the click.
+      const atClick = await page.eval(`(() => {
+        const notes = window.notes = [];
+        new MutationObserver((records) => {
+          for (const record of records) for (const node of record.addedNodes) notes.push(node.textContent);
+        }).observe(document.getElementById("voice-bar-note"), { childList: true, characterData: true, subtree: true });
+        const state = ${bookState(CONVERTING)};
+        document.getElementById("voice-hear").click();
+        return state;
+      })()`);
+      assert.match(atClick, /^converting/);
       await page.waitFor(BLOB_PLAYS, { timeout: 180_000, what: "the book sample to play" });
+      const notes = await page.eval("window.notes");
+      assert.deepEqual(notes.slice(0, 2), ["Starting.", SAMPLE_WAITING], `the bar's lines: ${js(notes)}`);
       assert.match(await page.eval(bookState(CONVERTING)), /^(converting|ready)/);
       await page.click("#voice-hear");
       await page.waitFor(`document.getElementById("voice-audio").paused`, { timeout: 5000, what: "the sample to stop" });
@@ -213,6 +227,8 @@ export const paneChecks = [
       await page.click("#voice-close");
       await page.waitFor(`!document.getElementById("books-pane").hidden`, { timeout: 10_000, what: "the book view" });
       await removeBook(page, TITLE);
+      // The check book of "while a book converts" still converts: it goes, so it holds no engine in later checks.
+      await removeBook(page, CONVERTING);
       await page.click("#tab-text");
       await settled(page, TEXT);
       const tab = () => page.eval(`({

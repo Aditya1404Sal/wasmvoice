@@ -256,6 +256,54 @@ test("Hear it works for a described voice", async () => {
   assert.deepEqual(heard.map((h) => [h.entry.id, h.voice]), [[OMNI, "own:v1"]]);
 });
 
+test("a narration that starts while a sample plays stops the sample", async () => {
+  const { listen } = fakeListen();
+  const tool = start(null, [], { listen });
+  tool.byHand("en");
+  $("text").value = "";
+  await hearIt();
+  assert.equal($("text-hear").textContent, "Stop", "the sample does not play");
+  tool.tool.setBusy(true);
+  assert.deepEqual({ label: $("text-hear").textContent, disabled: $("text-hear").disabled }, { label: "Hear it", disabled: true });
+  tool.tool.setBusy(false);
+  assert.equal($("text-hear").disabled, false);
+});
+
+test("a sample that cannot play says so", async () => {
+  const { listen } = fakeListen();
+  const audio = $("text-sample-audio");
+  audio.play = () => Promise.reject(new DOMException("The play() request was not allowed.", "NotAllowedError"));
+  try {
+    const tool = start(null, [], { listen });
+    tool.byHand("en");
+    $("text").value = "";
+    await hearIt();
+    assert.deepEqual({ label: $("text-hear").textContent, status: $("status").textContent },
+      { label: "Hear it", status: "The sample could not play. Press Hear it again." });
+  } finally {
+    delete audio.play;
+  }
+});
+
+test("Hear it says when its sample waits for a converting book", async () => {
+  let finish = () => {};
+  const listen = async ({ onProgress }) => {
+    onProgress({ phase: "waiting" });
+    await new Promise((resolve) => { finish = resolve; });
+    return { wav: new Uint8Array(4) };
+  };
+  const tool = start(null, [], { listen });
+  tool.byHand("en");
+  $("text").value = "";
+  await hearIt();
+  assert.equal($("status").textContent, "Waiting: a book is converting. The sample comes next.");
+  finish();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  assert.equal($("status").textContent, "");
+  // Stop: the sample ends.
+  $("text-hear").onclick();
+});
+
 test("the language lists have no bare code and no name twice", () => {
   useCatalogueNames(catalogue);
   const select = new El();

@@ -6,7 +6,7 @@ import { defaultVoice, filesFor, languagesFor, primary } from "../catalogue/cata
 import { deviceClass } from "../features.js";
 import { voiceOptions } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
-import { BUSY, messageFor } from "./messages.js";
+import { BUSY, SAMPLE_WAITING, messageFor } from "./messages.js";
 import { decimalSize } from "./bytes.js";
 import { fillLanguages } from "./text-tool.js";
 import { createVoiceChooser } from "./voice-chooser.js";
@@ -57,6 +57,8 @@ export function createVoicePane({
   let seq = 0;
   /** @type {any} the options of the pane that is open, for the way back from "Describe a voice" */
   let shown = null;
+  /** True while the pane, or "Describe a voice" opened from it, is up. */
+  let open = false;
   let language = "";
   /** @type {Choice | null} the voice in the bar */
   let chosen = null;
@@ -93,6 +95,7 @@ export function createVoicePane({
 
   function hide() {
     seq++;
+    open = false;
     stopBookSample();
     chooser.stopClip();
     form.hide();
@@ -179,7 +182,8 @@ export function createVoicePane({
         entry, language, voice: chosen.voice, signal: mine.controller.signal,
         onProgress: (progress) => {
           if (sample !== mine) return;
-          if (progress.phase === "model") note.textContent = downloadLine(progress);
+          if (progress.phase === "waiting") note.textContent = SAMPLE_WAITING;
+          else if (progress.phase === "model") note.textContent = downloadLine(progress);
           else if (progress.phase === "speech") note.textContent = "Making the sample.";
         },
       });
@@ -255,9 +259,9 @@ export function createVoicePane({
     /**
      * Shows the pane for a purpose and a language. The primary button closes it, then calls `onUse`.
      * `mode` is "book" (Use this voice) or "new-book" (Start the audiobook, and a language list that `onLanguage`
-     * follows); both offer "Hear it read from your book" when `bookSample` is given.
+     * follows); both offer "Hear it read from your book" when `bookSample` is given. `bookId` is the book the pane is for.
      * @param {{ purpose: "book", language: string, textLength?: number, current?: Choice, onUse: (choice: Choice) => void,
-     *   mode?: "book" | "new-book", title?: string,
+     *   mode?: "book" | "new-book", title?: string, bookId?: string,
      *   onLanguage?: (language: string) => Promise<{ language: string, current: Choice }>,
      *   bookSample?: (input: { entry: ModelEntry, language: string, voice: string, signal: AbortSignal,
      *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }> }} options
@@ -268,6 +272,7 @@ export function createVoicePane({
       chooser.stopClip();
       form.hide();
       shown = { ...options, mode: options.mode ?? "book" };
+      open = true;
       language = options.language;
       chosen = options.current ?? null;
       chosenInfo = null;
@@ -287,6 +292,10 @@ export function createVoicePane({
       draw(mine).catch((e) => console.error(e));
     },
     hide,
+    /** Closes the pane like Close when it is up for this book (a removed book); else does nothing. @param {string} bookId */
+    closeFor(bookId) {
+      if (open && shown?.bookId === bookId) close();
+    },
     /** A narration started or ended: the bar shows whether the sample can be made now. */
     jobsChanged() {
       if (!pane.hidden) renderBar();
