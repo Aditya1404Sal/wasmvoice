@@ -17,7 +17,7 @@ You need:
 
 ## Steps
 
-1. Open the test site in a private window. What you should see: in the Audiobooks view, a panel with the heading `Turn any book into an audiobook`, four points with check marks (the last one has the link `Open source`, which opens the GitHub page in a new tab), and under a thin line the drop line. Press the `×` at the top right of the panel. What you should see: only the drop line stays. Reload the page. What you should see: the panel stays closed.
+1. Open the test site in a private window. What you should see: in the Audiobooks view, a panel with the heading `Turn any book into an audiobook`, four points with check marks, and under a thin line the drop line. Press the `×` at the top right of the panel. What you should see: only the drop line stays. Reload the page. What you should see: the panel stays closed.
 2. Look at the header. What you should see: a mark with an orange block with a bite, black rings and a black line that draws `w v`. Look at the browser tab. What you should see: the same mark as the tab icon.
 3. Change the Mac's setting in System Settings, Appearance, to light and then to dark. What you should see: the mark and the tab icon stay clear in both.
 4. Open the Text tab. What you should see: there is no `Voice` list and no `Change voice`. Under the text box are cards, side by side (two in a row on a Mac), one for each model that speaks the language. Under the cards and their voice chips are `Make the audio` and `Hear it`.
