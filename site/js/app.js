@@ -4,7 +4,7 @@ import { useCatalogueNames } from "./ui/language-names.js";
 import { findModel } from "./catalogue/catalogue.js";
 import { createModelStore, ModelStoreError } from "./store/model-store.js";
 import { createOpfsStorage } from "./store/opfs.js";
-import { createShelf } from "./store/shelf.js";
+import { createShelf, ItemGoneError } from "./store/shelf.js";
 import { runEngine } from "./engine/engine-client.js";
 import { encodeM4a, openSegmentEncoder, joinSegments } from "./audio/encoder-client.js";
 import { rewriteModelUrl } from "./config.js";
@@ -135,9 +135,11 @@ async function start() {
   });
 
   // A function patch in the shelf's per-book chain: the converter's checkpoints in the same book stay.
-  // A save after the book was removed rejects; the position is gone with the book.
+  // A save after the book was removed rejects; the position is gone with the book. Any other failure is logged.
   const player = createPlayer({
-    onPosition: (id, position) => { shelf.update(id, () => ({ position })).catch(() => {}); },
+    onPosition: (id, position) => {
+      shelf.update(id, () => ({ position })).catch((e) => { if (!(e instanceof ItemGoneError)) console.error(e); });
+    },
   });
   const view = createShelfView({
     onSelect: (item) => select(item).catch((e) => showError(item, e)),

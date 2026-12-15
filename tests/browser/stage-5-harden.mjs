@@ -1,9 +1,9 @@
 // Stage 5 hardening as the person sees it: the book buttons after a failure, the page's start, the Text tool's
 // waiting line, and the voices. The engine workers are stand-ins where a check needs a failure (engine-failures.mjs).
-import { closeIntro, js, mark, openTextTool, sleep, STOPPED } from "./helpers.mjs";
+import { closeIntro, js, mark, openTextTool, poll, sleep, STOPPED } from "./helpers.mjs";
 import { ANDROID_METADATA, ANDROID_UA, setVisibility } from "./stage-2-jobs.mjs";
 import {
-  SINE_CHAPTER, bookState, bookTitleButton, clickBook, playButton, removeBook, waitForBookView, waitForStart,
+  SINE_CHAPTER, bookState, bookTitleButton, clickBook, playButton, removeBook, storedBook, waitForBookView, waitForStart,
 } from "./book-helpers.mjs";
 import { FAKE_ENGINE, REAL_ENGINE, startBook } from "./engine-failures.mjs";
 import { row, visible } from "./stage-3-voices.mjs";
@@ -563,4 +563,124 @@ export const hardenChecks = [
       })()`);
     },
   },
+  ...playerChecks(),
 ];
+
+/** The player's hardening: a chapter that cannot be read, the clock, the seek bar and the saved place. */
+function playerChecks() {
+  const UNREADABLE = "Unreadable Book";
+  const CANNOT_READ = "The chapter could not be read. Try again.";
+  const SEEK_BOOK = "Seek Book";
+  const SAVED_BOOK = "Saved Place Book";
+  const UNSAVED_BOOK = "Unsaved Place Book";
+  const playerTitle = `document.getElementById("player-title").textContent`;
+  const clock = `document.getElementById("clock").textContent`;
+  const audio = `document.getElementById("audio")`;
+
+  /** Adds the book, reloads, opens it, and waits until the player holds its first chapter, paused. */
+  async function openReadyBook(page, site, title, chapters) {
+    await page.goto(site);
+    await closeIntro(page);
+    const id = await page.eval(addReadyBook(title, chapters));
+    await page.reload();
+    await waitForStart(page);
+    await clickBook(page, title);
+    await waitForBookView(page, title);
+    await page.waitFor(`!document.getElementById("play").disabled && ${audio}.readyState >= 1`, { timeout: 10_000, what: "the player to hold the book" });
+    return id;
+  }
+
+  return [
+    {
+      name: "a chapter that cannot be read stops the player and says so in its title",
+      timeout: 90_000,
+      async run({ page, site, assert }) {
+        const id = await openReadyBook(page, site, UNREADABLE,
+          [{ title: "One", seconds: 1 }, { title: "Two", seconds: 1 }, { title: "Three", seconds: 1 }]);
+        // Chapter 2's file cannot be read once; chapter 3's file is no audio.
+        await page.eval(`(async () => {
+          const [{ chapterFile }, { createShelf }, { createOpfsStorage }] = await Promise.all([
+            import("/js/jobs/convert-book.js"), import("/js/store/shelf.js"), import("/js/store/opfs.js")]);
+          await createShelf(await createOpfsStorage()).saveFile(${js(id)}, chapterFile(2), new TextEncoder().encode("no audio here"));
+          const name = chapterFile(1);
+          const getFileHandle = FileSystemDirectoryHandle.prototype.getFileHandle;
+          FileSystemDirectoryHandle.prototype.getFileHandle = function (fileName, options) {
+            if (fileName !== name) return getFileHandle.call(this, fileName, options);
+            FileSystemDirectoryHandle.prototype.getFileHandle = getFileHandle;
+            return Promise.reject(new DOMException("A requested file could not be found.", "NotFoundError"));
+          };
+        })()`);
+        // Chapter 1 plays to its end; the next chapter cannot be read.
+        await page.click(playButton(1));
+        await page.waitFor(`${playerTitle} === ${js(CANNOT_READ)}`, { timeout: 15_000, what: "the line for chapter 2" });
+        assert.equal(await page.text("#play"), "Play");
+        // A file that is no audio says the same.
+        await page.click(playButton(3));
+        await page.waitFor(`${playerTitle} === ${js(CANNOT_READ)}`, { timeout: 15_000, what: "the line for chapter 3" });
+        assert.equal(await page.text("#play"), "Play");
+        await removeBook(page, UNREADABLE);
+      },
+    },
+    {
+      name: "the clock follows a jump while paused, and the seek bar stays under a held thumb",
+      timeout: 90_000,
+      async run({ page, site, assert }) {
+        await openReadyBook(page, site, SEEK_BOOK, [{ title: "Long", seconds: 40 }]);
+        // The clock right after the click, before the seek has ended.
+        assert.equal(await page.eval(`(() => { document.getElementById("forward15").click(); return ${clock}; })()`), "00:15 / 00:40");
+
+        await page.click("#play");
+        await page.waitFor(`!${audio}.paused`, { timeout: 10_000, what: "the book to play" });
+        const box = await page.eval(`(() => { const b = document.getElementById("seek").getBoundingClientRect(); return { x: b.left + b.width / 4, y: b.top + b.height / 2 }; })()`);
+        const mouse = { x: box.x, y: box.y, button: "left", clickCount: 1 };
+        await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+        await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...mouse });
+        try {
+          const held = await page.eval(`document.getElementById("seek").value`);
+          await sleep(1500);
+          assert.equal(await page.eval(`document.getElementById("seek").value`), held, "the thumb moved while it was held");
+        } finally {
+          await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...mouse });
+        }
+        await page.click("#play");
+        await page.waitFor(`${audio}.paused`, { timeout: 10_000, what: "the book to pause" });
+        await removeBook(page, SEEK_BOOK);
+      },
+    },
+    {
+      name: "a jump while paused is saved without a play or a pause",
+      timeout: 90_000,
+      async run({ page, site, assert }) {
+        await openReadyBook(page, site, SAVED_BOOK, [{ title: "Long", seconds: 40 }]);
+        await page.click("#forward15");
+        await page.waitFor(`!${audio}.seeking && ${audio}.currentTime === 15`, { timeout: 10_000, what: "the jump" });
+        const saved = await poll(async () => (await storedBook(page, SAVED_BOOK)).position?.seconds ?? null,
+          (seconds) => seconds === 15, "the place to be saved", 5_000).catch((e) => e.message);
+        assert.equal(saved, 15);
+        await removeBook(page, SAVED_BOOK);
+      },
+    },
+    {
+      name: "a place that cannot be saved is logged, not dropped",
+      timeout: 90_000,
+      async run({ page, site, assert }) {
+        await openReadyBook(page, site, UNSAVED_BOOK, [{ title: "Long", seconds: 40 }]);
+        // The next write of a meta.json fails.
+        await page.eval(`(() => {
+          const createWritable = FileSystemFileHandle.prototype.createWritable;
+          FileSystemFileHandle.prototype.createWritable = function (options) {
+            if (this.name !== "meta.json") return createWritable.call(this, options);
+            FileSystemFileHandle.prototype.createWritable = createWritable;
+            return Promise.reject(new DOMException("The disk is full.", "QuotaExceededError"));
+          };
+        })()`);
+        const logged = page.console.length;
+        await page.click("#play");
+        await page.waitFor(`!${audio}.paused`, { timeout: 10_000, what: "the book to play" });
+        await page.click("#play");
+        await poll(() => page.console.slice(logged).join("\n"), (lines) => /The disk is full/.test(lines), "the save error in the log", 5_000);
+        await removeBook(page, UNSAVED_BOOK);
+      },
+    },
+  ];
+}

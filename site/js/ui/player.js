@@ -7,6 +7,7 @@ import { roman } from "./roman.js";
 
 const $ = (id) => document.getElementById(id);
 const HINT = "Select a book or a narration on the shelf to play it.";
+const CANNOT_READ = { book: "The chapter could not be read. Try again.", narration: "The narration could not be read. Try again." };
 const SPEED_KEY = "wasmvoice.speed";
 
 /** A download name from the title: letters, digits, spaces, "_" and "-" only. */
@@ -48,6 +49,8 @@ export function createPlayer({ onPosition }) {
   // True from the loaded file's metadata on: before that, audio.currentTime is not a place in the book.
   let ready = false;
   let savedAt = 0;
+  // True while the person holds the seek bar's thumb: the bar does not follow the audio meanwhile.
+  let dragging = false;
 
   /** Replaces one object URL; the old one is revoked. */
   function setUrl(name, blob, type) {
@@ -102,19 +105,34 @@ export function createPlayer({ onPosition }) {
   function syncTime() {
     const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
     seek.max = String(duration);
-    seek.value = String(Math.min(audio.currentTime, duration));
+    if (!dragging) seek.value = String(Math.min(audio.currentTime, duration));
     clock.textContent = `${formatClock(audio.currentTime)} / ${formatClock(duration)}`;
     // The phone's mini player draws its thin progress line from this fraction.
     progress.style.setProperty("--progress", String(duration > 0 ? Math.min(audio.currentTime / duration, 1) : 0));
   }
 
+  /** Moves the audio to `seconds`; the clock shows the new place at once, not when the seek has ended. */
+  function moveTo(seconds) {
+    audio.currentTime = seconds;
+    syncTime();
+  }
+
   function jump(delta) {
-    if (Number.isFinite(audio.duration)) audio.currentTime = skipTo(audio.currentTime, delta, audio.duration);
+    if (Number.isFinite(audio.duration)) moveTo(skipTo(audio.currentTime, delta, audio.duration));
+  }
+
+  /** A file that cannot be read or played: the bar says so and stops. */
+  function cannotRead() {
+    audio.pause();
+    title.textContent = book ? CANNOT_READ.book : CANNOT_READ.narration;
+    title.classList.remove("muted");
   }
 
   function load(src, start) {
     ready = false;
     pending = start;
+    // From here `pending.play` counts a Play that is about to start.
+    starting = 0;
     audio.src = src;
     setControls(true);
     syncPlay();
@@ -127,13 +145,14 @@ export function createPlayer({ onPosition }) {
     }
   }
 
-  /** Reads the file of load number `seq`; for a Play, playing() is true meanwhile. */
+  /** Reads the file of load number `seq`; for a Play, playing() is true meanwhile, until load() or a failed read. */
   async function read(seq, play, reader) {
     if (play) starting = seq;
     try {
       return await reader();
-    } finally {
+    } catch (e) {
       if (starting === seq) starting = 0;
+      throw e;
     }
   }
 
@@ -163,7 +182,13 @@ export function createPlayer({ onPosition }) {
   }
 
   function goTo(chapter) {
-    if (book && chapter !== null) openChapter({ chapter }).catch((e) => console.error(e));
+    if (!book || chapter === null) return;
+    // openChapter takes this load number; a newer load keeps its own title.
+    const seq = loading + 1;
+    openChapter({ chapter }).catch((e) => {
+      console.error(e);
+      if (seq === loading) cannotRead();
+    });
   }
 
   /** At the end of a chapter: the next ready chapter plays, or the bar says why it stopped. */
@@ -197,8 +222,18 @@ export function createPlayer({ onPosition }) {
   back.onclick = () => jump(-SKIP_SECONDS);
   forward.onclick = () => jump(SKIP_SECONDS);
   seek.oninput = () => {
-    if (Number.isFinite(audio.duration)) audio.currentTime = Number(seek.value);
+    if (Number.isFinite(audio.duration)) moveTo(Number(seek.value));
   };
+  seek.addEventListener("pointerdown", () => { dragging = true; });
+  // The thumb is let go: the bar follows the audio again, and the place is saved.
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    syncTime();
+    save();
+  };
+  for (const event of ["pointerup", "pointercancel"]) document.addEventListener(event, endDrag);
+  seek.addEventListener("change", endDrag);
 
   audio.addEventListener("loadedmetadata", () => {
     const start = pending;
@@ -229,7 +264,19 @@ export function createPlayer({ onPosition }) {
     if (!audio.paused && Math.abs(audio.currentTime - savedAt) >= SAVE_EVERY_SECONDS) save();
   });
   for (const event of ["durationchange", "emptied"]) audio.addEventListener(event, () => { syncTime(); syncPlay(); });
-  for (const event of ["ratechange", "seeked"]) audio.addEventListener(event, positionState);
+  audio.addEventListener("ratechange", positionState);
+  audio.addEventListener("seeked", () => {
+    positionState();
+    syncTime();
+    // A jump or a seek is kept at once, also while paused; a drag is saved when the thumb is let go.
+    if (!dragging && audio.currentTime !== savedAt) save();
+  });
+  audio.addEventListener("error", () => {
+    // clear() takes the src away: that is no file to read.
+    if (!audio.getAttribute("src")) return;
+    console.error(audio.error);
+    cannotRead();
+  });
 
   setHandler("play", play);
   setHandler("pause", () => audio.pause());

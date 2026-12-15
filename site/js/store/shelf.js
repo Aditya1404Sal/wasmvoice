@@ -39,6 +39,11 @@ const checkCounts = (chapters, chunkCounts) => {
   }
 };
 
+/** A change of an item that is not on the shelf (any more): it was removed meanwhile, or never there. */
+export class ItemGoneError extends Error {
+  name = "ItemGoneError";
+}
+
 /** @param {import("./model-store.js").Storage} storage */
 export function createShelf(storage) {
   const metaPath = (id) => `shelf/${id}/meta.json`;
@@ -57,7 +62,7 @@ export function createShelf(storage) {
 
   const readItem = async (id) => {
     const item = await get(id);
-    if (!item) throw new Error(`no such shelf item: ${id}`);
+    if (!item) throw new ItemGoneError(`no such shelf item: ${id}`);
     return item;
   };
 

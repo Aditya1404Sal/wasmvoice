@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
-import { createShelf } from "../site/js/store/shelf.js";
+import { createShelf, ItemGoneError } from "../site/js/store/shelf.js";
 import { speechText } from "../site/js/text/speech-text.js";
 import { markListing } from "../site/js/text/marks.js";
 
@@ -173,6 +173,8 @@ test("an update after a remove of the same id rejects and brings nothing back", 
   await first;
   await removed;
   await assert.rejects(late, /no such shelf item/);
+  // The player's position save knows this one error apart from the others.
+  await assert.rejects(shelf.update(id, { position: { chapter: 0, seconds: 2 } }), ItemGoneError);
   assert.deepEqual(await storage.list(`shelf/${id}/`), []);
   assert.equal(await shelf.get(id), null);
 });
