@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/brand/wasmvoice-mark.svg" width="112" alt="wasmvoice logo: an orange block with a bite out of the top, sound rings and a pulse line that draws w and v"></p>
+
 # wasmvoice
 
 wasmvoice is a free, open-source website that turns books (EPUB, TXT and PDF with text) into audiobooks, and narrates text that you paste. The speech engine runs on your own device as WebAssembly, so your books stay on your device.
