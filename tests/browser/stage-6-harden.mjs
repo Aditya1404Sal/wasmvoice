@@ -252,15 +252,23 @@ export const hardenChecks = [
       ["Open source", "https://github.com/Aditya1404Sal/wasmvoice", "_blank", "noopener noreferrer"]);
       const box = await page.eval(`(() => { const r = document.getElementById("welcome-close").getBoundingClientRect(); return [r.width, r.height]; })()`);
       assert.ok(box[0] >= 44 && box[1] >= 44, `the close button is ${box} px`);
-      for (const value of ["light", "dark"]) {
-        await page.send("Emulation.setEmulatedMedia", SCHEME(value));
-        await page.waitFor(`matchMedia("(prefers-color-scheme: ${value})").matches`, { timeout: 5000, what: `the ${value} palette` });
-        await sleep(600);
-        const texts = await page.eval(WELCOME_COLOURS);
-        assert.ok(texts.length >= 7, `${texts.length} texts`);
-        const low = texts.map((t) => ({ ...t, ratio: contrastRatio(t.colour, t.background) })).filter((t) => t.ratio < 4.5);
-        assert.deepEqual(low, [], `${value}: texts under 4.5:1`);
+      const dark = `matchMedia("(prefers-color-scheme: dark)").matches`;
+      const ownScheme = await page.eval(dark);
+      try {
+        for (const value of ["light", "dark"]) {
+          await page.send("Emulation.setEmulatedMedia", SCHEME(value));
+          await page.waitFor(`matchMedia("(prefers-color-scheme: ${value})").matches`, { timeout: 5000, what: `the ${value} palette` });
+          await sleep(600);
+          const texts = await page.eval(WELCOME_COLOURS);
+          assert.ok(texts.length >= 7, `${texts.length} texts`);
+          const low = texts.map((t) => ({ ...t, ratio: contrastRatio(t.colour, t.background) })).filter((t) => t.ratio < 4.5);
+          assert.deepEqual(low, [], `${value}: texts under 4.5:1`);
+        }
+      } finally {
+        // Later steps and checks run in the default scheme again.
+        await page.send("Emulation.setEmulatedMedia", { features: [] });
       }
+      await page.waitFor(`${dark} === ${ownScheme}`, { timeout: 5000, what: "the page's own colour scheme" });
       await page.click("#welcome-close");
       assert.ok(!(await shown("welcome")), "the panel is hidden after the close");
       assert.equal(await page.text("#book-empty .book-hint"), HINT);
