@@ -137,7 +137,53 @@ test("a wrong size is refused", async () => {
   const storage = createFakeStorage();
   const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
   await assert.rejects(store.ensure(entryFor({ bytes: 4000 })), { code: "size" });
+  assert.equal(await storage.size("models/m/file.gguf"), null);
   assert.equal(await storage.size("models/m/file.gguf.ok.json"), null);
+});
+
+test("a body shorter than the file is refused and the file is removed", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) });
+  await assert.rejects(store.ensure(entryFor({ bytes: 6000 })), { code: "size", message: "file.gguf has the wrong size" });
+  assert.equal(await storage.size("models/m/file.gguf"), null);
+  assert.equal(await storage.size("models/m/file.gguf.ok.json"), null);
+});
+
+test("a stored part longer than the file is removed and the download starts from zero", async () => {
+  const storage = createFakeStorage();
+  await storage.append("models/m/file.gguf", new Uint8Array(randomBytes(6000)));
+  const f = fakeFetch({ [URL1]: data });
+  const out = await createModelStore({ storage, fetchFn: f }).ensure(entryFor());
+  assert.equal(f.requests[0].headers.range, undefined);
+  assert.deepEqual(await bytesOf(out[0].blob), data);
+});
+
+test("a 404 is an http error that names the status", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({}) });
+  await assert.rejects(store.ensure(entryFor()), { code: "http", message: `${URL1} answered 404` });
+  assert.equal(await storage.size("models/m/file.gguf.ok.json"), null);
+});
+
+test("when the flush after a failed download throws too, the download's error is kept", async () => {
+  const storage = createFakeStorage();
+  storage.flush = async () => { throw new DOMException("The file is locked.", "NoModificationAllowedError"); };
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }, { cutAfter: 1000 }) });
+  await assert.rejects(store.ensure(entryFor()), { code: "http", message: "download of file.gguf failed: network lost" });
+});
+
+test("the store asks for a flush each time flushEvery bytes were appended", async () => {
+  const storage = createFakeStorage();
+  const store = createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }), flushEvery: 1000 });
+  await store.ensure(entryFor());
+  // 500-byte pieces: a flush after every second piece, then the closing flush.
+  assert.deepEqual(storage.flushLog.map((f) => f.size), [1000, 2000, 3000, 4000, 5000, 5000]);
+});
+
+test("below flushEvery the store flushes only once, at the end", async () => {
+  const storage = createFakeStorage();
+  await createModelStore({ storage, fetchFn: fakeFetch({ [URL1]: data }) }).ensure(entryFor());
+  assert.deepEqual(storage.flushLog.map((f) => f.size), [5000]);
 });
 
 test("a full device gives the quota error and keeps the part", async () => {

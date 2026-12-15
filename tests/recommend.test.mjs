@@ -70,3 +70,32 @@ test("deviceLabel", () => {
   assert.equal(deviceLabel({ book: no, text: yes }), "good for short texts");
   assert.equal(deviceLabel({ book: no, text: no }), "slow");
 });
+
+/** A made-up catalogue entry: English, with this quality and reference speed. */
+const model = (id, quality, referenceSpeed) => ({ id, quality, referenceSpeed, languages: { en: "en" }, files: [{ bytes: 1 }], voices: [] });
+
+test("among fast models of the same quality the faster one wins, and an equal speed keeps the catalogue order", () => {
+  const cat = { models: [model("a", 3, 20), model("b", 3, 30), model("c", 3, 30), model("d", 2, 90)] };
+  const r = recommend(cat, { ...base, purpose: "book" });
+  assert.equal(r.recommendedId, "b");
+  assert.deepEqual(r.rows.map((x) => x.entry.id), ["b", "c", "a", "d"]);
+  assert.equal(r.rows.some((x) => x.bestQualitySlow), false);
+});
+
+test("when none is fast enough, the fastest is recommended and the best quality is marked slow", () => {
+  const cat = { models: [model("good", 5, 2), model("quick", 1, 6), model("mid", 3, 6)] };
+  const r = recommend(cat, { ...base, purpose: "book" });
+  // Equal speeds: the first in the catalogue.
+  assert.equal(r.recommendedId, "quick");
+  assert.deepEqual(r.rows.map((x) => [x.entry.id, x.bestQualitySlow]), [["quick", false], ["good", true], ["mid", false]]);
+});
+
+test("without a device score or a measure the speeds are unknown: the reference speeds decide", () => {
+  const r = recommend(catalogue, { ...base, score: null, purpose: "book" });
+  assert.ok(r.rows.every((x) => x.kind === "unknown" && x.speed === x.entry.referenceSpeed), JSON.stringify(r.rows.map((x) => [x.entry.id, x.kind])));
+  const bestFast = Math.max(...r.rows.filter((x) => x.fastEnough).map((x) => x.entry.quality));
+  assert.equal(row(r, r.recommendedId).entry.quality, bestFast);
+  assert.equal(row(r, r.recommendedId).fastEnough, true);
+  const mixed = recommend(catalogue, { ...base, score: null, purpose: "book", measured: { "kokoro-82m-q8": 0.5 } });
+  assert.deepEqual([row(mixed, "kokoro-82m-q8").kind, row(mixed, "kokoro-82m-q8").fastEnough], ["measured", false]);
+});

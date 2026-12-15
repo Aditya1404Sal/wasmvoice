@@ -8,7 +8,7 @@ import { basename, join, relative } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer } from "../serve.mjs";
-import { launchChrome, connectPhone } from "./cdp.mjs";
+import { launchChrome, connectPhone, withTimeout } from "./cdp.mjs";
 import { audioFacts } from "./audio-check.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
@@ -90,14 +90,6 @@ function stamp(date = new Date()) {
  */
 export function checkTimeout(check) {
   return Number.isFinite(check.timeout) && check.timeout > 0 ? check.timeout : CHECK_TIMEOUT_MS;
-}
-
-function withTimeout(promise, ms, message) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); }),
-  ]).finally(() => clearTimeout(timer));
 }
 
 /** @returns {Promise<{ file: string, stem: string, all: any[], checks: any[] }[]>} the selected checks of each file */
@@ -226,23 +218,25 @@ async function main(argv) {
       let opened = null;
       let page = null;
       let stopped = false;
-      const result = (entry, line, extra = []) => {
+      // The report is written after every check, so a run that stops early still leaves one.
+      const result = async (entry, line, extra = []) => {
         counts[entry.status]++;
         fileReport.checks.push(entry);
         say(line);
         for (const l of extra) say(l);
+        await writeReport();
       };
       try {
         for (const check of checks) {
           const label = `${stem} / ${check.name}`;
           if (stopped) {
-            result({ name: check.name, status: "NOT RUN", ms: 0, reason: "an earlier check of this file failed" }, `NOT RUN  ${label}`);
+            await result({ name: check.name, status: "NOT RUN", ms: 0, reason: "an earlier check of this file failed" }, `NOT RUN  ${label}`);
             continue;
           }
           const need = check.needs && NEEDS[check.needs];
           if (check.needs && !options[need]) {
             const reason = `needs --${check.needs}`;
-            result({ name: check.name, status: "SKIP", ms: 0, reason }, `SKIP  ${label}  (${reason})`);
+            await result({ name: check.name, status: "SKIP", ms: 0, reason }, `SKIP  ${label}  (${reason})`);
             continue;
           }
           const started = performance.now();
@@ -268,7 +262,7 @@ async function main(argv) {
             const limit = checkTimeout(check);
             await withTimeout(check.run(ctx), limit, `the check "${check.name}" did not end within ${limit / 60_000} min`);
             const ms = Math.round(performance.now() - started);
-            result({ name: check.name, status: "PASS", ms, ...(log.length ? { log } : {}) }, `PASS  ${label}  (${seconds(ms)})`);
+            await result({ name: check.name, status: "PASS", ms, ...(log.length ? { log } : {}) }, `PASS  ${label}  (${seconds(ms)})`);
           } catch (e) {
             const ms = Math.round(performance.now() - started);
             stopped = true;
@@ -285,7 +279,7 @@ async function main(argv) {
               entry.text = await page.visibleText().catch((err) => `(no text: ${err.message})`);
               entry.console = [...page.console];
             }
-            result(entry, `FAIL  ${label}  (${seconds(ms)})`, extra);
+            await result(entry, `FAIL  ${label}  (${seconds(ms)})`, extra);
           }
         }
       } finally {

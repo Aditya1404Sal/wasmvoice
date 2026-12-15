@@ -38,7 +38,10 @@ test("encodeWav writes the same bytes as a per-sample writer", () => {
     for (let i = 0; i < pcm.length; i++) view.setInt16(44 + i * 2, pcm[i], true);
     return out;
   };
-  const samples = Int16Array.from({ length: 10001 }, () => Math.floor(Math.random() * 65536) - 32768);
+  // A fixed-seed generator, so a failure repeats.
+  let seed = 12345;
+  const next = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 16;
+  const samples = Int16Array.from({ length: 10001 }, () => next() - 32768);
   samples[0] = -32768;
   samples[1] = 32767;
   const inner = samples.subarray(3, 10001);
@@ -83,5 +86,40 @@ test("a WAV whose fmt chunk is cut short is refused", () =>
 test("a data chunk that claims more bytes than the file has is refused", () => {
   const over = sampleWav();
   new DataView(over.buffer).setUint32(40, 1000, true);
-  assert.throws(() => parseWav(over), TypeError);
+  assert.throws(() => parseWav(over), { name: "TypeError", message: "the WAV data chunk is longer than the file" });
+});
+
+test("a WAV inside a larger buffer is read from its own offset", () => {
+  const wav = sampleWav();
+  const big = new Uint8Array(wav.length + 13);
+  big.fill(0xee);
+  big.set(wav, 7);
+  const inner = big.subarray(7, 7 + wav.length);
+  assert.equal(inner.byteOffset, 7);
+  assert.deepEqual([...parseWav(inner).pcm], [1, 2, 3]);
+});
+
+test("a PCM WAV that is not 16-bit is refused", () => {
+  for (const bits of [8, 24, 32]) {
+    const wav = sampleWav();
+    new DataView(wav.buffer).setUint16(34, bits, true);
+    assert.throws(() => parseWav(wav), { name: "TypeError", message: "only 16-bit PCM is supported" }, `${bits} bits`);
+  }
+});
+
+test("concatPcm with a gap of 0 joins the parts, and one part comes back alone", () => {
+  assert.deepEqual([...concatPcm([Int16Array.of(1, 2), Int16Array.of(3)], 0)], [1, 2, 3]);
+  assert.deepEqual([...concatPcm([Int16Array.of(4, 5)], 9)], [4, 5]);
+  assert.deepEqual([...concatPcm([], 9)], []);
+});
+
+test("encodeWav writes the header values of a stereo 22050 Hz file", () => {
+  const wav = encodeWav({ sampleRate: 22050, channels: 2, pcm: Int16Array.of(1, 2, 3, 4) });
+  const view = new DataView(wav.buffer);
+  const tag = (o) => String.fromCharCode(...wav.subarray(o, o + 4));
+  assert.equal(wav.length, 52);
+  assert.deepEqual([tag(0), view.getUint32(4, true), tag(8), tag(12), view.getUint32(16, true)], ["RIFF", 44, "WAVE", "fmt ", 16]);
+  assert.deepEqual([view.getUint16(20, true), view.getUint16(22, true), view.getUint32(24, true)], [1, 2, 22050]);
+  assert.deepEqual([view.getUint32(28, true), view.getUint16(32, true), view.getUint16(34, true)], [88200, 4, 16]);
+  assert.deepEqual([tag(36), view.getUint32(40, true)], ["data", 8]);
 });

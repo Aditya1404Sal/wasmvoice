@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDevToolsActivePort, chromeArgs, Connection, attachPage } from "../tools/browser/cdp.mjs";
+import { parseDevToolsActivePort, chromeArgs, Connection, attachPage, withTimeout, connectPhone } from "../tools/browser/cdp.mjs";
 import { parseRunArgs, matchesOnly, checkTimeout } from "../tools/browser/run.mjs";
 
 const SESSION = "session-1";
@@ -26,7 +26,8 @@ class FakeSocket extends EventTarget {
 
 async function fakePage(evaluate) {
   const ws = new FakeSocket(evaluate);
-  return { ws, page: await attachPage(new Connection(ws), SESSION, { downloadPath: () => null }) };
+  const conn = new Connection(ws);
+  return { ws, conn, page: await attachPage(conn, SESSION, { downloadPath: () => null }) };
 }
 
 /** Rejects like `promise` must, and within `ms`. */
@@ -94,4 +95,36 @@ test("a check's own timeout replaces the 20-minute limit", () => {
   assert.equal(checkTimeout({ name: "b", timeout: 90_000 }), 90_000);
   assert.equal(checkTimeout({ name: "c", timeout: 0 }), 20 * 60_000);
   assert.equal(checkTimeout({ name: "d", timeout: "soon" }), 20 * 60_000);
+});
+
+test("withTimeout passes a settled promise on and rejects a slow one with its message", async () => {
+  assert.equal(await withTimeout(Promise.resolve(7), 1000, "slow"), 7);
+  await rejectsWithin(withTimeout(new Promise(() => {}), 50, "too slow"), /^Error: too slow$/, 1000);
+});
+
+test("a call that times out is forgotten, and its late answer changes nothing", async () => {
+  const ws = new FakeSocket(() => undefined);
+  const conn = new Connection(ws);
+  await rejectsWithin(conn.send("Runtime.evaluate", {}, SESSION, { timeout: 50, message: "no answer" }), /no answer/, 1000);
+  assert.equal(conn.pending.size, 0);
+  ws.emit({ id: 1, result: { result: { value: 1 } } });
+  assert.equal(conn.pending.size, 0);
+});
+
+test("a wait that gives up on a hung page leaves no call behind", async () => {
+  const { conn, page } = await fakePage(() => undefined);
+  await assert.rejects(page.waitFor("ready()", { timeout: 200, what: "the hung page" }), /waited 0.2 s for the hung page/);
+  assert.equal(conn.pending.size, 0);
+});
+
+test("a phone that cannot be reached takes back both adb port mappings", async () => {
+  const calls = [];
+  const adb = async (args) => {
+    calls.push(args.join(" "));
+    // Port 1: nothing answers there, so the connection fails at once.
+    return { stdout: args[0] === "forward" && args[1] === "tcp:0" ? "1\n" : "" };
+  };
+  await assert.rejects(connectPhone({ sitePort: 4321, adb }));
+  assert.deepEqual(calls, ["reverse tcp:4321 tcp:4321", "forward tcp:0 localabstract:chrome_devtools_remote",
+    "forward --remove tcp:1", "reverse --remove tcp:4321"]);
 });

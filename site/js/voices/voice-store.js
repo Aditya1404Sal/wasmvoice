@@ -23,8 +23,11 @@ export class VoiceError extends Error {
 /** A voice id is one folder name part: not empty, no "/" and no "..". */
 const isName = (id) => typeof id === "string" && id !== "" && id !== "." && !id.includes("/") && !id.includes("..");
 
-/** @param {any} storage the Storage interface (see model-store.js) */
-export function createVoiceStore({ storage }) {
+/**
+ * @param {{ storage: any, now?: () => number }} options `storage`: the Storage interface (see model-store.js);
+ *   `now`: the clock of createdAt
+ */
+export function createVoiceStore({ storage, now = Date.now }) {
   const gone = (id) => new VoiceError("gone", `No such voice: ${JSON.stringify(id)}`);
   /** No path outside `voices/<id>/`: an id that is not one name part is no voice. */
   const checked = (id) => {
@@ -65,7 +68,7 @@ export function createVoiceStore({ storage }) {
         name: (name ?? "").trim() || DEFAULT_NAME,
         kind: "description",
         description: text,
-        createdAt: new Date().toISOString(),
+        createdAt: new Date(now()).toISOString(),
       };
       try {
         await storage.writeJson(metaPath(voice.id), voice);

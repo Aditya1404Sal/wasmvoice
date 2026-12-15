@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { audioFacts, SILENCE_RMS } from "../tools/browser/audio-check.mjs";
+import { audioFacts, wavStats, SILENCE_RMS } from "../tools/browser/audio-check.mjs";
 import { pcmToM4a } from "../site/js/audio/m4a-encode.js";
 import { createAacEncoder } from "../site/js/audio/aac-encoder.js";
-import { encodeWav } from "../site/js/audio/wav.js";
+import { encodeWav, parseWav } from "../site/js/audio/wav.js";
 import { NO_AAC } from "./helpers/built.mjs";
 
 const loadModule = () => import(new URL("../site/codec/aac/aac.js", import.meta.url).href);
@@ -53,4 +53,34 @@ test("audioFacts of a silent WAV", { skip: !hasAfconvert }, async () => {
     assert.equal(facts.seconds, 1.0);
     assert.ok(facts.rms < SILENCE_RMS, `rms ${facts.rms}`);
   });
+});
+
+test("wavStats reads the WAV in pieces and gives what a whole read gives", async () => {
+  // A filler chunk before "data", as afconvert writes one, and a piece size that is odd.
+  const plain = encodeWav({ sampleRate: 24000, channels: 2, pcm: tone(24000, 0.5) });
+  const filler = Uint8Array.of(0x46, 0x4c, 0x4c, 0x52, 5, 0, 0, 0, 1, 2, 3, 4, 5, 0);
+  const wav = new Uint8Array(plain.length + filler.length);
+  wav.set(plain.subarray(0, 36));
+  wav.set(filler, 36);
+  wav.set(plain.subarray(36), 36 + filler.length);
+  const { pcm } = parseWav(wav);
+  const rms = Math.sqrt(pcm.reduce((n, s) => n + s * s, 0) / pcm.length);
+  await withFile("pieces.wav", wav, async (path) => {
+    for (const chunkBytes of [7, 4096, 1 << 22]) {
+      const stats = await wavStats(path, { chunkBytes });
+      assert.deepEqual([stats.sampleRate, stats.channels, stats.samples], [24000, 2, pcm.length], `${chunkBytes}`);
+      assert.ok(Math.abs(stats.rms - rms) < 1e-9, `${chunkBytes}: ${stats.rms} vs ${rms}`);
+    }
+  });
+});
+
+test("wavStats refuses a WAV without data, with too much data, or not 16-bit", async () => {
+  const wav = encodeWav({ sampleRate: 24000, channels: 1, pcm: Int16Array.of(1, 2, 3) });
+  await withFile("cut.wav", wav.subarray(0, 36), (path) => assert.rejects(wavStats(path), { message: "WAV has no data chunk" }));
+  const over = wav.slice();
+  new DataView(over.buffer).setUint32(40, 1000, true);
+  await withFile("over.wav", over, (path) => assert.rejects(wavStats(path), { message: "the WAV data chunk is longer than the file" }));
+  const bits = wav.slice();
+  new DataView(bits.buffer).setUint16(34, 24, true);
+  await withFile("bits.wav", bits, (path) => assert.rejects(wavStats(path), { message: "only 16-bit PCM is supported" }));
 });

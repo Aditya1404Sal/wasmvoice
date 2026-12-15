@@ -51,12 +51,12 @@ test("the Project Gutenberg header and footer are left out", () => {
 });
 
 test("a byte order mark and Windows line ends", () => {
-  const book = parseTxt(txt("﻿Chapter 1\r\n\r\nA.\r\n\r\nChapter 2\r\n\r\nB."), { fileName: "w.txt" });
+  const book = parseTxt(txt("\uFEFFChapter 1\r\n\r\nA.\r\n\r\nChapter 2\r\n\r\nB."), { fileName: "w.txt" });
   assert.equal(book.chapters.length, 2);
   for (const c of book.chapters) {
     assert.ok(!c.text.includes("\r"));
-    assert.ok(!c.text.includes("﻿"));
-    assert.ok(!c.title.includes("﻿"));
+    assert.ok(!c.text.includes("\uFEFF"));
+    assert.ok(!c.title.includes("\uFEFF"));
   }
 });
 

@@ -1,10 +1,32 @@
 // Stage 3 browser checks of the first visit and the device line (site/js/ui/intro.js).
-import { closeIntro, waitForEnd, watchStatus } from "./helpers.mjs";
+import { closeIntro, js, waitForEnd, watchStatus } from "./helpers.mjs";
 import { TEST_TEXT } from "./texts.mjs";
 
 const STARTED = `document.getElementById("app")?.hidden === false`;
 const LINE = "This computer: fast";
 const storedResult = (page) => page.eval(`JSON.parse(localStorage.getItem("wasmvoice.device"))`);
+const LOCK = "wasmvoice-convert";
+const WAITS = "The test waits for work in another tab. You can start now.";
+const FAILED = "The speed test did not work on this computer. Speeds are estimates.";
+const UNKNOWN = "This computer: speed unknown";
+/** Page code: the device line gives a measured speed, whatever it is on a busy machine. */
+const MEASURED = `/^This computer: (fast|good for short texts|slow)$/.test(document.getElementById("device").textContent)`;
+const lockHeldIn = (page) => page.eval(`navigator.locks.query().then((s) => s.held.some((l) => l.name === ${js(LOCK)}))`);
+
+// Before the page's own scripts: every GPU device request fails, so the device test fails; the adapter still answers.
+const NO_GPU_DEVICE = `(() => {
+  const real = GPU.prototype.requestAdapter;
+  GPU.prototype.requestAdapter = async function (...args) {
+    const adapter = await real.apply(this, args);
+    return adapter && new Proxy(adapter, {
+      get(target, key) {
+        if (key === "requestDevice") return () => Promise.reject(new Error("no GPU device in this check"));
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+})()`;
 
 export const introChecks = [
   {
@@ -102,6 +124,65 @@ export const introChecks = [
       const end = await waitForEnd(page, 200_000);
       log(`the job ended with ${JSON.stringify(end.text)}`);
       await page.waitFor(`!document.getElementById("device-again").disabled`, { timeout: 10_000, what: "Test again to be on again" });
+    },
+  },
+  {
+    name: "work in another tab holds the engine: the intro says the test waits, and the test runs after it",
+    timeout: 60_000,
+    async run({ page, browser, site, assert }) {
+      // Another tab of the site holds the engine lock, as a converting book there does.
+      const other = await browser.newPage();
+      try {
+        await other.goto(site + "notices.html");
+        await other.eval(`void navigator.locks.request(${js(LOCK)}, () => new Promise((resolve) => { window.__release = resolve; }))`);
+        await other.waitFor(`navigator.locks.query().then((s) => s.held.some((l) => l.name === ${js(LOCK)}))`, { timeout: 5_000, what: "the other tab's lock" });
+
+        await page.eval(`localStorage.removeItem("wasmvoice.device")`);
+        await page.reload();
+        await page.waitFor(`${STARTED} && document.getElementById("intro-status").textContent === ${js(WAITS)}`,
+          { timeout: 10_000, what: "the intro to say that the test waits" });
+        assert.equal(await page.eval(`document.getElementById("intro-start").disabled`), false, "Start is off");
+        await page.click("#intro-start");
+        assert.equal(await page.eval(`document.getElementById("intro").open`), false);
+        assert.equal(await page.text("#device"), "Testing this computer…");
+        assert.equal(await storedResult(page), null, "a result was stored while the test waited");
+
+        await other.eval("window.__release()");
+        await page.waitFor(MEASURED, { timeout: 30_000, what: "the test after the other tab's work" });
+        assert.ok((await storedResult(page)).score > 0);
+        assert.equal(await lockHeldIn(page), false);
+      } finally {
+        await other.send("Page.close").catch(() => {});
+      }
+    },
+  },
+  {
+    name: "a device test that fails says so, and Test again runs it again",
+    timeout: 60_000,
+    async run({ page, assert }) {
+      const { identifier } = await page.send("Page.addScriptToEvaluateOnNewDocument", { source: NO_GPU_DEVICE });
+      try {
+        await page.eval(`localStorage.removeItem("wasmvoice.device")`);
+        await page.reload();
+        await page.waitFor(`${STARTED} && document.getElementById("intro-status").textContent === ${js(FAILED)}`,
+          { timeout: 30_000, what: "the intro to say that the test failed" });
+        assert.equal(await page.eval(`document.getElementById("intro-start").disabled`), false, "Start is off");
+        assert.equal(await page.text("#device"), UNKNOWN);
+        assert.equal(await page.text("#device-note"), FAILED);
+        // The failed result is kept for this device, so the intro does not come back.
+        assert.equal((await storedResult(page)).score, null);
+        await page.click("#intro-start");
+      } finally {
+        await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+      }
+      await page.reload();
+      await page.waitFor(`${STARTED} && document.getElementById("device").textContent === ${js(UNKNOWN)}`, { what: "the stored result" });
+      assert.equal(await page.eval(`document.getElementById("intro").open`), false, "the intro came back");
+      await page.click("#device-again");
+      await page.waitFor(`${MEASURED} && !document.getElementById("device-again").disabled`,
+        { timeout: 30_000, what: "Test again to give a score" });
+      assert.equal(await page.text("#device-note"), "");
+      assert.ok((await storedResult(page)).score > 0);
     },
   },
 ];

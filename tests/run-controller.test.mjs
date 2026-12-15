@@ -140,3 +140,31 @@ test("a thrown exit keeps its status, and a thrown object gives a readable reaso
   await assert.rejects(runBatch(object.module, object.logSource, { args: [], lines: ["a"] }, () => {}),
     (err) => err instanceof EngineRunError && err.status === null && err.message === '{"code":"OOM"}');
 });
+
+test("a callMain that throws at once or rejects is a run error, and the run cleans up", async () => {
+  for (const callMain of [() => { throw new Error("trap at start"); }, async () => { throw new Error("trap at start"); }]) {
+    const e = createFakeEngine();
+    e.module.callMain = callMain;
+    await assert.rejects(runBatch(e.module, e.logSource, { args: [], lines: ["a"] }, () => {}),
+      (err) => err instanceof EngineRunError && err.message === "trap at start" && err.status === null);
+    assert.equal(e.logSource.listener, null);
+    assert.ok(!e.fsPaths().includes("/lines.txt"));
+  }
+});
+
+test("a callMain that returns its status at once, not a promise, is read the same", async () => {
+  const e = createFakeEngine();
+  e.module.callMain = () => 1;
+  await assert.rejects(runBatch(e.module, e.logSource, { args: [], lines: ["a"] }, () => {}),
+    (err) => err instanceof EngineRunError && err.status === 1 && err.message === "engine exited with status 1");
+});
+
+test("the log tail keeps the last 40 lines", async () => {
+  const e = createFakeEngine();
+  e.module.callMain = async () => {
+    for (let n = 1; n <= 50; n++) e.logSource.listener?.(`log ${n}`);
+    return 1;
+  };
+  await assert.rejects(runBatch(e.module, e.logSource, { args: [], lines: ["a"] }, () => {}),
+    (err) => err.logTail.length === 40 && err.logTail[0] === "log 11" && err.logTail.at(-1) === "log 50");
+});

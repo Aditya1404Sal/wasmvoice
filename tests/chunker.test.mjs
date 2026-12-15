@@ -61,3 +61,20 @@ test("a limit of one still ends and keeps emoji whole", () => {
   assert.deepEqual(splitIntoChunks("😀😀", { maxChars: 1 }), ["😀", "😀"]);
   assert.deepEqual(splitIntoChunks("ab", { maxChars: 1 }), ["a", "b"]);
 });
+
+test("a sentence of exactly maxChars stays whole, also after another sentence", () => {
+  const exact = "Exactly twenty char.";
+  assert.equal(exact.length, 20);
+  assert.deepEqual(splitIntoChunks(exact, { maxChars: 20 }), [exact]);
+  assert.deepEqual(splitIntoChunks(`Hi. ${exact}`, { maxChars: 20 }), ["Hi.", exact]);
+  assert.deepEqual(splitIntoChunks(exact, { maxChars: 19 }), ["Exactly twenty", "char."]);
+  // Two sentences that fill the limit exactly share a chunk.
+  assert.deepEqual(splitIntoChunks("Hi. Abc.", { maxChars: 8 }), ["Hi. Abc."]);
+});
+
+test("a long Japanese sentence without spaces is cut at the limit and keeps every character", () => {
+  const text = "日本語の文".repeat(140) + "。";
+  const out = splitIntoChunks(text, { locale: "ja" });
+  assert.deepEqual(out.map((c) => c.length), [300, 300, 101]);
+  assert.equal(out.join(""), text);
+});

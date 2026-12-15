@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72,37 +73,59 @@ test("a longer AudioSpecificConfig is stored whole in the esds", () => {
   const file = build({ audioSpecificConfig: long });
   const esds = find(file, ["moov", "trak", "mdia", "minf", "stbl", "stsd", "mp4a", "esds"]);
   const body = file.subarray(esds.start + 12, esds.end); // after size, type and version/flags
-  assert.equal(body[0], 0x03);
-  assert.equal(body[1], body.length - 2, "ES descriptor length covers the rest");
-  const info = body.indexOf(0x05, 2);
-  assert.equal(body[info + 1], 5);
-  assert.deepEqual([...body.subarray(info + 2, info + 7)], [...long]);
-  assert.deepEqual([...body.subarray(info + 7)], [0x06, 0x01, 0x02]);
+  const [es] = descriptors(body, 0, body.length);
+  assert.deepEqual([es.tag, es.end], [0x03, body.length], "the ES descriptor covers the rest");
+  // ES_ID (2 bytes) and flags (1), then the decoder config and the SL config.
+  const [decoder, sl] = descriptors(body, es.start + 3, es.end);
+  assert.deepEqual([decoder.tag, sl.tag, [...body.subarray(sl.start, sl.end)]], [0x04, 0x06, [0x02]]);
+  assert.deepEqual([body[decoder.start], body[decoder.start + 1]], [0x40, 0x15], "MPEG-4 audio, an audio stream");
+  // Object type, stream type, buffer size (3), max and average bitrate (4 each): 13 bytes before the info.
+  const [info] = descriptors(body, decoder.start + 13, decoder.end);
+  assert.equal(info.tag, 0x05);
+  assert.deepEqual([...body.subarray(info.start, info.end)], [...long]);
 });
 
-test("macOS reads a real AAC file that we wrote", { skip: !hasAfconvert }, () => {
+/** @returns {{ tag: number, start: number, end: number }[]} the MPEG-4 descriptors in [from, to): tag, a 1-byte length, the body */
+function descriptors(bytes, from, to) {
+  const out = [];
+  for (let at = from; at < to; ) {
+    const start = at + 2;
+    out.push({ tag: bytes[at], start, end: start + bytes[at + 1] });
+    at = start + bytes[at + 1];
+  }
+  assert.equal(out.at(-1)?.end, to, "the descriptors fill their parent");
+  return out;
+}
+
+/** Runs `fn(dir)` in a new temporary folder, removed after; macOS's afinfo reads `.m4a` files there. */
+function inTmp(fn) {
   const dir = mkdtempSync(join(tmpdir(), "mp4-"));
   try {
-    const pcm = new Int16Array(48000);
-    for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(16384 * Math.sin((2 * Math.PI * 440 * i) / 24000));
-    writeFileSync(join(dir, "in.wav"), encodeWav({ sampleRate: 24000, channels: 1, pcm }));
-    execFileSync("afconvert", ["-f", "adts", "-d", "aac", join(dir, "in.wav"), join(dir, "out.aac")]);
-    const split = splitAdts(readFileSync(join(dir, "out.aac")));
-    const file = buildM4a({
-      sampleRate: split.sampleRate,
-      channels: split.channels,
-      audioSpecificConfig: split.audioSpecificConfig,
-      frames: split.frames.map((data) => ({ data, duration: 1024 })),
+    return fn(dir, (file) => {
+      writeFileSync(join(dir, "check.m4a"), file);
+      const info = execFileSync("afinfo", [join(dir, "check.m4a")]).toString();
+      assert.match(info, /1 ch,\s+24000 Hz, '?aac '?/);
+      return { info, seconds: Number(/estimated duration: ([0-9.]+)/.exec(info)[1]) };
     });
-    writeFileSync(join(dir, "out.m4a"), file);
-    const info = execFileSync("afinfo", [join(dir, "out.m4a")]).toString();
-    console.log(info.split("\n").filter((l) => /Data format|estimated duration/.test(l)).join("\n"));
-    assert.match(info, /1 ch,\s+24000 Hz, '?aac '?/);
-    assert.ok(Math.abs(Number(/estimated duration: ([0-9.]+)/.exec(info)[1]) - 2.0) < 0.15);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}
+
+test("macOS reads a real AAC file that we wrote", { skip: !hasAfconvert }, () => inTmp((dir, afinfo) => {
+  const pcm = new Int16Array(48000);
+  for (let i = 0; i < pcm.length; i++) pcm[i] = Math.round(16384 * Math.sin((2 * Math.PI * 440 * i) / 24000));
+  writeFileSync(join(dir, "in.wav"), encodeWav({ sampleRate: 24000, channels: 1, pcm }));
+  execFileSync("afconvert", ["-f", "adts", "-d", "aac", join(dir, "in.wav"), join(dir, "out.aac")]);
+  const split = splitAdts(readFileSync(join(dir, "out.aac")));
+  const { info, seconds } = afinfo(buildM4a({
+    sampleRate: split.sampleRate,
+    channels: split.channels,
+    audioSpecificConfig: split.audioSpecificConfig,
+    frames: split.frames.map((data) => ({ data, duration: 1024 })),
+  }));
+  assert.ok(Math.abs(seconds - 2.0) < 0.15, info);
+}));
 
 /** @returns {Int16Array} the same white noise on every run */
 function noise(count) {
@@ -133,34 +156,27 @@ function bestOffset(input, decoded, limit = 3000) {
 }
 
 test("macOS plays a file made with our encoder from its first sample", { skip: NO_AAC || !hasAfconvert }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mp4-"));
-  try {
-    const pcm = noise(48000);
-    const enc = await createAacEncoder({ sampleRate: 24000, bitrate: 48000, loadModule });
-    const frames = [...enc.encode(pcm), ...enc.flush()];
-    const file = buildM4a({
-      sampleRate: 24000,
-      channels: 1,
-      audioSpecificConfig: enc.audioSpecificConfig,
-      frames,
-      priming: enc.priming,
-      sampleCount: pcm.length,
-    });
-    enc.close();
-    writeFileSync(join(dir, "enc.m4a"), file);
-    const info = execFileSync("afinfo", [join(dir, "enc.m4a")]).toString();
-    console.log(info.split("\n").filter((l) => /Data format|estimated duration|valid frames/.test(l)).join("\n"));
-    assert.match(info, /1 ch,\s+24000 Hz, '?aac '?/);
-    assert.ok(Math.abs(Number(/estimated duration: ([0-9.]+)/.exec(info)[1]) - 2.0) < 0.01);
-
-    execFileSync("afconvert", ["-f", "WAVE", "-d", "LEI16", join(dir, "enc.m4a"), join(dir, "dec.wav")]);
+  const pcm = noise(48000);
+  const enc = await createAacEncoder({ sampleRate: 24000, bitrate: 48000, loadModule });
+  const frames = [...enc.encode(pcm), ...enc.flush()];
+  const file = buildM4a({
+    sampleRate: 24000,
+    channels: 1,
+    audioSpecificConfig: enc.audioSpecificConfig,
+    frames,
+    priming: enc.priming,
+    sampleCount: pcm.length,
+  });
+  enc.close();
+  inTmp((dir, afinfo) => {
+    const { info, seconds } = afinfo(file);
+    assert.ok(Math.abs(seconds - 2.0) < 0.01, info);
+    execFileSync("afconvert", ["-f", "WAVE", "-d", "LEI16", join(dir, "check.m4a"), join(dir, "dec.wav")]);
     const decoded = parseWav(readFileSync(join(dir, "dec.wav"))).pcm;
-    console.log(`decoded ${decoded.length} samples, best offset ${bestOffset(pcm, decoded)}`);
     assert.ok(Math.abs(decoded.length - pcm.length) <= 1, `${decoded.length} samples`);
-    assert.ok(Math.abs(bestOffset(pcm, decoded)) <= 2, `shift ${bestOffset(pcm, decoded)}`);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+    const shift = bestOffset(pcm, decoded);
+    assert.ok(Math.abs(shift) <= 2, `shift ${shift}`);
+  });
 });
 
 test("an edit list skips the priming and plays sampleCount samples", () => {
@@ -217,7 +233,30 @@ test("stts and stsc describe the frames", () => {
   assert.equal(stsc.end - stsc.start, 28);
 });
 
-test("an empty frame list is refused", () => assert.throws(() => build({ frames: [] }), RangeError));
+test("an empty frame list is refused", () => assert.throws(() => build({ frames: [] }), { name: "RangeError", message: "there is no audio to write" }));
+
+test("the bytes stay the same: a plain file, a titled one and a gapless one", () => {
+  // A change of these hashes changes every file the site writes; check it in a player first.
+  const sha = (file) => createHash("sha256").update(file).digest("hex");
+  assert.equal(sha(build()), "24432387e0a719048a3b704883962a096562363c01da04155c7474bf6e10e1ad");
+  assert.equal(sha(build({ title: "Chapter one" })).slice(0, 12), "c9bf1f26ffe7");
+  assert.equal(sha(build({ title: "Chapter one", priming: 1024, sampleCount: 3000 })), "96b0e504d421f92851e5ab0f022c399f79fbfbd4705caacfe8139a797d61c526");
+});
+
+test("160 000 frames (an hour at 44.1 kHz) are written without a stack overflow", () => {
+  const frames = Array.from({ length: 160_000 }, (_, i) => ({ data: Uint8Array.of(i & 255), duration: 1024 }));
+  const file = build({ frames });
+  const stsz = find(file, ["moov", "trak", "mdia", "minf", "stbl", "stsz"]);
+  assert.equal(u32(file, stsz.start + 16), 160_000);
+  const mdat = boxes(file).at(-1);
+  assert.deepEqual([mdat.type, mdat.end - mdat.start, file[mdat.end - 1]], ["mdat", 8 + 160_000, 159_999 & 255]);
+});
+
+test("audio of 4 GiB or more is refused before any memory is taken", () => {
+  // Only the lengths are read before the check, so a frame can claim its size.
+  const huge = [{ data: { length: 2 ** 32 - 100 }, duration: 1024 }];
+  assert.throws(() => build({ frames: huge }), { name: "RangeError", message: "the audio is too large for one M4A file" });
+});
 
 test("the gapless remainder is never below 0", () => {
   const file = build({ frames: [sample(5, 1)], priming: 1024, sampleCount: 100 }); // 1024 - 1024 - 100 < 0

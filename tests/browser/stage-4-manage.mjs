@@ -1,5 +1,6 @@
-// Stage 4 browser checks of Voices in Manage (site/js/ui/manage-view.js): the list with its Remove, a book whose own
-// voice was removed, and a voice made from a recording by an older version of the site.
+// Stage 4 browser checks of Voices in Manage (site/js/ui/manage-view.js): the list with its Remove, Listen with a
+// described voice, a row that another tab made stale, a book whose own voice was removed, and a voice made from a
+// recording by an older version of the site.
 import { OMNI, openForm, openPane, ownLabels, saveAndBack } from "./stage-4-form.mjs";
 import { clickBook, removeBook, storedBook, tmpFile, waitForBookView, waitForReady } from "./book-helpers.mjs";
 import { js, openTextTool, poll, storageMb, waitForEnd } from "./helpers.mjs";
@@ -85,7 +86,13 @@ export const manageVoiceChecks = [
     timeout: 120_000,
     async run(ctx) {
       const { page, assert, log } = ctx;
-      const voiceId = (await makeVoice(ctx, "Manage voice")).slice("own:".length);
+      const optionId = await makeVoice(ctx, "Manage voice");
+      const voiceId = optionId.slice("own:".length);
+      // The Text tool speaks with it.
+      await openPane(page);
+      await page.click(chip(OMNI, optionId));
+      await page.click("#voice-primary");
+      assert.equal(await page.eval(`document.getElementById("voice").value`), optionId);
       assert.ok((await filesOf(page, `voices/${voiceId}/`)).length > 0, "the voice has no files before Remove");
       const othersBefore = (await filesOf(page, "voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
       const mbBefore = await storageMb(page);
@@ -96,8 +103,26 @@ export const manageVoiceChecks = [
       // A description is a few bytes: under 10 MB the size has one decimal.
       assert.deepEqual({ kind: mine.kind, size: mine.size, label: mine.label, note: mine.note },
         { kind: "from a description", size: "0.0 MB", label: "Remove", note: "" });
+      const removeButton = `#manage-voices .manage-row:nth-child(${rows.indexOf(mine) + 1}) .manage-remove`;
+
+      // Cancel in the question keeps the voice, its files and its row (P4-T6-M1).
+      await page.eval(`(() => {
+        window.__asked = [];
+        window.__confirm = window.confirm;
+        window.confirm = (message) => { window.__asked.push(message); return false; };
+      })()`);
+      try {
+        await page.click(removeButton);
+        await page.waitFor(`window.__asked.length === 1`, { timeout: 5_000, what: "the question" });
+      } finally {
+        await page.eval(`window.confirm = window.__confirm`);
+      }
+      const kept = await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Manage voice" && !x.disabled), "Remove on again after Cancel");
+      assert.equal(kept.find((x) => x.name === "Manage voice").note, "");
+      assert.ok((await filesOf(page, `voices/${voiceId}/`)).length > 0, "Cancel removed the files of the voice");
+
       const dialogs = page.dialogs.length;
-      await page.click(`#manage-voices .manage-row:nth-child(${rows.indexOf(mine) + 1}) .manage-remove`);
+      await page.click(removeButton);
       await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === "Manage voice"), "the voice row to go away");
       assert.deepEqual(page.dialogs.slice(dialogs), ['Remove the voice "Manage voice"? Books that use it can choose another voice.']);
       assert.deepEqual(await filesOf(page, `voices/${voiceId}/`), [], "files of the removed voice are left");
@@ -105,9 +130,89 @@ export const manageVoiceChecks = [
       const othersAfter = (await filesOf(page, "voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
       assert.deepEqual(othersAfter.sort(), othersBefore.sort(), "Remove touched the files of other voices");
       await page.click("#manage-close");
-      // The app's list follows: the Text tool's voice list no longer offers it.
+      // The app's list follows: the Text tool no longer offers it and speaks with OmniVoice's own voice (P4-T6-M1).
       await page.click("#tab-text");
-      assert.equal(await page.eval(`[...document.querySelectorAll("#voice option")].some((o) => o.textContent === "Manage voice")`), false);
+      const tool = await page.eval(`({
+        offered: [...document.querySelectorAll("#voice option")].some((o) => o.textContent === "Manage voice"),
+        voice: document.getElementById("voice").value,
+        model: document.getElementById("licence").textContent,
+      })`);
+      log(`the Text tool after Remove: ${js(tool)}`);
+      assert.deepEqual(tool, { offered: false, voice: "auto", model: "Voice model: OmniVoice (CC-BY-NC)" });
+    },
+  },
+  {
+    // P4-T6-M1: Listen speaks with a described voice.
+    name: "Listen plays a sample of a described voice",
+    timeout: 5 * 60_000,
+    async run(ctx) {
+      const { page, assert, log } = ctx;
+      const optionId = await makeVoice(ctx, "Listen voice");
+      await openPane(page);
+      await page.click(chip(OMNI, optionId));
+      assert.equal(await page.text("#voice-hear"), "Listen");
+      await page.click("#voice-hear");
+      // A failed sample ends with Listen and its message in the bar.
+      const ended = await page.waitFor(`(() => {
+        const audio = document.getElementById("voice-audio");
+        if (audio.currentTime > 0.2 && !audio.paused) return "playing";
+        return document.getElementById("voice-hear").textContent === "Listen" && document.getElementById("voice-bar-note").textContent;
+      })()`, { timeout: 4 * 60_000, what: "the sample to play" });
+      assert.equal(ended, "playing");
+      const bar = await page.eval(`({
+        chosen: document.getElementById("voice-chosen").textContent,
+        note: document.getElementById("voice-bar-note").textContent,
+        label: document.getElementById("voice-hear").textContent,
+      })`);
+      log(js(bar));
+      assert.deepEqual(bar, { chosen: "Chosen: OmniVoice · Listen voice", note: "", label: "Stop" });
+      await page.click("#voice-hear");
+      await page.click("#voice-close");
+      await page.click("#manage");
+      await removeVoiceRow(page, "Listen voice");
+      await page.click("#manage-close");
+    },
+  },
+  {
+    // P4-T6-M1: a row that another tab made stale.
+    name: "Remove of a voice that another tab removed takes the row away without an error",
+    timeout: 120_000,
+    async run(ctx) {
+      const { page, browser, site, assert } = ctx;
+      const optionId = await makeVoice(ctx, "Stale voice");
+      const voiceId = optionId.slice("own:".length);
+      // The Text tool speaks with it, so its list shows whether the page read the voices again.
+      await openPane(page);
+      await page.click(chip(OMNI, optionId));
+      await page.click("#voice-primary");
+      assert.equal(await page.eval(`document.getElementById("voice").value`), optionId);
+      await page.click("#manage");
+      await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Stale voice" && !x.disabled), "Remove of Stale voice");
+      const other = await browser.newPage();
+      try {
+        await other.goto(site + "notices.html");
+        await other.eval(`(async () => {
+          const [{ createOpfsStorage }, { createVoiceStore }] = await Promise.all([import("/js/store/opfs.js"), import("/js/voices/voice-store.js")]);
+          await createVoiceStore({ storage: await createOpfsStorage() }).remove(${js(voiceId)});
+        })()`);
+      } finally {
+        await other.send("Page.close").catch(() => {});
+      }
+      assert.equal(await folderLeft(page, voiceId), false, "the other tab left the folder");
+      assert.ok((await page.eval(voiceRows)).some((x) => x.name === "Stale voice"), "Manage read the voices again by itself");
+      const dialogs = page.dialogs.length;
+      const logged = page.console.length;
+      await removeVoiceRow(page, "Stale voice");
+      assert.deepEqual(page.dialogs.slice(dialogs), ['Remove the voice "Stale voice"? Books that use it can choose another voice.']);
+      assert.deepEqual((await page.eval(voiceRows)).map((x) => x.note).filter(Boolean), [], "a row has a note");
+      await page.click("#manage-close");
+      await page.click("#tab-text");
+      const tool = await page.eval(`({
+        offered: [...document.querySelectorAll("#voice option")].some((o) => o.textContent === "Stale voice"),
+        voice: document.getElementById("voice").value,
+      })`);
+      assert.deepEqual(tool, { offered: false, voice: "auto" }, "the Text tool still has the voice");
+      assert.deepEqual(page.console.slice(logged), [], "Remove logged an error");
     },
   },
   {

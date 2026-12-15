@@ -34,9 +34,9 @@ const fileName = (url) => url.split("?")[0].split("/").pop();
 const isQuota = (e) => e?.name === "QuotaExceededError";
 
 /**
- * @param {{ storage: Storage, fetchFn?: typeof fetch, rewriteUrl?: (url: string) => string }} options
+ * @param {{ storage: Storage, fetchFn?: typeof fetch, rewriteUrl?: (url: string) => string, flushEvery?: number }} options
  */
-export function createModelStore({ storage, fetchFn = (...a) => fetch(...a), rewriteUrl = (url) => url }) {
+export function createModelStore({ storage, fetchFn = (...a) => fetch(...a), rewriteUrl = (url) => url, flushEvery = FLUSH_EVERY }) {
   const pathsOf = (entry, file) => {
     const path = `models/${entry.id}/${fileName(file.url)}`;
     return { path, marker: `${path}.ok.json` };
@@ -116,7 +116,7 @@ export function createModelStore({ storage, fetchFn = (...a) => fetch(...a), rew
           have += value.length;
           sinceFlush += value.length;
           onProgress?.({ file: name, loadedBytes: have, totalBytes: file.bytes });
-          if (sinceFlush >= FLUSH_EVERY) { await onDisk(storage.flush(path)); sinceFlush = 0; }
+          if (sinceFlush >= flushEvery) { await onDisk(storage.flush(path)); sinceFlush = 0; }
         }
       } finally {
         reader.cancel().catch(() => {});

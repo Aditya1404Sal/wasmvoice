@@ -38,7 +38,7 @@ export function chromeArgs({ headless, profileDir }) {
 }
 
 /** Rejects with `message` when `promise` has not settled after `ms`. */
-function withTimeout(promise, ms, message) {
+export function withTimeout(promise, ms, message) {
   let timer;
   return Promise.race([
     promise,
@@ -136,13 +136,21 @@ export class Connection {
     }
   }
 
-  /** @param {string} method @param {object} [params] @param {string} [sessionId] */
-  send(method, params = {}, sessionId) {
+  /**
+   * @param {string} method @param {object} [params] @param {string} [sessionId]
+   * @param {{ timeout?: number, message?: string }} [options] past `timeout` ms the call rejects and its answer is ignored
+   */
+  send(method, params = {}, sessionId, { timeout, message = `${method} got no answer` } = {}) {
     const ended = this.endError(sessionId ?? "");
     if (ended) return Promise.reject(new Error(`${method}: ${ended.message}`));
     const id = this.nextId++;
     this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method, sessionId }));
+    const answer = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method, sessionId }));
+    if (timeout === undefined) return answer;
+    return withTimeout(answer, timeout, message).catch((e) => {
+      this.pending.delete(id);
+      throw e;
+    });
   }
 
   /** @returns {() => void} removes the handler */
@@ -200,7 +208,7 @@ const argText = (arg) => (arg.value !== undefined ? String(arg.value) : arg.desc
  * @returns {Promise<Page>}
  */
 export async function attachPage(conn, sessionId, browserState) {
-  const send = (method, params) => conn.send(method, params, sessionId);
+  const send = (method, params, options) => conn.send(method, params, sessionId, options);
   const on = (event, handler) => conn.on(event, handler, sessionId);
   /** @type {string[]} */
   const consoleLines = [];
@@ -224,8 +232,9 @@ export async function attachPage(conn, sessionId, browserState) {
   });
   await Promise.all([send("Page.enable"), send("Runtime.enable"), send("Log.enable")]);
 
-  async function evaluate(expression) {
-    const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  /** @param {{ timeout?: number, message?: string }} [options] */
+  async function evaluate(expression, options) {
+    const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, options);
     if (exceptionDetails) throw new Error(`in the page: ${exceptionText(exceptionDetails)}`);
     return result.value;
   }
@@ -248,15 +257,17 @@ export async function attachPage(conn, sessionId, browserState) {
 
     goto: (url) => load(() => send("Page.navigate", { url })),
     reload: () => load(() => send("Page.reload", {})),
-    eval: evaluate,
+    eval: (expression) => evaluate(expression),
 
     async waitFor(expression, { timeout = 60_000, interval = 200, what = expression } = {}) {
       const deadline = Date.now() + timeout;
       let lastError = null;
       for (;;) {
         try {
-          // A busy or hung page may not answer at all: the deadline holds during the call too.
-          const value = await withTimeout(evaluate(expression), Math.max(0, deadline - Date.now()), "the page did not answer");
+          // A hung page may not answer at all: the deadline holds during the call too, but a call made just
+          // before it still gets up to 2 s, so a slow answer is not reported as a hung page.
+          const answerMs = Math.max(deadline - Date.now(), Math.min(timeout, 2_000));
+          const value = await evaluate(expression, { timeout: answerMs, message: "the page did not answer" });
           if (value) return value;
           lastError = null;
         } catch (e) {
@@ -282,7 +293,8 @@ export async function attachPage(conn, sessionId, browserState) {
         if (box.width === 0 || box.height === 0) return { error: "the element has zero size" };
         const x = box.left + box.width / 2, y = box.top + box.height / 2;
         const hit = document.elementFromPoint(x, y);
-        if (hit && !el.contains(hit) && !hit.contains(el)) return { error: "another element covers it: " + hit.outerHTML.slice(0, 120) };
+        // An ancestor hit means the element itself takes no click there (pointer-events, clipping).
+        if (hit && !el.contains(hit)) return { error: "another element covers it: " + hit.outerHTML.slice(0, 120) };
         return { x, y };
       })()`);
       if (target.error) throw new Error(`click ${selector}: ${target.error}`);
@@ -402,6 +414,7 @@ async function makeBrowser(conn, mode, shutdown) {
  */
 export async function launchChrome({ headless }) {
   const profileDir = await mkdtemp(join(tmpdir(), "wasmvoice-chrome-"));
+  const profileLeft = (e) => `the Chrome profile ${profileDir} could not be removed: ${e.message}`;
   const child = spawn(CHROME, chromeArgs({ headless, profileDir }), { stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (chunk) => { stderr = (stderr + chunk).slice(-4000); });
@@ -415,11 +428,12 @@ export async function launchChrome({ headless }) {
   // The last resort when Node ends without close(): only synchronous work runs in an "exit" handler.
   const onExit = () => {
     if (running) child.kill("SIGKILL");
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 1; ; attempt++) {
       try {
         rmSync(profileDir, { recursive: true, force: true });
         return;
-      } catch {
+      } catch (e) {
+        if (attempt === 5) return void console.error(profileLeft(e));
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); // Chrome may still be writing
       }
     }
@@ -436,11 +450,12 @@ export async function launchChrome({ headless }) {
       await withTimeout(exited, 5000, "").catch(() => {});
     }
     // Chrome may still write into the profile for a moment after it ends.
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 1; ; attempt++) {
       try {
         await rm(profileDir, { recursive: true, force: true });
         break;
-      } catch {
+      } catch (e) {
+        if (attempt === 5) { console.error(profileLeft(e)); break; }
         await sleep(300);
       }
     }
@@ -469,28 +484,32 @@ export async function launchChrome({ headless }) {
   }
 }
 
+const runAdb = (args) => promisify(execFile)(ADB, args);
+
 /**
  * Connects to Chrome on an Android phone over adb. It neither starts nor ends Chrome on the phone;
- * `close` closes only the tabs that newPage opened.
- * @param {{ sitePort: number }} options
+ * `close` closes only the tabs that newPage opened, and takes back both port mappings.
+ * @param {{ sitePort: number, adb?: (args: string[]) => Promise<{ stdout: string }> }} options
  * @returns {Promise<Browser>}
  */
-export async function connectPhone({ sitePort }) {
-  const adb = promisify(execFile);
-  await adb(ADB, ["reverse", `tcp:${sitePort}`, `tcp:${sitePort}`]);
-  const { stdout } = await adb(ADB, ["forward", "tcp:0", "localabstract:chrome_devtools_remote"]);
-  const port = Number(stdout.trim());
-  const removeForward = () => adb(ADB, ["forward", "--remove", `tcp:${port}`]).then(() => {}, () => {});
+export async function connectPhone({ sitePort, adb = runAdb }) {
+  await adb(["reverse", `tcp:${sitePort}`, `tcp:${sitePort}`]);
+  let port = null;
+  const undo = async () => {
+    if (port !== null) await adb(["forward", "--remove", `tcp:${port}`]).catch(() => {});
+    await adb(["reverse", "--remove", `tcp:${sitePort}`]).catch(() => {});
+  };
   try {
+    port = Number((await adb(["forward", "tcp:0", "localabstract:chrome_devtools_remote"])).stdout.trim());
     const info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
     const path = new URL(info.webSocketDebuggerUrl).pathname;
     const conn = await Connection.open(`ws://127.0.0.1:${port}${path}`);
     return await makeBrowser(conn, "phone", async (targetIds) => {
       for (const targetId of targetIds) await conn.send("Target.closeTarget", { targetId }).catch(() => {});
-      await removeForward();
+      await undo();
     });
   } catch (e) {
-    await removeForward();
+    await undo();
     throw e;
   }
 }

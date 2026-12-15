@@ -1,6 +1,6 @@
 // Stage 2 browser checks of many jobs and interruptions (spec 6.6): a reload, a narration during a book,
-// two books, the reason a book stopped, a language the voice cannot speak, a new voice, and a phone in
-// the background. They build on the earlier stage 2 checks; stage-2.check.mjs runs them in order.
+// two books, the reason a book stopped, a language the voice cannot speak, a new voice, a new language, and a
+// phone in the background. They build on the earlier stage 2 checks; stage-2.check.mjs runs them in order.
 import { READY, js, poll, sleep, waitForEnd, watchStatus } from "./helpers.mjs";
 import {
   AUDIO, DROP_ON, CHECK_BOOK, CHECK_CHAPTERS, EMPTY_BAR, PLAYER_TITLE, bookState, checkBook, chapterMark, chapterRows, clickBook,
@@ -10,6 +10,9 @@ import {
 
 const WAITING = "Waiting: a book is converting. Your text goes next.";
 const VOICE_QUESTION = "Change the voice? The audiobook is made again from the start.";
+const LANGUAGE_QUESTION = "Change the language? The audiobook is made again from the start.";
+const QUOTA_MESSAGE = "There is not enough space on this device for the voice model.";
+const SUPERTONIC = "supertonic-3-f16";
 const LANGUAGE_MESSAGE = "This voice cannot speak the language of this book. Choose another language.";
 const PHONE_MESSAGE = "On a phone, the work pauses while the page is in the background. It goes on now.";
 const TWO_SENTENCES = "The ferry left the harbour at noon. By the evening it reached the island.";
@@ -138,8 +141,7 @@ export const jobChecks = [
       await startNewBook(page, title);
       await page.waitFor(`${chapterMark(1)} === "✓" && ${converting}.test(${bookState(title)})`,
         { timeout: 240_000, what: `chapter 1 of ${title} ✓ while the book converts` });
-      // Make a narration, then play the chapter (slowly, so that it lasts) before the narration ends.
-      await page.choose("#speed", "0.75");
+      // Make a narration, then play the chapter before the narration ends.
       await page.click("#tab-text");
       await page.fill("#text", TWO_SENTENCES);
       await watchStatus(page);
@@ -148,17 +150,22 @@ export const jobChecks = [
       await page.click(playButton(1));
       await page.waitFor(`${PLAYER_TITLE} === ${js(CHECK_CHAPTERS[0])}`, { timeout: 10_000, what: "chapter 1 in the player" });
       await waitUntilPlaying(page);
-      const end = await waitForEnd(page, 120_000);
-      assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
-      await sleep(1000);
-      const now = await page.eval(`({
-        title: ${PLAYER_TITLE}, paused: ${AUDIO}.paused,
-        booksTab: document.getElementById("tab-books").classList.contains("on"),
-        textTab: document.getElementById("tab-text").classList.contains("on"),
-      })`);
-      log(`the narration is ready; the player: ${js(now)}`);
-      assert.deepEqual(now, { title: CHECK_CHAPTERS[0], paused: false, booksTab: true, textTab: false });
-      await page.choose("#speed", "1");
+      // The chapter plays on until the narration is ready, however long the narration takes on a busy machine.
+      await page.eval(`${AUDIO}.loop = true`);
+      try {
+        // Make works again only after the app has chosen what plays (the narration's last step), so no wait follows.
+        const end = await waitForEnd(page, 120_000);
+        assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
+        const now = await page.eval(`({
+          title: ${PLAYER_TITLE}, paused: ${AUDIO}.paused,
+          booksTab: document.getElementById("tab-books").classList.contains("on"),
+          textTab: document.getElementById("tab-text").classList.contains("on"),
+        })`);
+        log(`the narration is ready; the player: ${js(now)}`);
+        assert.deepEqual(now, { title: CHECK_CHAPTERS[0], paused: false, booksTab: true, textTab: false });
+      } finally {
+        await page.eval(`${AUDIO}.loop = false`);
+      }
       await removeBook(page, title);
     },
   },
@@ -312,6 +319,48 @@ export const jobChecks = [
       assert.equal(stored.voice, "F1");
       assert.equal(stored.position, undefined, `a position from the old audio: ${js(stored.position)}`);
       assert.ok((await chapterRows(page)).every((r) => r.mark === "✓"));
+    },
+  },
+  {
+    // P3-T7-M4: the language question, the space check with the new model, and the voice kept by a model that speaks it.
+    name: "a new language asks first, checks the space of the new model, and keeps the voice",
+    timeout: 420_000,
+    async run({ page, assert, log }) {
+      await clickBook(page, CHECK_BOOK);
+      await waitForBookView(page, CHECK_BOOK);
+      const before = await storedBook(page, CHECK_BOOK);
+      assert.deepEqual([before.state, before.language, before.modelId, before.voice], ["ready", "en", SUPERTONIC, "F1"]);
+
+      // Supertonic does not speak Chinese, so a model that is not stored takes the book. 30 MB holds the book's
+      // audio, but not that model's download.
+      await page.eval(`(() => {
+        window.__estimate = navigator.storage.estimate;
+        navigator.storage.estimate = async () => ({ quota: 30e6, usage: 0 });
+      })()`);
+      const dialogs = page.dialogs.length;
+      try {
+        await page.choose("#book-language", "zh");
+        await page.waitFor(`document.getElementById("book-status").textContent === ${js(QUOTA_MESSAGE)}`,
+          { timeout: 10_000, what: "the space message" });
+      } finally {
+        await page.eval(`navigator.storage.estimate = window.__estimate`);
+      }
+      assert.deepEqual(page.dialogs.slice(dialogs), [LANGUAGE_QUESTION]);
+      await page.waitFor(`document.getElementById("book-language").value === "en"`, { timeout: 10_000, what: "#book-language back on en" });
+      const kept = await storedBook(page, CHECK_BOOK);
+      assert.deepEqual([kept.state, kept.language, kept.modelId, kept.voice], ["ready", "en", SUPERTONIC, "F1"]);
+
+      // French: Supertonic speaks it, so the book keeps the model and F1.
+      await page.choose("#book-language", "fr");
+      await poll(() => storedBook(page, CHECK_BOOK), (b) => b?.language === "fr" && b.state !== "ready", "the French book at work", 30_000);
+      assert.deepEqual(page.dialogs.slice(dialogs), [LANGUAGE_QUESTION, LANGUAGE_QUESTION]);
+      const french = await poll(() => storedBook(page, CHECK_BOOK), (b) => b.state === "ready", "the French book ready", 300_000);
+      await waitForReady(page, CHECK_BOOK, 10_000);
+      log(`after the change: ${french.modelId} ${french.voice} ${french.language}; ${await stateOf(page, CHECK_BOOK)}`);
+      assert.deepEqual([french.modelId, french.voice], [SUPERTONIC, "F1"]);
+      assert.equal(await page.eval(`document.getElementById("book-voice").value`), "F1");
+      assert.equal(await page.text("#book-status"), "");
+      assert.match(await stateOf(page, CHECK_BOOK), /^ready · .+ · French$/);
     },
   },
   {

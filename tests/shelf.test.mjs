@@ -279,9 +279,11 @@ test("a chunk count for each chapter, or the book is not changed", async () => {
 
 test("bytesOf grows by the sizes of the files saved", async () => {
   const { shelf, storage } = setup();
-  const { id } = await shelf.add(base);
+  // "é" is 2 bytes in UTF-8, and meta.json holds it 60 times (the text and the title): bytes, not characters.
+  const { id } = await shelf.add({ ...base, text: "é".repeat(30) });
   const before = await shelf.bytesOf(id);
-  assert.equal(before, JSON.stringify(await shelf.get(id)).length);
+  const meta = JSON.stringify(await shelf.get(id));
+  assert.equal(before, meta.length + 60);
   await shelf.saveFile(id, "a.bin", new Uint8Array(1000));
   await shelf.saveFile(id, "parts/b.bin", new Uint8Array(234));
   assert.equal(await shelf.bytesOf(id), before + 1234);
@@ -313,6 +315,12 @@ test("names with .. or a leading / are refused", async () => {
   await assert.rejects(shelf.removeFiles(id, "../"), TypeError);
   await shelf.saveFile(id, "parts/001/0001.bin", Uint8Array.of(7));
   assert.deepEqual(await bytes(await shelf.readFile(id, "parts/001/0001.bin")), [7]);
+});
+
+test("a text of exactly 40 characters is the whole title; 41 are cut", async () => {
+  const { shelf } = setup();
+  assert.equal((await shelf.add({ ...base, text: "b".repeat(40) })).title, "b".repeat(40));
+  assert.equal((await shelf.add({ ...base, text: "b".repeat(41) })).title, "b".repeat(40) + "…");
 });
 
 test("a title cut keeps characters of two code units whole", async () => {

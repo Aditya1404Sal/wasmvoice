@@ -79,10 +79,14 @@ test("site/_headers sends the isolation headers that tools/serve.mjs sends", () 
     assert.ok(text.includes(h), h);
 });
 
-test("site/_headers turns the microphone off for every path", { skip: NO_ENGINE }, () => {
-  const text = readFileSync(join(REPO, "site/_headers"), "utf8");
-  assert.match(text, /^\/\*\n(?:  .*\n)*  Permissions-Policy: microphone=\(\)\n/m);
-  assert.match(readFileSync(join(out, "_headers"), "utf8"), /^\/\*\n(?:  .*\n)*  Permissions-Policy: microphone=\(\)\n/m);
+const MICROPHONE_OFF = /^\/\*\n(?:  .*\n)*  Permissions-Policy: microphone=\(\)\n/m;
+
+test("site/_headers turns the microphone off for every path", () => {
+  assert.match(readFileSync(join(REPO, "site/_headers"), "utf8"), MICROPHONE_OFF);
+});
+
+test("the deploy folder's _headers keeps the microphone off", { skip: NO_ENGINE }, () => {
+  assert.match(readFileSync(join(out, "_headers"), "utf8"), MICROPHONE_OFF);
 });
 
 test("the test target's deploy folder says noindex, the live one does not", { skip: NO_ENGINE }, () => {

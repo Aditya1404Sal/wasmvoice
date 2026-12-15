@@ -1,1 +1,1 @@
-{ "name": "wasmvoice", "private": true, "type": "module", "scripts": { "test": "node --test \"tests/**/*.test.mjs\"", "check": "node tools/browser/run.mjs" } }
+{ "name": "wasmvoice", "private": true, "type": "module", "scripts": { "test": "node --test \"tests/**/*.test.mjs\" && node --test tests/fresh-clone.last.mjs", "check": "node tools/browser/run.mjs" } }

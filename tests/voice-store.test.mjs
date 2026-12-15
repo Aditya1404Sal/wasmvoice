@@ -79,12 +79,18 @@ test("a damaged meta.json is skipped", async () => {
   assert.equal(await store.get("bad"), null);
 });
 
-test("list is newest first", async () => {
-  const { store } = setup();
+test("list is newest first, and the same time sorts by id", async () => {
+  let clock = Date.UTC(2026, 0, 1);
+  const storage = createFakeStorage();
+  const store = createVoiceStore({ storage, now: () => clock });
   const a = await store.add(described);
-  await new Promise((r) => setTimeout(r, 5));
+  clock += 1;
   const b = await store.add(described);
+  assert.deepEqual([a.createdAt, b.createdAt], ["2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.001Z"]);
   assert.deepEqual((await store.list()).map((v) => v.id), [b.id, a.id]);
+  // Two older voices of one time, written in the other order.
+  for (const id of ["zz", "aa"]) await storage.writeJson(`voices/${id}/meta.json`, { ...a, id, createdAt: "2025-01-01T00:00:00.000Z" });
+  assert.deepEqual((await store.list()).map((v) => v.id), [b.id, a.id, "aa", "zz"]);
 });
 
 test("list and remove use the folder's id, not the id inside meta.json", async () => {

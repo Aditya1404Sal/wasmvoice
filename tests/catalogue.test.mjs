@@ -81,8 +81,13 @@ test("validateCatalogue reports bad entries", () => {
     copy({ id: "nobytes", files: [{ ...hf, bytes: 0 }] }),
     copy({ id: "noslash", engine: "engine/supertonic" }),
   ] };
-  // duplicate id (1), http:// URL (1), Hugging Face sha256 null (1), bytes 0 (1), engine without "/" (1)
-  assert.equal(validateCatalogue(bad).length, 5);
+  assert.deepEqual(validateCatalogue(bad), [
+    "dup: duplicate id",
+    "http: http://example.com/x.gguf is not an https:// URL or a site path",
+    `nohash: ${hf.url} needs a sha256`,
+    `nobytes: ${hf.url} needs a byte count above 0`,
+    "noslash: engine must end with \"/\"",
+  ]);
 });
 
 const kokoro = findModel(cat, "kokoro-82m-q8");
@@ -154,10 +159,10 @@ test("the default language", () => {
 });
 test("validateCatalogue refuses a voice, a file and a default that do not fit", () => {
   const edit = (f) => { const c = structuredClone(cat); f(c.models.find((m) => m.id === "pocket-tts-fr-q8"), c.models.find((m) => m.id === "kokoro-82m-q8")); return validateCatalogue(c); };
-  assert.equal(edit((p, k) => { k.voices[0].language = "ja"; }).length, 1);
-  assert.equal(edit((p) => { delete p.voices[0].file.sha256; }).length, 1);
-  assert.equal(edit((p) => { p.voices[1].default = true; }).length, 1);
-  assert.equal(edit((p, k) => { k.languages.ja = "j"; }).length, 1);
+  assert.deepEqual(edit((p, k) => { k.voices[0].language = "ja"; }), ["kokoro-82m-q8: voice af_alloy speaks ja, which the entry does not"]);
+  assert.deepEqual(edit((p) => { delete p.voices[0].file.sha256; }), [`pocket-tts-fr-q8: voice alba file ${pocketFr.voices[0].file.url} needs a sha256`]);
+  assert.deepEqual(edit((p) => { p.voices[1].default = true; }), ["pocket-tts-fr-q8: fr has two default voices"]);
+  assert.deepEqual(edit((p, k) => { k.languages.ja = "j"; }), ["kokoro-82m-q8: ja has no voice"]);
 });
 test("an entry whose name another entry shares is listed with its language", () => {
   const name = (id) => listName(cat, findModel(cat, id), (code) => ({ fr: "French", en: "English" })[code] ?? code);

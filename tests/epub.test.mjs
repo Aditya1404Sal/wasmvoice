@@ -86,8 +86,17 @@ test("paths with ../ and %20 resolve", async () => {
   assert.ok(book.chapters[0].text.startsWith("H1\n\nH1, sentence 1."));
 });
 
+test("an EPUB 3 nav with nested lists gives its entries in document order", async () => {
+  const book = await read(makeEpub({
+    toc: "nav",
+    chapters: [ch("H1", 2, { tocTitle: "Part 1" }), ch("H2", 2, { depth: 1, tocTitle: "Chapter 1" }), ch("H3", 2, { depth: 1, tocTitle: "Chapter 2" }), ch("H4", 2, { tocTitle: "Part 2" })],
+  }));
+  assert.deepEqual(book.chapters.map((c) => c.title), ["Part 1", "Chapter 1", "Chapter 2", "Part 2"]);
+  assert.ok(book.chapters[1].text.startsWith("H2\n\nH2, sentence 1."));
+});
+
 test("an encrypted entry is DRM, a damaged one is skipped", async () => {
-  const epub = makeEpub({ toc: "none", chapters: [ch("One"), ch("Two")] });
+  const epub = makeEpub({ toc: "none", chapters: [ch("One"), ch("Two")], cover: { type: "image/png", bytes: png } });
   /** Change a 16-bit field of the central directory record of `name`. */
   const patched = (name, field, change) => {
     const copy = epub.slice();
@@ -105,6 +114,11 @@ test("an encrypted entry is DRM, a damaged one is skipped", async () => {
   await assert.rejects(read(patched("OEBPS/content.opf", 8, (f) => f | 1)), { name: "BookError", code: "drm" });
   const damaged = await read(patched("OEBPS/ch0.xhtml", 10, () => 99));
   assert.deepEqual(damaged.chapters.map((c) => c.title), ["Two"]);
+  // The cover too: encrypted stops the import, damaged leaves the book without a cover.
+  await assert.rejects(read(patched("OEBPS/images/cover.png", 8, (f) => f | 1)), { name: "BookError", code: "drm" });
+  const noCover = await read(patched("OEBPS/images/cover.png", 10, () => 99));
+  assert.equal(noCover.cover, null);
+  assert.deepEqual(noCover.chapters.map((c) => c.title), ["One", "Two"]);
 });
 
 test("page numbers and note markers are not read", async () => {

@@ -6,11 +6,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// npm test runs this file alone, after the unit tests: its second run of them would slow their timed tests.
+// The name does not end in .test.mjs, so the run in the copy does not start this file again.
 const REPO = fileURLToPath(new URL("../", import.meta.url));
-// Set in the copy, so this test does not copy again from there.
-const IN_COPY = process.env.WASMVOICE_FRESH_CLONE === "1";
 
-test("npm test passes in a fresh clone: the tests that need a build skip and say how to build", { skip: IN_COPY && "in the copy" }, () => {
+test("the unit tests pass in a fresh clone: the tests that need a build skip and say how to build", () => {
   const tmp = mkdtempSync(join(tmpdir(), "wasmvoice-clone-"));
   try {
     // What a clone of this tree holds: the tracked files and the new files that git does not ignore.
@@ -23,7 +23,7 @@ test("npm test passes in a fresh clone: the tests that need a build skip and say
     // Without NODE_TEST_CONTEXT, which the runner sets for its own children: the copy's run reports in plain text.
     const { NODE_TEST_CONTEXT, ...env } = process.env;
     const r = spawnSync(process.execPath, ["--test", "tests/**/*.test.mjs"], {
-      cwd: tmp, encoding: "utf8", timeout: 300_000, env: { ...env, WASMVOICE_FRESH_CLONE: "1" },
+      cwd: tmp, encoding: "utf8", timeout: 300_000, env,
     });
     const failed = r.stdout.split("\n").filter((l) => /^\s*✖/.test(l) && !/failing tests:/.test(l));
     assert.equal(r.status, 0, failed.join("\n") || r.stderr);

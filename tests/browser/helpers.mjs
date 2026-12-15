@@ -12,14 +12,22 @@ export const STOPPED = "Stopped.";
  * through here.
  */
 export async function closeIntro(page) {
-  await page.waitFor(`(() => {
-    if (document.getElementById("app")?.hidden !== false) return false;
-    if (!document.getElementById("intro").open) return true;
-    const start = document.getElementById("intro-start");
-    if (start.disabled) return false;
-    start.click();
-    return true;
-  })()`, { timeout: 30_000, what: "the intro to end" });
+  // The page answers once the intro is closed or its Start works, at the change itself: it clicks nothing.
+  const state = await page.waitFor(`new Promise((resolve) => {
+    const look = () => {
+      if (document.getElementById("app")?.hidden !== false) return;
+      if (!document.getElementById("intro").open) done("closed");
+      else if (!document.getElementById("intro-start").disabled) done("start");
+    };
+    const observer = new MutationObserver(look);
+    const done = (state) => { observer.disconnect(); resolve(state); };
+    observer.observe(document.documentElement, { attributes: true, childList: true, subtree: true });
+    look();
+  })`, { timeout: 30_000, what: "the intro to end" });
+  if (state === "start") {
+    await page.click("#intro-start");
+    await page.waitFor(`!document.getElementById("intro").open`, { timeout: 5_000, what: "the intro to close" });
+  }
 }
 
 /** Opens the page, waits until it has started, and clicks #tab-text (the page opens on Audiobooks). */

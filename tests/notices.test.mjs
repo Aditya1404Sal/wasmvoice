@@ -25,12 +25,25 @@ function localLinks(html) {
 test("every model of the catalogue is named on the notices page", () => {
   for (const m of cat.models) assert.ok(pages.notices.includes(m.name), m.name);
 });
-test("each model's licence name and its pinned Hugging Face file appear on the notices page", () => {
+/** @returns {string} the notices section of a voice model, found by its heading */
+const modelSection = (name) => pages.notices.split(`<h3>${name}</h3>`)[1]?.split("</section>")[0] ?? "";
+
+test("each model's own section names its licence and its pinned Hugging Face folder", () => {
   for (const m of cat.models) {
-    assert.ok(pages.notices.includes(m.licence.name), m.id);
-    for (const f of m.files.filter((x) => x.url.startsWith("https://")))
-      assert.ok(pages.notices.includes(f.url.split("/resolve/")[0] + "/tree/" + f.url.split("/resolve/")[1].split("/")[0]), f.url);
+    const section = modelSection(m.name);
+    assert.ok(section, `no section for ${m.name}`);
+    const licence = /<li>Licence: <a href="[^"]+">([^<]+)<\/a>/.exec(section)?.[1];
+    assert.equal(licence, m.licence.name, m.id);
+    for (const f of m.files.filter((x) => x.url.startsWith("https://"))) {
+      const [repo, rest] = f.url.split("/resolve/");
+      const [commit, folder] = rest.split("/");
+      assert.ok(section.includes(`${repo}/tree/${commit}/${folder}"`), `${m.id}: ${f.url}`);
+    }
   }
+});
+
+test("every build file that the deploy folder serves under /source/ exists in the tree", () => {
+  for (const { from } of SOURCE_FILES) assert.ok(existsSync(new URL(from, root)), from);
 });
 test("every local link of both pages points to a file in site/ or to a /source/ file", () => {
   for (const [name, html] of Object.entries(pages)) for (const link of localLinks(html)) {

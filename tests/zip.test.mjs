@@ -67,3 +67,49 @@ test("an entry that inflates past its size stops there and is refused", async ()
   await assert.rejects(unzip(zip, { ...entry, size: 1000 }, { inflate }), { name: "BookError", code: "zip" });
   assert.ok(inflated instanceof RangeError, `the inflater gave ${inflated?.length ?? inflated} bytes`);
 });
+
+/** A copy of the one-file ZIP with `edit(view, eocd, central)` applied; offsets are those of the EOCD and the central entry. */
+function patched(edit, files = [{ name: "a.txt", data: "abc", store: true }]) {
+  const zip = makeZip(files).slice();
+  const view = new DataView(zip.buffer);
+  const eocd = zip.length - 22;
+  edit(view, eocd, view.getUint32(eocd + 16, true));
+  return zip;
+}
+const zipError = (message) => ({ name: "BookError", code: "zip", message });
+
+test("a ZIP64 directory or entry is refused with its own message", () => {
+  const edits = [
+    (v, eocd) => v.setUint16(eocd + 10, 0xffff, true),
+    (v, eocd) => v.setUint32(eocd + 12, 0xffffffff, true),
+    (v, eocd) => v.setUint32(eocd + 16, 0xffffffff, true),
+    (v, eocd, cd) => v.setUint32(cd + 20, 0xffffffff, true),
+    (v, eocd, cd) => v.setUint32(cd + 24, 0xffffffff, true),
+    (v, eocd, cd) => v.setUint32(cd + 42, 0xffffffff, true),
+  ];
+  for (const [i, edit] of edits.entries()) assert.throws(() => readZip(patched(edit)), zipError("ZIP64 is not supported"), `edit ${i}`);
+});
+
+test("a central directory that is not where the end record says, or holds fewer entries, is refused", () => {
+  assert.throws(() => readZip(patched((v, eocd, cd) => v.setUint32(eocd + 16, cd - 1, true))), zipError("bad central directory"));
+  assert.throws(() => readZip(patched((v, eocd) => v.setUint16(eocd + 10, 2, true))), zipError("bad central directory"));
+});
+
+test("an unknown method, a bad local header and a truncated entry are refused", async () => {
+  const zip = makeZip([{ name: "a.txt", data: "abc", store: true }]);
+  const entry = readZip(zip).get("a.txt");
+  await assert.rejects(unzip(zip, { ...entry, method: 12 }), zipError("unsupported method 12"));
+  await assert.rejects(unzip(zip, { ...entry, offset: entry.offset + 1 }), zipError("bad local header"));
+  await assert.rejects(unzip(zip, { ...entry, offset: zip.length - 10 }), zipError("bad local header"));
+  await assert.rejects(unzip(zip, { ...entry, compressedSize: zip.length }), zipError("truncated entry"));
+});
+
+test("deflate data that cannot be inflated is a zip error that names the entry", async () => {
+  const zip = makeZip([{ name: "c.xhtml", data: "deflated ".repeat(20) }]);
+  const entry = readZip(zip).get("c.xhtml");
+  // The data after the 30-byte local header and the name; 0xff bytes start a reserved block type that no inflater accepts.
+  const start = entry.offset + 30 + "c.xhtml".length;
+  const broken = zip.slice();
+  broken.fill(0xff, start, start + entry.compressedSize);
+  await assert.rejects(unzip(broken, entry), zipError("cannot inflate c.xhtml"));
+});

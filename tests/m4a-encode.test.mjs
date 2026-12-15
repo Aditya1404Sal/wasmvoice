@@ -26,9 +26,8 @@ async function checkWithAfinfo(sampleRate) {
   try {
     writeFileSync(join(dir, "out.m4a"), m4a);
     const info = execFileSync("afinfo", [join(dir, "out.m4a")]).toString();
-    console.log(info.split("\n").filter((l) => /Data format|estimated duration/.test(l)).join("\n"));
     assert.match(info, new RegExp(`1 ch,\\s+${sampleRate} Hz, '?aac '?`));
-    assert.ok(Math.abs(Number(/estimated duration: ([0-9.]+)/.exec(info)[1]) - 2.0) < 0.01);
+    assert.ok(Math.abs(Number(/estimated duration: ([0-9.]+)/.exec(info)[1]) - 2.0) < 0.01, info);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

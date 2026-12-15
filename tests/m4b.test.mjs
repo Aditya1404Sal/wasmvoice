@@ -200,8 +200,23 @@ test("a long title is cut at 255 bytes on a character boundary in chpl", () => {
 });
 
 test("no chapters, and 4 GiB or more, are refused", () => {
-  assert.throws(() => m4b({ chapters: [] }), RangeError);
-  assert.throws(() => m4b({ chapters: [{ title: "x", sizes: [0xffffffff, 1], mediaDuration: 2048 }] }), RangeError);
+  assert.throws(() => m4b({ chapters: [] }), { name: "RangeError", message: "the audiobook has no chapters" });
+  assert.throws(() => m4b({ chapters: [{ title: "x", sizes: [0xffffffff, 1], mediaDuration: 2048 }] }), { name: "RangeError", message: /too large/ });
+});
+
+/** A chapter M4A as the encoder writes it, with this rate and config. */
+const chapterM4a = (sampleRate, audioSpecificConfig) => new Blob([buildM4a({
+  sampleRate, channels: 1, audioSpecificConfig, priming: 1024, sampleCount: 2000,
+  frames: [5, 7, 9].map((n) => ({ data: new Uint8Array(n), duration: 1024 })),
+})]);
+
+test("m4bParts refuses a chapter with another sample rate or another AAC config", async () => {
+  const book = (second) => m4bParts({ chapters: [{ title: "One", file: chapterM4a(24000, asc) }, { title: "Two", file: second }], title: "B", author: "W", cover: null });
+  await book(chapterM4a(24000, asc));
+  const differs = { name: "RangeError", message: "chapter 2 was encoded differently from chapter 1" };
+  await assert.rejects(book(chapterM4a(44100, asc)), differs);
+  await assert.rejects(book(chapterM4a(24000, Uint8Array.of(0x13, 0x10))), differs);
+  await assert.rejects(m4bParts({ chapters: [], title: "B", author: "W", cover: null }), { name: "RangeError", message: "the audiobook has no chapters" });
 });
 
 test("a book longer than 2^32 samples gets 64-bit times", () => {
@@ -223,7 +238,7 @@ test("a book longer than 2^32 samples gets 64-bit times", () => {
   assert.deepEqual([file[elst.start + 8], u64(file, elst.start + 16), u64(file, elst.start + 24)], [1, D, 1024]);
   assert.deepEqual(words(file, stbl(file, chapter, "stts")), [2, 1, 2 ** 31, 1, D - 2 ** 31]);
   assert.deepEqual(words(file, stbl(file, audio, "stts")), [1, 4, half / 2]);
-  assert.throws(() => m4b({ chapters: [{ title: "x", sizes: [5, 5], mediaDuration: 2 ** 33 }] }), RangeError, "one chapter past 2^32 samples");
+  assert.throws(() => m4b({ chapters: [{ title: "x", sizes: [5, 5], mediaDuration: 2 ** 33 }] }), { name: "RangeError", message: /too long/ }, "one chapter past 2^32 samples");
 });
 
 const tone = (seconds) => {

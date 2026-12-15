@@ -317,6 +317,25 @@ test("restart waits for the stopped job's last write before the reset", async ()
   assert.deepEqual({ done, segments }, { done: 0, segments: 0 });
 });
 
+test("remove waits for the stopped job's last write before it removes the files", async () => {
+  let removing = null;
+  const { queue, shelf, storage, log, until } = await setup({
+    lateCheckpoint: true,
+    onRun: (id, run) => {
+      if (id === "A" && run === 0) removing = queue.remove("A").then(() => log.push("removed"));
+    },
+  });
+  const updateChapter = shelf.updateChapter;
+  shelf.updateChapter = (id, index, patch) => updateChapter(id, index, patch).finally(() => { if (patch.done === 1) log.push("last write"); });
+  await queue.enqueueBook("A");
+  await queue.enqueueBook("B");
+  await until({ B: "ready" });
+  await removing;
+  assert.equal(await shelf.get("A"), null);
+  assert.deepEqual(await storage.list("shelf/A/"), []);
+  assert.deepEqual(log.filter((l) => !l.startsWith("B:")), ["A:0", "A:abort", "last write", "removed"]);
+});
+
 test("a restarted book keeps its place among the waiting books", async () => {
   // A reset that takes a while, so the loop could take another book meanwhile.
   const slowReset = (log) => async () => {

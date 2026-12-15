@@ -147,3 +147,46 @@ test("a file that cannot be read gives a log line with its path", async () => {
     chmodSync(join(dir, "no-read.bin"), 0o600);
   }
 });
+
+/** A request with the raw path, which fetch would normalise. */
+function raw(path, method = "GET") {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path, method }, (res) => {
+      let body = "";
+      res.on("data", (c) => (body += c));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+test("an encoded slash cannot climb out of the root or the mirror", async () => {
+  for (const path of ["/..%2fsecret.txt", "/hf-mirror/..%2fsecret.txt", "/hf-mirror/..%2f..%2fsecret.txt", "/hf-mirror/..%2froot/index.html"]) {
+    const { status, body } = await raw(path);
+    assert.equal(status, 403, path);
+    assert.equal(body, "", path);
+  }
+});
+
+test("the mirror path serves the mirror file's bytes", async () => {
+  assert.equal(await (await fetch(url + "/hf-mirror/a/b.bin")).text(), "mirror");
+});
+
+test("a range past the end is 416 with the file size", async () => {
+  const res = await fetch(url + "/ten.bin", { headers: { range: "bytes=10-" } });
+  assert.equal(res.status, 416);
+  assert.equal(res.headers.get("content-range"), "bytes */10");
+});
+
+test("HEAD gives the headers and the length, without a body", async () => {
+  const { status, headers, body } = await raw("/ten.bin", "HEAD");
+  assert.equal(status, 200);
+  assert.equal(headers["content-length"], "10");
+  assert.equal(headers["cross-origin-embedder-policy"], "require-corp");
+  assert.equal(body, "");
+  const part = await fetch(url + "/ten.bin", { method: "HEAD", headers: { range: "bytes=2-5" } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("content-length"), "4");
+  assert.equal((await part.arrayBuffer()).byteLength, 0);
+});

@@ -68,3 +68,17 @@ test("descendants of a very long or very deep document", () => {
   assert.deepEqual(descendants(deep, "p").map(textOf), ["end"]);
   assert.equal(descendants(deep, "div").length, 20_000);
 });
+
+test("children gives only the direct children of that name, not deeper ones", () => {
+  const el = parseXml("<ol><li>1<ol><li>1.1</li></ol></li>text<li>2</li></ol>");
+  assert.deepEqual(children(el, "li").map((li) => li.children[0]), ["1", "2"]);
+  assert.equal(descendants(el, "li").length, 3);
+});
+
+test("unquoted attribute values end at a space or the end of the tag", () => {
+  const el = parseXml("<body><a href=ch1.xhtml#n2 class=note>x</a><p id=last>y</p></body>");
+  assert.deepEqual([attr(first(el, "a"), "href"), attr(first(el, "a"), "class")], ["ch1.xhtml#n2", "note"]);
+  assert.equal(attr(first(el, "p"), "id"), "last");
+  assert.equal(textOf(first(el, "a")), "x");
+  assert.equal(attr(parseXml("<a title=caf&eacute;>z</a>"), "title"), "café");
+});

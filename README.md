@@ -30,7 +30,7 @@ The engine files (`site/engine/<family>/`) and the AAC encoder (`site/codec/aac/
 
     npm test
 
-(or `node --test "tests/**/*.test.mjs"`)
+It runs the unit tests (`node --test "tests/**/*.test.mjs"`), then `tests/fresh-clone.last.mjs` on its own. That file runs the unit tests again in a copy of the tree without the built files. It runs last because two runs at the same time slow each other's timed tests.
 
 ## Run the browser checks
 

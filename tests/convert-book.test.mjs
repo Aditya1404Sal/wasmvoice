@@ -224,6 +224,23 @@ test("a failed chapter keeps the reason, and a new try drops it", async (t) => {
   assert.ok(!("error" in (await shelf.get(item.id)).chapters[0]));
 });
 
+test("an error that is neither the engine's nor an abort stops the book, keeps the checkpoint, and a new run goes on", async () => {
+  let failing = true;
+  const bug = new TypeError("the encoder worker went away");
+  const onCall = (_, call) => { if (failing && call === 2) throw bug; };
+  const { job, shelf, item, engineCalls, audio, files } = await setup({ chapters: ["A.\n\nBb.\n\nCcc."], onCall });
+  await assert.rejects(convertBook(job), (e) => e === bug);
+  assert.deepEqual(audio.log, ["open", "finish", "open", "close"]);
+  const stopped = (await shelf.get(item.id)).chapters[0];
+  assert.deepEqual([stopped.state, stopped.done, stopped.segments, "error" in stopped], ["converting", 1, 1, false]);
+  assert.deepEqual(await files("parts/"), [segmentFile(0, 0)]);
+
+  failing = false;
+  assert.equal(await convertBook(job), "ready");
+  assert.deepEqual(engineCalls.map((c) => c.lines), [["A."], ["Bb."], ["Bb."], ["Ccc."]]);
+  assert.equal((await shelf.get(item.id)).state, "ready");
+});
+
 test("an engine that never starts pauses the book once", async () => {
   const { job, shelf, item, engineCalls } = await setup({ failAtCall: 1, started: false });
   await assert.rejects(convertBook(job), (e) =>

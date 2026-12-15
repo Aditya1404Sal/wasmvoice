@@ -17,11 +17,12 @@ class El {
   append(...c) { this.children.push(...c); }
   get value() { return this._value; }
   set value(v) {
-    // The options of a select, those in an optgroup ("Your voices") included.
+    // The options of a select, those in an optgroup ("Your voices") included; as in a browser, no such option empties it.
     const options = this.children.flatMap((c) => (c instanceof Opt ? [c] : c.children ?? []));
-    if (options.some((o) => o.value === v) || !(this.children[0] instanceof Opt)) this._value = v;
+    if (!(this.children[0] instanceof Opt)) this._value = v;
+    else this._value = options.some((o) => o.value === v) ? v : "";
   }
-  addEventListener() {}
+  addEventListener(type, handler) { (this.listeners ??= {})[type] = handler; }
 }
 const els = new Map();
 globalThis.document = { getElementById: (id) => { if (!els.has(id)) els.set(id, new El()); return els.get(id); }, createElement: () => new El() };
@@ -152,4 +153,84 @@ test("the language lists have no bare code and no name twice", () => {
   assert.equal(labels.length, 641);
   assert.deepEqual(labels.filter((label, i) => labels.indexOf(label) !== i), []);
   assert.deepEqual(select.children.filter((o) => o.textContent === o.value), []);
+});
+
+/** A language detector whose answers the test gives: `answer(language)` settles the oldest open detect. */
+function fakeDetector() {
+  const open = [];
+  globalThis.LanguageDetector = {
+    availability: async () => "available",
+    create: async () => ({ detect: (text) => new Promise((resolve) => open.push({ text, resolve })) }),
+  };
+  return { open, answer: (language) => open.shift().resolve([{ detectedLanguage: language, confidence: 0.95 }]) };
+}
+const typeText = (value) => {
+  $("text").value = value;
+  $("text").listeners.input();
+};
+/** Runs the timers that are due, then lets the guess's promises settle. */
+const after = async (t, ms) => {
+  t.mock.timers.tick(ms);
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+test("the Text tool guesses once the typing stops, from the last text", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const detector = fakeDetector();
+  try {
+    start(null);
+    $("language").value = "en";
+    typeText("Bonjour");
+    await after(t, 300);
+    typeText("Bonjour à tous");
+    await after(t, 499);
+    assert.equal(detector.open.length, 0, "no guess while the typing goes on");
+    await after(t, 1);
+    assert.deepEqual(detector.open.map((d) => d.text), ["Bonjour à tous"]);
+    detector.answer("fr");
+    await after(t, 0);
+    assert.equal($("language").value, "fr");
+  } finally {
+    delete globalThis.LanguageDetector;
+  }
+});
+
+test("a guess for a text that changed meanwhile, or after a language chosen by hand, changes nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const detector = fakeDetector();
+  try {
+    const tool = start(null);
+    $("language").value = "en";
+    typeText("Hola a todos");
+    await after(t, 500);
+    typeText("Hola a todos, amigos");
+    detector.answer("es");
+    await after(t, 0);
+    assert.equal($("language").value, "en", "a stale guess");
+
+    // The newer text's guess, answered after a choice by hand.
+    await after(t, 500);
+    tool.byHand("de");
+    detector.answer("es");
+    await after(t, 0);
+    assert.equal($("language").value, "de");
+    typeText("Hola otra vez");
+    await after(t, 500);
+    assert.equal(detector.open.length, 0, "no guess after a choice by hand");
+
+    // An empty text starts the guessing again; a language no model speaks is not taken.
+    typeText("");
+    typeText("Halló öll");
+    await after(t, 500);
+    detector.answer("fo");
+    await after(t, 0);
+    assert.equal($("language").value, "de");
+    typeText("Halló öll saman");
+    await after(t, 500);
+    detector.answer("it");
+    await after(t, 0);
+    assert.equal($("language").value, "it");
+  } finally {
+    delete globalThis.LanguageDetector;
+  }
 });
