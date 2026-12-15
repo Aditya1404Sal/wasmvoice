@@ -1,10 +1,10 @@
-// Stage 4 browser checks of "Describe a voice" (site/js/ui/own-voice-form.js, voice-pane.js): the pane offers only a
+// Stage 4 browser checks of "Describe a voice" (site/js/ui/own-voice-form.js, text-tool.js): the form offers only a
 // description, only OmniVoice takes a described voice, and an audio file dropped on the page is not a voice.
 import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
 import { encodeWav } from "../../site/js/audio/wav.js";
 import { bookRows } from "./book-helpers.mjs";
 import { READY, js, openTextTool, waitForEnd, watchStatus } from "./helpers.mjs";
-import { CHIP_LABEL, PANE, pickCard, pickVoice, visible } from "./stage-3-voices.mjs";
+import { CHIP_LABEL, TEXT, cardVoices, chosenIn, pickCard, pickVoice, settled, storedChoice, visible } from "./stage-3-voices.mjs";
 
 export const POCKET = "pocket-tts-en-q8";
 export const OMNI = "omnivoice-q8-16";
@@ -16,27 +16,26 @@ const ONE_SENTENCE = "The old ferry left the harbour just before the storm came 
 const CLONE_PARTS = ["own-record", "own-drop", "own-file", "own-consent", "own-transcript", "own-clip", "own-read", "own-choose"];
 const DESCRIBE_LISTS = ["own-gender", "own-age", "own-pitch", "own-style", "own-accent"];
 
-/** Opens Choose a voice for an English text and waits for its cards. */
-export async function openPane(page) {
+/** Shows the Text tab's chooser for English and waits for its cards. */
+export async function openTextChooser(page) {
   await page.choose("#language", "en");
-  await page.click("#change-voice");
-  await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .model-card").length > 0`,
-    { timeout: 10_000, what: "the cards of Choose a voice" });
+  await settled(page, TEXT);
 }
 
-/** Chooses the model's card, clicks its "Describe a voice" and waits for the form. */
+/** Chooses the model's card in the Text tab, clicks its "Describe a voice" and waits for the form. */
 export async function openForm(page, model) {
-  await pickCard(page, PANE, model);
-  await page.click(`${PANE} .voice-describe`);
-  await page.waitFor(`${visible("own-voice")} && document.getElementById("voice-pane").hidden`, { timeout: 5_000, what: "the form" });
+  await pickCard(page, TEXT, model);
+  await page.click(`${TEXT} .voice-describe`);
+  await page.waitFor(`${visible("own-voice")} && document.getElementById("text-pane").hidden`, { timeout: 5_000, what: "the form" });
 }
 
-/** Saves the open form and waits for the pane; answers the model's checked chip with its voice and label. */
+/** Saves the open form and waits for the Text tab; answers the model's checked chip with its voice and label. */
 export async function saveAndBack(page, model) {
-  const checked = `${PANE} .voice-chips[data-model=${js(model)}] .voice-chip[aria-checked="true"]`;
+  const checked = `${TEXT} .voice-chips[data-model=${js(model)}] .voice-chip[aria-checked="true"]`;
   await page.click("#own-save");
-  await page.waitFor(`${visible("voice-pane")} && document.getElementById("own-voice").hidden &&
-    document.querySelector(${js(checked)})?.dataset.voice.startsWith("own:")`, { timeout: 10_000, what: "the pane with the new voice" });
+  await page.waitFor(`${visible("text-pane")} && document.getElementById("own-voice").hidden &&
+    !document.querySelector(${js(TEXT)}).hasAttribute("aria-busy") &&
+    document.querySelector(${js(checked)})?.dataset.voice.startsWith("own:")`, { timeout: 10_000, what: "the Text tab with the new voice" });
   return page.eval(`(() => {
     const chip = document.querySelector(${js(checked)});
     return { value: chip.dataset.voice, label: ${CHIP_LABEL}(chip) };
@@ -49,12 +48,10 @@ const storedVoice = (page, optionId) => page.eval(`(async () => {
   return createVoiceStore({ storage: await createOpfsStorage() }).get(${js(optionId.slice("own:".length))});
 })()`);
 
-/** The own voices that a model's chips list, by label (it chooses the model's card and shows all its chips). */
+/** The own voices that a model's chips list in the Text tab, by label (it chooses the model's card and shows all its chips). */
 export async function ownLabels(page, model) {
-  await pickCard(page, PANE, model);
-  if (await page.eval(`!!document.querySelector(${js(`${PANE} .voice-more`)})`)) await page.click(`${PANE} .voice-more`);
-  return page.eval(`[...document.querySelectorAll(${js(`${PANE} .voice-chips[data-model=${js(model)}] .voice-chip[data-voice^="own:"]`)})]
-    .map(${CHIP_LABEL})`);
+  const chips = await cardVoices(page, TEXT, model, `(c) => [c.dataset.voice, ${CHIP_LABEL}(c)]`);
+  return chips.filter(([id]) => id.startsWith("own:")).map(([, label]) => label);
 }
 
 /** The narration of `text` from the shelf, with the loudness of its WAV. */
@@ -91,7 +88,7 @@ export const formChecks = [
     timeout: 10 * 60_000,
     async run({ page, site, assert, log }) {
       await openTextTool(page, site);
-      await openPane(page);
+      await openTextChooser(page);
       const before = await ownLabels(page, OMNI);
       await openForm(page, OMNI);
       assert.equal(await page.text("#own-title"), "Describe a voice");
@@ -105,7 +102,7 @@ export const formChecks = [
       assert.equal(await page.eval(`document.getElementById("own-name").value`), "My voice");
       assert.equal(await page.eval(`document.getElementById("own-save").disabled`), false, "Save does not work with the first choices");
       await page.click("#own-cancel");
-      assert.equal(await page.eval(visible("voice-pane")), true, "Cancel does not go back to the pane");
+      assert.equal(await page.eval(visible("text-pane")), true, "Cancel does not go back to the Text tab");
       assert.deepEqual(await ownLabels(page, OMNI), before, "Cancel saved a voice");
 
       await openForm(page, OMNI);
@@ -116,17 +113,20 @@ export const formChecks = [
       assert.equal(await page.text("#own-description"), "male, elderly, low pitch");
       await page.fill("#own-name", "Low voice");
       const chosen = await saveAndBack(page, OMNI);
-      log(`the OmniVoice row: ${js(chosen)}`);
+      log(`the OmniVoice card: ${js(chosen)}`);
       assert.equal(chosen.label, "Low voice");
+      // The saved voice is the choice for texts at once.
+      assert.deepEqual(await chosenIn(page, TEXT), { modelId: OMNI, voice: chosen.value });
+      assert.deepEqual(await storedChoice(page, "text"), { modelId: OMNI, voice: chosen.value });
       assert.ok(!(await ownLabels(page, POCKET)).includes("Low voice"), "PocketTTS lists a described voice");
       // Reading the PocketTTS chips chose its card: the described voice again.
-      await pickVoice(page, PANE, OMNI, chosen.value);
+      await pickVoice(page, TEXT, OMNI, chosen.value);
       const meta = await storedVoice(page, chosen.value);
       assert.deepEqual({ name: meta?.name, kind: meta?.kind, description: meta?.description },
         { name: "Low voice", kind: "description", description: "male, elderly, low pitch" });
 
-      await page.click("#voice-primary");
-      assert.equal(await page.eval(`document.getElementById("voice").value`), chosen.value);
+      assert.equal((await chosenIn(page, TEXT)).voice, chosen.value);
+      assert.deepEqual(await storedChoice(page, "text"), { modelId: OMNI, voice: chosen.value });
       await page.fill("#text", ONE_SENTENCE);
       await watchStatus(page);
       await page.click("#make");
@@ -144,11 +144,11 @@ export const formChecks = [
     timeout: 60_000,
     async run({ page, site, assert }) {
       await openTextTool(page, site);
-      await openPane(page);
+      await openTextChooser(page);
       const rowFacts = async (model) => {
-        await pickCard(page, PANE, model);
+        await pickCard(page, TEXT, model);
         return page.eval(`(() => {
-          const box = document.querySelector(${js(`${PANE} .voice-voices`)});
+          const box = document.querySelector(${js(`${TEXT} .voice-voices`)});
           return { text: box.querySelector(".voice-no-own")?.textContent ?? "", add: !!box.querySelector(".voice-add"),
             describe: box.querySelectorAll(".voice-describe").length, own: box.querySelectorAll("optgroup").length };
         })()`);
@@ -158,7 +158,6 @@ export const formChecks = [
       }
       const omni = await rowFacts(OMNI);
       assert.deepEqual({ ...omni, own: undefined }, { text: "", add: false, describe: 1, own: undefined });
-      await page.click("#voice-close");
     },
   },
   {
@@ -166,7 +165,7 @@ export const formChecks = [
     timeout: 60_000,
     async run({ page, site, assert, log }) {
       await openTextTool(page, site);
-      await openPane(page);
+      await openTextChooser(page);
       await openForm(page, OMNI);
       const books = (await bookRows(page)).length;
       const took = await page.eval(dropFile("#own-title", { name: "voice.wav", type: "audio/wav", bytes: toneWav(5) }));

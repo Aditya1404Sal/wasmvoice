@@ -111,7 +111,7 @@
       <p id="voice-chosen" class="voice-chosen"></p>
       <span id="voice-bar-note" class="muted small" role="status"></span>
       <div class="voice-bar-buttons">
-        <button id="voice-hear" type="button" hidden>Listen</button>
+        <button id="voice-hear" type="button" hidden>Hear it read from your book</button>
         <button id="voice-primary" class="primary" type="button">Use this voice</button>
         <button id="voice-close" type="button">Close</button>
       </div>
@@ -138,14 +138,16 @@
     <p class="muted small">The text stays on this device. The voice runs in this tab.</p>
     <div class="choices">
       <label>Language <select id="language"></select></label>
-      <label>Voice <select id="voice"></select></label>
     </div>
-    <p class="model-line small"><span id="licence" class="muted"></span> <button id="change-voice" class="link" type="button">Change voice</button></p>
+    <div id="text-voices" class="voice-chooser"></div>
+    <audio id="text-voice-audio" hidden></audio>
     <div class="actions">
       <button id="make" class="primary" type="button">Make the audio</button>
+      <button id="text-hear" type="button">Hear it</button>
       <button id="cancel" type="button" hidden>Cancel</button>
     </div>
     <p id="status" class="status" role="status"></p>
+    <audio id="text-sample-audio" hidden></audio>
     <details id="details" hidden><summary>Details</summary><pre id="details-text"></pre></details>
   </main>
 

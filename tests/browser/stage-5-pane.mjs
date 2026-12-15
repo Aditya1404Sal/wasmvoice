@@ -3,7 +3,7 @@
 // The checks run in order on one page.
 import { closeIntro, js, poll, sleep } from "./helpers.mjs";
 import { bookState, clickBook, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
-import { PANE, card, chipIn, pickCard, pickVoice, visible } from "./stage-3-voices.mjs";
+import { PANE, TEXT, card, chipIn, pickCard, pickVoice, settled, visible } from "./stage-3-voices.mjs";
 import { TEST_TEXT } from "./texts.mjs";
 
 const OMNI = "omnivoice-q8-16";
@@ -207,24 +207,29 @@ export const paneChecks = [
     },
   },
   {
-    name: "the text tool keeps Use this voice",
+    name: "the Text tab has cards, chips and Hear it, and no Change voice",
     timeout: 60_000,
     async run({ page, assert }) {
       await page.click("#voice-close");
       await page.waitFor(`!document.getElementById("books-pane").hidden`, { timeout: 10_000, what: "the book view" });
       await removeBook(page, TITLE);
       await page.click("#tab-text");
-      await page.click("#change-voice");
-      await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-chip").length > 0`,
-        { timeout: 10_000, what: "the pane from the Text tool" });
-      assert.equal(await page.text("#voice-primary"), "Use this voice");
-      assert.equal(await page.text("#voice-hear"), "Listen");
-      // A voice with a ready clip needs no Listen button; a chip without a clip does.
-      await pickVoice(page, PANE, OMNI, "auto");
-      assert.equal(await page.eval(`document.getElementById("voice-hear").hidden`), false);
-      assert.equal(await page.eval(`document.getElementById("voice-language-field").hidden`), true);
-      assert.equal(await page.text("#voice-title"), "Choose a voice");
-      await page.click("#voice-close");
+      await settled(page, TEXT);
+      const tab = () => page.eval(`({
+        gone: ["change-voice", "voice", "licence"].filter((id) => document.getElementById(id) !== null),
+        cards: document.querySelectorAll("#text-voices .model-card").length > 0,
+        chips: document.querySelectorAll("#text-voices .voice-chip").length > 0,
+        hear: document.getElementById("text-hear").checkVisibility(),
+        label: document.getElementById("text-hear").textContent,
+      })`);
+      const expected = { gone: [], cards: true, chips: true, hear: true, label: "Hear it" };
+      assert.deepEqual(await tab(), expected);
+      // Hear it is there for a voice with no ready clip and for one with a clip.
+      await pickVoice(page, TEXT, OMNI, "auto");
+      assert.deepEqual(await tab(), expected, "OmniVoice");
+      await pickCard(page, TEXT, KOKORO);
+      assert.equal(await page.eval(`!!document.querySelector("#text-voices .voice-chip.has-clip[aria-checked=true]")`), true, "no chosen clip chip");
+      assert.deepEqual(await tab(), expected, "Kokoro");
     },
   },
 ];

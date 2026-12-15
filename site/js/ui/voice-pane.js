@@ -4,18 +4,15 @@
 // the pane, from the card of a model that takes a described voice (OmniVoice).
 import { defaultVoice, filesFor, languagesFor, primary } from "../catalogue/catalogue.js";
 import { deviceClass } from "../features.js";
-import { sampleFor } from "../text/samples.js";
 import { voiceOptions } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
 import { BUSY, messageFor } from "./messages.js";
 import { decimalSize } from "./bytes.js";
 import { fillLanguages } from "./text-tool.js";
-import { createOwnVoiceForm } from "./own-voice-form.js";
 import { createVoiceChooser } from "./voice-chooser.js";
 
 const $ = (id) => document.getElementById(id);
-// Only Listen (the Text tool) reads a sample sentence; a book's Hear reads the book itself.
-const NO_SAMPLE = "No sample sentence for this language.";
+const HEAR = "Hear it read from your book";
 
 /**
  * @typedef {import("../catalogue/catalogue.js").ModelEntry} ModelEntry
@@ -35,21 +32,19 @@ const downloadLine = ({ loadedBytes, totalBytes }) =>
  *   catalogue: { models: ModelEntry[] },
  *   store: { isStored: (entry: ModelEntry, voice?: string) => Promise<boolean> },
  *   recommendFor: (input: { purpose: "book" | "text", language: string }) => { rows: Row[], recommendedId: string | null },
- *   listen: (input: { entry: ModelEntry, language: string, voice: string, signal: AbortSignal,
- *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }>,
  *   clips?: { urlFor: (modelId: string, language: string, voiceId: string) => string | null },
  *   ownVoices?: () => import("../voices/choice.js").OwnVoice[],
- *   saveVoice: Parameters<typeof createOwnVoiceForm>[0]["save"],
+ *   form: ReturnType<typeof import("./own-voice-form.js").createOwnVoiceForm>,
  *   narrationRuns?: () => boolean,
  *   onSample?: () => void,
  *   onOpen: () => void,
  *   onClose: () => void,
- * }} options `listen` makes the sample of a voice; `clips` gives the URL of a ready clip; `ownVoices` gives the person's
- *   voices as they are now; `saveVoice` adds one; `narrationRuns` is true while a text narration works;
+ * }} options `clips` gives the URL of a ready clip; `ownVoices` gives the person's voices as they are now; `form` is
+ *   "Describe a voice", shared with the Text tool; `narrationRuns` is true while a text narration works;
  *   `onSample` runs when a sample starts to play; `onOpen` hides the other panes; `onClose` shows the pane that was open before
  */
 export function createVoicePane({
-  catalogue, store, recommendFor, listen, clips = { urlFor: () => null }, ownVoices = () => [], saveVoice, narrationRuns = () => false,
+  catalogue, store, recommendFor, clips = { urlFor: () => null }, ownVoices = () => [], form, narrationRuns = () => false,
   onSample = () => {}, onOpen, onClose,
 }) {
   const pane = $("voice-pane");
@@ -58,7 +53,6 @@ export function createVoicePane({
   const primaryButton = $("voice-primary");
   const note = $("voice-bar-note");
   const languageSelect = $("voice-language");
-  const form = createOwnVoiceForm({ save: saveVoice });
   // A newer opening (or a close) makes an older drawing that still reads come to nothing.
   let seq = 0;
   /** @type {any} the options of the pane that is open, for the way back from "Describe a voice" */
@@ -71,7 +65,7 @@ export function createVoicePane({
 
   /** @type {{ controller: AbortController, url: string | null } | null} the sample that works (no url yet) or plays */
   let sample = null;
-  /** A stopped sample whose job still runs: Listen waits for its end, so the next job finds the engine free. */
+  /** A stopped sample whose job still runs: Hear waits for its end, so the next job finds the engine free. */
   let ending = null;
   function stopBookSample() {
     if (!sample) return;
@@ -85,7 +79,7 @@ export function createVoicePane({
       hear.disabled = true;
     }
     sample = null;
-    hear.textContent = hearLabel();
+    hear.textContent = HEAR;
   }
 
   // A ready clip and the sample share the pane's audio: a clip that starts stops the sample.
@@ -109,9 +103,6 @@ export function createVoicePane({
     onClose();
   }
   $("voice-close").onclick = close;
-
-  const hearLabel = () => (shown?.mode === "text" ? "Listen" : "Hear it read from your book");
-  const clipOf = (c) => (c ? clips.urlFor(c.modelId, language, c.voice) : null);
 
   /** "Describe a voice" in place of the pane; the pane comes back after Save or Cancel with the saved voice chosen. */
   function openDescribeForm(entry) {
@@ -146,16 +137,16 @@ export function createVoicePane({
     $("voice-chosen").textContent = entry ? `Chosen: ${entry.name} · ${chosenInfo.label}` : "";
     primaryButton.textContent = mode === "new-book" ? "Start the audiobook" : "Use this voice";
     primaryButton.disabled = !entry;
-    const offered = mode === "text" ? !!entry && !clipOf(chosen) : !!entry && !!shown?.bookSample;
+    const offered = !!entry && !!shown?.bookSample;
     hear.hidden = !offered;
     // A text narration holds the engine: the button is off and the bar says why.
     const working = !!sample && !sample.url;
     const blocked = offered && !working && narrationRuns();
     if (!working) hear.disabled = blocked || ending !== null;
     if (sample) return;
-    hear.textContent = hearLabel();
+    hear.textContent = HEAR;
     note.textContent = blocked ? BUSY : "";
-    if (blocked || !entry || (mode === "text" && !offered)) return;
+    if (blocked || !entry) return;
     const stored = await store.isStored(entry, entry.voices.some((v) => v.id === chosen.voice) ? chosen.voice : defaultVoice(entry, language)).catch(() => false);
     if (mine !== barSeq || sample) return;
     note.textContent = stored ? "" : `First use downloads ${decimalSize(bytesOf(filesFor(entry, chosen.voice)))}`;
@@ -178,19 +169,13 @@ export function createVoicePane({
     // A playing clip gives way to the sample.
     if (chooser.clipPlaying()) chooser.stopClip();
     if (!chosenInfo) return;
-    // Listen reads the language's sample sentence; no other language stands in for it.
-    if (shown.mode === "text" && sampleFor(language) === null) {
-      note.textContent = NO_SAMPLE;
-      return;
-    }
     const { entry } = chosenInfo;
     const mine = { controller: new AbortController(), url: null };
     sample = mine;
     hear.textContent = "Stop";
     note.textContent = "Starting.";
-    const run = shown.mode === "text" ? listen : shown.bookSample;
     try {
-      const { wav } = await run({
+      const { wav } = await shown.bookSample({
         entry, language, voice: chosen.voice, signal: mine.controller.signal,
         onProgress: (progress) => {
           if (sample !== mine) return;
@@ -202,7 +187,7 @@ export function createVoicePane({
       if (mine.controller.signal.aborted) {
         // Stopped while it was made: the bar already said so, nothing plays.
         sample = null;
-        hear.textContent = hearLabel();
+        hear.textContent = HEAR;
         return;
       }
       mine.url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
@@ -219,7 +204,7 @@ export function createVoicePane({
         note.textContent = messageFor(e);
       }
       sample = null;
-      hear.textContent = hearLabel();
+      hear.textContent = HEAR;
     } finally {
       if (ending === mine) ending = null;
       hear.disabled = false;
@@ -269,10 +254,10 @@ export function createVoicePane({
   return {
     /**
      * Shows the pane for a purpose and a language. The primary button closes it, then calls `onUse`.
-     * `mode` is "text" (Listen, Use this voice), "book" (Hear it read from your book, Use this voice) or "new-book" (Hear
-     * it read from your book, Start the audiobook, and a language list that `onLanguage` follows).
-     * @param {{ purpose: "book" | "text", language: string, textLength?: number, current?: Choice, onUse: (choice: Choice) => void,
-     *   mode?: "text" | "book" | "new-book", title?: string,
+     * `mode` is "book" (Use this voice) or "new-book" (Start the audiobook, and a language list that `onLanguage`
+     * follows); both offer "Hear it read from your book" when `bookSample` is given.
+     * @param {{ purpose: "book", language: string, textLength?: number, current?: Choice, onUse: (choice: Choice) => void,
+     *   mode?: "book" | "new-book", title?: string,
      *   onLanguage?: (language: string) => Promise<{ language: string, current: Choice }>,
      *   bookSample?: (input: { entry: ModelEntry, language: string, voice: string, signal: AbortSignal,
      *     onProgress: (progress: { phase: string, loadedBytes?: number, totalBytes?: number }) => void }) => Promise<{ wav: Uint8Array }> }} options
@@ -282,7 +267,7 @@ export function createVoicePane({
       stopBookSample();
       chooser.stopClip();
       form.hide();
-      shown = { ...options, mode: options.mode ?? (options.purpose === "text" ? "text" : "book") };
+      shown = { ...options, mode: options.mode ?? "book" };
       language = options.language;
       chosen = options.current ?? null;
       chosenInfo = null;

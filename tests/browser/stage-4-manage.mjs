@@ -1,10 +1,10 @@
-// Stage 4 browser checks of Voices in Manage (site/js/ui/manage-view.js): the list with its Remove, Listen with a
+// Stage 4 browser checks of Voices in Manage (site/js/ui/manage-view.js): the list with its Remove, Hear it with a
 // described voice, a row that another tab made stale, a book whose own voice was removed, and a voice made from a
 // recording by an older version of the site.
-import { OMNI, openForm, openPane, ownLabels, saveAndBack } from "./stage-4-form.mjs";
+import { OMNI, POCKET, openForm, openTextChooser, ownLabels, saveAndBack } from "./stage-4-form.mjs";
 import { clickBook, removeBook, storedBook, tmpFile, waitForBookView, waitForReady } from "./book-helpers.mjs";
 import { js, openTextTool, poll, storageMb, waitForEnd } from "./helpers.mjs";
-import { PANE, card, pickVoice, visible } from "./stage-3-voices.mjs";
+import { CHIP_LABEL, PANE, TEXT, card, cardVoices, chosenIn, pickVoice, visible } from "./stage-3-voices.mjs";
 
 const GONE = "This voice is no longer available. Choose another voice.";
 const IN_USE = "In use. You can remove it when the job is done.";
@@ -68,16 +68,23 @@ async function removeVoiceRow(page, name) {
   await poll(() => page.eval(voiceRows), (r) => !r.some((x) => x.name === name), `the row of ${name} to go away`);
 }
 
-/** Describes an OmniVoice voice with the name in the Text tool's pane; answers its option id. */
+/** Describes an OmniVoice voice with the name in the Text tab; answers its option id. */
 async function makeVoice(ctx, name) {
   const { page, site } = ctx;
   await openTextTool(page, site);
-  await openPane(page);
+  await openTextChooser(page);
   await openForm(page, OMNI);
   await page.fill("#own-name", name);
   const chosen = await saveAndBack(page, OMNI);
-  await page.click("#voice-close");
   return chosen.value;
+}
+
+/** The Text tab's chooser: whether the OmniVoice card offers a chip with the name, and the chosen voice. */
+async function textTab(page, name) {
+  const { modelId, voice } = await chosenIn(page, TEXT);
+  const offered = await page.eval(`[...document.querySelectorAll(${js(`${TEXT} .voice-chips[data-model=${js(OMNI)}] .voice-chip`)})]
+    .some((c) => ${CHIP_LABEL}(c) === ${js(name)})`);
+  return { modelId, offered, voice };
 }
 
 export const manageVoiceChecks = [
@@ -89,10 +96,8 @@ export const manageVoiceChecks = [
       const optionId = await makeVoice(ctx, "Manage voice");
       const voiceId = optionId.slice("own:".length);
       // The Text tool speaks with it.
-      await openPane(page);
-      await pickVoice(page, PANE, OMNI, optionId);
-      await page.click("#voice-primary");
-      assert.equal(await page.eval(`document.getElementById("voice").value`), optionId);
+      await pickVoice(page, TEXT, OMNI, optionId);
+      assert.equal((await chosenIn(page, TEXT)).voice, optionId);
       assert.ok((await filesOf(page, `voices/${voiceId}/`)).length > 0, "the voice has no files before Remove");
       const othersBefore = (await filesOf(page, "voices/")).filter((p) => !p.startsWith(`voices/${voiceId}/`));
       const mbBefore = await storageMb(page);
@@ -132,44 +137,41 @@ export const manageVoiceChecks = [
       await page.click("#manage-close");
       // The app's list follows: the Text tool no longer offers it and speaks with OmniVoice's own voice (P4-T6-M1).
       await page.click("#tab-text");
-      const tool = await page.eval(`({
-        offered: [...document.querySelectorAll("#voice option")].some((o) => o.textContent === "Manage voice"),
-        voice: document.getElementById("voice").value,
-        model: document.getElementById("licence").textContent,
-      })`);
-      log(`the Text tool after Remove: ${js(tool)}`);
-      assert.deepEqual(tool, { offered: false, voice: "auto", model: "Voice model: OmniVoice (CC-BY-NC)" });
+      const { modelId, ...tool } = await textTab(page, "Manage voice");
+      log(`the Text tool after Remove: ${js({ modelId, ...tool })}`);
+      assert.deepEqual(tool, { offered: false, voice: "auto" });
+      assert.equal(modelId, OMNI);
     },
   },
   {
-    // P4-T6-M1: Listen speaks with a described voice.
-    name: "Listen plays a sample of a described voice",
+    // P4-T6-M1: Hear it speaks with a described voice.
+    name: "Hear it plays a sample of a described voice",
     timeout: 5 * 60_000,
     async run(ctx) {
       const { page, assert, log } = ctx;
-      const optionId = await makeVoice(ctx, "Listen voice");
-      await openPane(page);
-      await pickVoice(page, PANE, OMNI, optionId);
-      assert.equal(await page.text("#voice-hear"), "Listen");
-      await page.click("#voice-hear");
-      // A failed sample ends with Listen and its message in the bar.
+      const optionId = await makeVoice(ctx, "Hear voice");
+      await pickVoice(page, TEXT, OMNI, optionId);
+      // An empty box: Hear it reads the sample sentence.
+      await page.fill("#text", "");
+      assert.equal(await page.text("#text-hear"), "Hear it");
+      await page.click("#text-hear");
+      // A failed sample ends with Hear it and its message in the status line.
       const ended = await page.waitFor(`(() => {
-        const audio = document.getElementById("voice-audio");
+        const audio = document.getElementById("text-sample-audio");
         if (audio.currentTime > 0.2 && !audio.paused) return "playing";
-        return document.getElementById("voice-hear").textContent === "Listen" && document.getElementById("voice-bar-note").textContent;
+        return document.getElementById("text-hear").textContent === "Hear it" && document.getElementById("status").textContent;
       })()`, { timeout: 4 * 60_000, what: "the sample to play" });
       assert.equal(ended, "playing");
       const bar = await page.eval(`({
-        chosen: document.getElementById("voice-chosen").textContent,
-        note: document.getElementById("voice-bar-note").textContent,
-        label: document.getElementById("voice-hear").textContent,
+        note: document.getElementById("status").textContent,
+        label: document.getElementById("text-hear").textContent,
       })`);
-      log(js(bar));
-      assert.deepEqual(bar, { chosen: "Chosen: OmniVoice · Listen voice", note: "", label: "Stop" });
-      await page.click("#voice-hear");
-      await page.click("#voice-close");
+      const chosen = await chosenIn(page, TEXT);
+      log(js({ chosen, ...bar }));
+      assert.deepEqual({ chosen, ...bar }, { chosen: { modelId: OMNI, voice: optionId }, note: "", label: "Stop" });
+      await page.click("#text-hear");
       await page.click("#manage");
-      await removeVoiceRow(page, "Listen voice");
+      await removeVoiceRow(page, "Hear voice");
       await page.click("#manage-close");
     },
   },
@@ -181,11 +183,9 @@ export const manageVoiceChecks = [
       const { page, browser, site, assert } = ctx;
       const optionId = await makeVoice(ctx, "Stale voice");
       const voiceId = optionId.slice("own:".length);
-      // The Text tool speaks with it, so its list shows whether the page read the voices again.
-      await openPane(page);
-      await pickVoice(page, PANE, OMNI, optionId);
-      await page.click("#voice-primary");
-      assert.equal(await page.eval(`document.getElementById("voice").value`), optionId);
+      // The Text tool speaks with it, so its chips show whether the page read the voices again.
+      await pickVoice(page, TEXT, OMNI, optionId);
+      assert.equal((await chosenIn(page, TEXT)).voice, optionId);
       await page.click("#manage");
       await poll(() => page.eval(voiceRows), (r) => r.some((x) => x.name === "Stale voice" && !x.disabled), "Remove of Stale voice");
       const other = await browser.newPage();
@@ -207,11 +207,9 @@ export const manageVoiceChecks = [
       assert.deepEqual((await page.eval(voiceRows)).map((x) => x.note).filter(Boolean), [], "a row has a note");
       await page.click("#manage-close");
       await page.click("#tab-text");
-      const tool = await page.eval(`({
-        offered: [...document.querySelectorAll("#voice option")].some((o) => o.textContent === "Stale voice"),
-        voice: document.getElementById("voice").value,
-      })`);
+      const { modelId, ...tool } = await textTab(page, "Stale voice");
       assert.deepEqual(tool, { offered: false, voice: "auto" }, "the Text tool still has the voice");
+      assert.equal(modelId, OMNI);
       assert.deepEqual(page.console.slice(logged), [], "Remove logged an error");
     },
   },
@@ -274,9 +272,7 @@ export const manageVoiceChecks = [
       const { page, assert, log } = ctx;
       await makeVoice(ctx, "Idle voice");
       const busy = await makeVoice(ctx, "Busy voice");
-      await openPane(page);
-      await pickVoice(page, PANE, OMNI, busy);
-      await page.click("#voice-primary");
+      await pickVoice(page, TEXT, OMNI, busy);
       await page.fill("#text", LONG_TEXT);
       await page.click("#make");
       await page.click("#manage");
@@ -328,14 +324,14 @@ export const manageVoiceChecks = [
       log(`the voice store lists ${js(listed)}`);
       assert.ok(listed.some(([id, kind]) => id === OLD_VOICE.id && kind === "clip"), "the voice store does not list the old voice");
 
-      // The page reads the voices at start: the voice is in no voice list.
+      // The page reads the voices at start: no card offers the voice.
       await openTextTool(page, site);
-      await openPane(page);
-      const offered = await page.eval(`[...document.querySelectorAll("#voice option, #voice-rows option")]
-        .filter((o) => o.textContent === ${js(OLD_VOICE.name)}).length`);
-      assert.equal(offered, 0, "a voice list offers the old voice");
+      await openTextChooser(page);
+      for (const model of [OMNI, POCKET]) {
+        const labels = await cardVoices(page, TEXT, model, CHIP_LABEL);
+        assert.equal(labels.filter((label) => label === OLD_VOICE.name).length, 0, `the ${model} card offers the old voice`);
+      }
       assert.ok(!(await ownLabels(page, OMNI)).includes(OLD_VOICE.name));
-      await page.click("#voice-close");
 
       // A book that speaks with it says that the voice is gone, as for a removed voice.
       await page.click("#tab-books");

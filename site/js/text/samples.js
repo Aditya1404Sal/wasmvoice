@@ -1,4 +1,4 @@
-// One plain sentence for each language that Supertonic 3, Kokoro and PocketTTS speak, for the speak check and Listen.
+// One plain sentence for each language that Supertonic 3, Kokoro and PocketTTS speak, for the speak check and Hear it.
 import { primary } from "../catalogue/catalogue.js";
 
 /** @type {Record<string, string>} */

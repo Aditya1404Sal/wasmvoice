@@ -23,6 +23,9 @@ class El {
     else this._value = options.some((o) => o.value === v) ? v : "";
   }
   addEventListener(type, handler) { (this.listeners ??= {})[type] = handler; }
+  play() { return Promise.resolve(); }
+  pause() {}
+  removeAttribute() {}
 }
 const els = new Map();
 globalThis.document = { getElementById: (id) => { if (!els.has(id)) els.set(id, new El()); return els.get(id); }, createElement: () => new El() };
@@ -32,22 +35,40 @@ const { createTextTool, fillLanguages } = await import("../site/js/ui/text-tool.
 const { useCatalogueNames } = await import("../site/js/ui/language-names.js");
 const { recommend } = await import("../site/js/device/recommend.js");
 const { REFERENCE_SCORE } = await import("../site/js/device/reference.js");
+const { findModel } = await import("../site/js/catalogue/catalogue.js");
+const { pickModel } = await import("../site/js/voices/choice.js");
+const { deviceClass } = await import("../site/js/features.js");
+const { sampleFor } = await import("../site/js/text/samples.js");
+const { typedSampleText } = await import("../site/js/text/book-sample.js");
 const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
 const $ = (id) => document.getElementById(id);
+const KOKORO = "kokoro-82m-q8";
+const OMNI = "omnivoice-q8-16";
+const DESCRIBED = { id: "v1", name: "Low voice", kind: "description" };
 
 /**
- * @param {{ recommended?: Record<string, string> }} [options] the recommended model of each language, in place of recommend()
- * @returns {{ byHand: (code: string) => string, voiceByHand: (id: string) => string, tool: any, storage: Storage,
- *   stored: () => any }} byHand picks a language and returns "model voice" of the next narration; voiceByHand picks a voice
+ * @param {{ recommended?: Record<string, string>, described?: any, listen?: Function }} [options] `recommended`: the
+ *   recommended model of each language, in place of recommend(); `described`: the voice that "Describe a voice" saves;
+ *   `listen`: makes a sample
+ * @returns {{ byHand: (code: string) => string, voiceByHand: (id: string) => string, card: (modelId: string, voice: string) => string,
+ *   next: () => string, calls: any[], tool: any, storage: Storage, stored: () => any }} byHand picks a language and
+ *   returns "model voice" of the next narration; voiceByHand clicks a chip of the shown model; card clicks a model's card;
+ *   `calls` holds the options of each chooser.show
  */
-function start(stored, ownVoices = [], { recommended } = {}) {
+function start(stored, ownVoices = [], { recommended, described = null, listen = async () => ({ wav: new Uint8Array(4) }) } = {}) {
   const store = new Map(stored ? [["wasmvoice.choice", JSON.stringify({ text: stored })]] : []);
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
   const recommendFor = ({ purpose, language }) => (recommended
     ? { recommendedId: recommended[language] ?? null }
     : recommend(catalogue, { purpose, language, deviceClass: "computer", score: REFERENCE_SCORE, measured: {} }));
+  const calls = [];
+  // A chooser that draws nothing: it keeps the options of each show and resolves the current choice.
+  const chooser = { show: (options) => { calls.push(options); return Promise.resolve(options.current); }, stopClip() {} };
   let made = null;
-  const tool = createTextTool({ catalogue, storage, recommendFor, ownVoices: () => ownVoices, openVoicePane() {}, onMake: (x) => { made = x; }, onCancel() {} });
+  const tool = createTextTool({
+    catalogue, storage, recommendFor, ownVoices: () => ownVoices, chooser, openDescribe: (onDone) => onDone(described), listen,
+    onSample() {}, onMake: (x) => { made = x; }, onCancel() {},
+  });
   const next = () => {
     $("make").onclick();
     return `${made.entry.id} ${made.voice}`;
@@ -55,6 +76,8 @@ function start(stored, ownVoices = [], { recommended } = {}) {
   return {
     tool,
     storage,
+    calls,
+    next,
     stored: () => JSON.parse(store.get("wasmvoice.choice") ?? "{}").text ?? null,
     byHand(code) {
       $("language").value = code;
@@ -62,8 +85,11 @@ function start(stored, ownVoices = [], { recommended } = {}) {
       return next();
     },
     voiceByHand(id) {
-      $("voice").value = id;
-      $("voice").onchange();
+      calls.at(-1).onChoose({ modelId: calls.at(-1).current.modelId, voice: id }, { how: "chip" });
+      return next();
+    },
+    card(modelId, voice) {
+      calls.at(-1).onChoose({ modelId, voice }, { how: "card" });
       return next();
     },
   };
@@ -128,9 +154,7 @@ test("a stored Kokoro choice stays across Chinese and English", () => {
 test("a stored described voice stays, under Your voices", () => {
   const tool = start({ modelId: "omnivoice-q8-16", voice: "own:v1" }, [{ id: "v1", name: "Test voice", kind: "description" }]);
   assert.equal(tool.byHand("en"), "omnivoice-q8-16 own:v1");
-  const group = $("voice").children.at(-1);
-  assert.equal(group.label, "Your voices");
-  assert.deepEqual(group.children.map((o) => [o.value, o.textContent]), [["own:v1", "Test voice"]]);
+  assert.deepEqual(tool.calls.at(-1).current, { modelId: "omnivoice-q8-16", voice: "own:v1" });
 });
 
 test("a stored own voice that is gone gives the model's default voice", () => {
@@ -141,7 +165,95 @@ test("a stored own voice that is gone gives the model's default voice", () => {
 test("a stored voice made from a recording is not offered: the model's default voice", () => {
   const tool = start({ modelId: "pocket-tts-en-q8", voice: "own:v1" }, [{ id: "v1", name: "Recorded", kind: "clip", transcript: "Hello." }]);
   assert.equal(tool.byHand("en"), "pocket-tts-en-q8 alba");
-  assert.ok(!$("voice").children.some((c) => c.label === "Your voices"), "the list has Your voices");
+  assert.deepEqual(tool.calls.at(-1).current, { modelId: "pocket-tts-en-q8", voice: "alba" });
+});
+
+test("a card click saves the choice for texts", () => {
+  const tool = start(null, [], { recommended: { en: "supertonic-3-f16" } });
+  assert.equal(tool.byHand("en"), "supertonic-3-f16 M1");
+  assert.equal(tool.card(KOKORO, "af_bella"), "kokoro-82m-q8 af_bella");
+  assert.deepEqual(tool.stored(), { modelId: KOKORO, voice: "af_bella" });
+  assert.equal(tool.next(), "kokoro-82m-q8 af_bella");
+});
+
+test("a drawn choice changes the next narration and saves nothing", () => {
+  const tool = start(null, [], { recommended: { en: "supertonic-3-f16" } });
+  assert.equal(tool.byHand("en"), "supertonic-3-f16 M1");
+  tool.calls.at(-1).onChoose({ modelId: KOKORO, voice: "af_sky" }, { how: "drawn" });
+  assert.equal(tool.next(), "kokoro-82m-q8 af_sky");
+  assert.equal(tool.stored(), null);
+});
+
+test("the chooser gets the Text tool's purpose, language and choice", () => {
+  const tool = start(null);
+  const { purpose, language, current } = tool.calls[0];
+  const recommendation = recommend(catalogue, { purpose: "text", language: "en", deviceClass: "computer", score: REFERENCE_SCORE, measured: {} });
+  const picked = pickModel(catalogue, { language: "en", deviceClass: deviceClass(), choice: null, ownVoices: [], recommendation });
+  assert.deepEqual({ purpose, language, current }, { purpose: "text", language: "en", current: picked });
+});
+
+test("a described voice made in the Text tab becomes the choice", () => {
+  const tool = start(null, [DESCRIBED], { described: DESCRIBED });
+  tool.byHand("en");
+  tool.calls.at(-1).onDescribe(findModel(catalogue, OMNI));
+  assert.deepEqual(tool.stored(), { modelId: OMNI, voice: "own:v1" });
+  assert.equal(tool.next(), "omnivoice-q8-16 own:v1");
+  assert.deepEqual(tool.calls.at(-1).current, { modelId: OMNI, voice: "own:v1" });
+});
+
+/** A `listen` that records its input and makes a tiny WAV. */
+function fakeListen() {
+  const heard = [];
+  return { heard, listen: async (input) => { heard.push(input); return { wav: new Uint8Array(4) }; } };
+}
+/** Clicks Hear it and lets the sample's promises settle. */
+async function hearIt() {
+  $("text-hear").onclick();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+}
+const paragraph = (n) => Array.from({ length: 6 }, (_, i) => `Paragraph ${n} has sentence ${i}, and it goes on for a little while longer.`).join(" ");
+
+test("Hear it reads the first lines of the typed text in the chosen voice", async () => {
+  const { heard, listen } = fakeListen();
+  const tool = start(null, [], { recommended: { en: "supertonic-3-f16" }, listen });
+  tool.byHand("en");
+  tool.card(KOKORO, "af_bella");
+  const box = [1, 2, 3].map(paragraph).join("\n\n");
+  $("text").value = box;
+  await hearIt();
+  assert.equal(heard.length, 1);
+  const [{ entry, voice, language, text }] = heard;
+  assert.deepEqual({ entry: entry.id, voice, language }, { entry: KOKORO, voice: "af_bella", language: "en" });
+  assert.equal(text, typedSampleText(box, findModel(catalogue, KOKORO), "en"));
+  assert.ok(text.length > 0 && text.length < box.length, `the sample has ${text.length} of ${box.length} characters`);
+});
+
+test("Hear it with an empty box reads the sample sentence", async () => {
+  const { heard, listen } = fakeListen();
+  const tool = start(null, [], { listen });
+  tool.byHand("en");
+  $("text").value = "";
+  await hearIt();
+  assert.deepEqual(heard.map((h) => h.text), [sampleFor("en")]);
+});
+
+test("Hear it in a language with no sample sentence and an empty box says so", async () => {
+  const { heard, listen } = fakeListen();
+  const tool = start(null, [], { listen });
+  tool.byHand("sw");
+  $("text").value = "";
+  await hearIt();
+  assert.deepEqual(heard, []);
+  assert.equal($("status").textContent, "No sample sentence for this language.");
+});
+
+test("Hear it works for a described voice", async () => {
+  const { heard, listen } = fakeListen();
+  const tool = start({ modelId: OMNI, voice: "own:v1" }, [DESCRIBED], { listen });
+  assert.equal(tool.byHand("en"), "omnivoice-q8-16 own:v1");
+  $("text").value = "";
+  await hearIt();
+  assert.deepEqual(heard.map((h) => [h.entry.id, h.voice]), [[OMNI, "own:v1"]]);
 });
 
 test("the language lists have no bare code and no name twice", () => {

@@ -278,29 +278,35 @@ export function createVoiceChooser({
      */
     async show({ purpose, language, current, textLength, onChoose, onDescribe }) {
       const mine = ++seq;
-      const { rows, recommendedId } = recommendFor({ purpose, language });
-      const stored = await Promise.all(rows.map(({ entry }) => store.isStored(entry, defaultVoice(entry, language)).catch(() => false)));
-      if (mine !== seq) return null;
-      // A clip never outlives the drawing of its chip.
-      stopClip();
-      if (rows.length === 0) {
-        view = null;
-        root.replaceChildren(el("p", "voice-none", `No voice on this ${word} speaks ${languageName(language)}.`));
-        return null;
+      // Busy until the newest show has drawn: what is on view may still be an older drawing.
+      root.setAttribute("aria-busy", "true");
+      try {
+        const { rows, recommendedId } = recommendFor({ purpose, language });
+        const stored = await Promise.all(rows.map(({ entry }) => store.isStored(entry, defaultVoice(entry, language)).catch(() => false)));
+        if (mine !== seq) return null;
+        // A clip never outlives the drawing of its chip.
+        stopClip();
+        if (rows.length === 0) {
+          view = null;
+          root.replaceChildren(el("p", "voice-none", `No voice on this ${word} speaks ${languageName(language)}.`));
+          return null;
+        }
+        const chosen = drawnChoice({ rows, recommendedId, current, language, ownVoices: ownVoices() });
+        view = {
+          language, rows, recommendedId, stored, textLength, onChoose, onDescribe, chosen,
+          remembered: new Map(current ? [[current.modelId, current.voice]] : []), filter: "all", expanded: false,
+        };
+        const cards = el("div", "model-cards");
+        cards.setAttribute("role", "radiogroup");
+        cards.setAttribute("aria-label", "Voice models");
+        cards.append(...rows.map((row, i) => cardFor(row, i)));
+        root.replaceChildren(cards, voicesBox());
+        markChosen();
+        report("drawn");
+        return chosen;
+      } finally {
+        if (mine === seq) root.removeAttribute("aria-busy");
       }
-      const chosen = drawnChoice({ rows, recommendedId, current, language, ownVoices: ownVoices() });
-      view = {
-        language, rows, recommendedId, stored, textLength, onChoose, onDescribe, chosen,
-        remembered: new Map(current ? [[current.modelId, current.voice]] : []), filter: "all", expanded: false,
-      };
-      const cards = el("div", "model-cards");
-      cards.setAttribute("role", "radiogroup");
-      cards.setAttribute("aria-label", "Voice models");
-      cards.append(...rows.map((row, i) => cardFor(row, i)));
-      root.replaceChildren(cards, voicesBox());
-      markChosen();
-      report("drawn");
-      return chosen;
     },
     stopClip,
     clipPlaying: () => clip !== null,

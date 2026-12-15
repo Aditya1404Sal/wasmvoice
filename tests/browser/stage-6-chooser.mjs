@@ -1,6 +1,12 @@
-// Stage 6 browser checks of the voice chooser (site/js/ui/voice-chooser.js), drawn by page code into an element of
-// its own, apart from the pane and the Text tab. The checks share one page; each shows the chooser it needs.
-import { closeIntro, js, mark } from "./helpers.mjs";
+// Stage 6 browser checks of the voice chooser (site/js/ui/voice-chooser.js): first drawn by page code into an element
+// of its own, apart from the pane and the Text tab, then in the Text tab and the pane of the page. The checks share
+// one page; each shows the chooser it needs.
+import { closeIntro, js, mark, openTextTool } from "./helpers.mjs";
+import {
+  DROP_ON, clickBook, playButton, removeBook, shortBook, waitForBookView, waitForStart, waitUntilPlaying,
+} from "./book-helpers.mjs";
+import { CHIP_LABEL, PANE, TEXT, chipIn, chosenIn, pickVoice, settled, storedChoice, visible } from "./stage-3-voices.mjs";
+import { addReadyBook } from "./stage-5-harden.mjs";
 
 const ROOT = "#check-chooser";
 const KOKORO = "kokoro-82m-q8";
@@ -8,6 +14,8 @@ const SUPERTONIC = "supertonic-3-f16";
 const OMNI = "omnivoice-q8-16";
 const POCKET_EN = "pocket-tts-en-q8";
 const HEART_CLIP = /\/clips\/kokoro-82m-q8\/en\/af_heart\.m4a$/;
+const INLINE_BOOK = "Inline Book";
+const TWO_PLACES = "Two Places";
 
 /**
  * Page code: a chooser in div#check-chooser with an audio of its own. window.__show(options) shows it and logs each
@@ -277,6 +285,118 @@ export const chooserChecks = [
       assert.deepEqual(shown, [null, { modelId: SUPERTONIC, voice: "F2" }]);
       const s = await chooserState(page);
       assert.deepEqual([s.picked, s.checked, s.log], [[SUPERTONIC], ["F2"], [["drawn", SUPERTONIC, "F2"]]]);
+    },
+  },
+  {
+    name: "the Text tab chooses inline",
+    timeout: 120_000,
+    async run({ page, site, assert }) {
+      await page.goto(site);
+      await closeIntro(page);
+      await page.eval(`localStorage.removeItem("wasmvoice.choice")`);
+      await page.eval(addReadyBook(INLINE_BOOK, [{ title: "One", seconds: 3 }]));
+      await page.reload();
+      await waitForStart(page);
+      await page.click("#tab-text");
+      await settled(page, TEXT);
+      const order = await page.eval(`(() => {
+        const follows = (a, b) => !!(document.getElementById(a).compareDocumentPosition(document.getElementById(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return { make: follows("text-voices", "make"), hear: follows("make", "text-hear") };
+      })()`);
+      assert.deepEqual(order, { make: true, hear: true });
+      await page.click(`${TEXT} .model-card[data-model=${js(KOKORO)}] .model-pick`);
+      assert.deepEqual(await storedChoice(page, "text"), { modelId: KOKORO, voice: "af_heart" });
+
+      // A chapter plays in a loop; a clip chip of the Text tab pauses it.
+      await page.click("#tab-books");
+      await clickBook(page, INLINE_BOOK);
+      await waitForBookView(page, INLINE_BOOK);
+      await page.click(playButton(1));
+      await waitUntilPlaying(page);
+      await page.eval(`document.getElementById("audio").loop = true`);
+      await page.click("#tab-text");
+      await settled(page, TEXT);
+      await page.click(`${chipIn(TEXT, KOKORO, "af_heart")}.has-clip`);
+      await page.waitFor(`document.getElementById("text-voice-audio").currentTime > 0`, { timeout: 5000, what: "the clip to play" });
+      assert.match(await page.eval(`document.getElementById("text-voice-audio").src`), HEART_CLIP);
+      assert.equal(await page.eval(`document.getElementById("audio").paused`), true, "the player still plays");
+      await page.click(chipIn(TEXT, KOKORO, "af_heart"));
+      await removeBook(page, INLINE_BOOK);
+    },
+  },
+  {
+    // Review Focus 3.
+    name: "a stale saved choice for texts falls back",
+    timeout: 60_000,
+    async run({ page, site, assert }) {
+      const stale = { modelId: "gone-model", voice: "gone" };
+      await page.eval(`localStorage.setItem("wasmvoice.choice", ${js(JSON.stringify({ text: stale }))})`);
+      await openTextTool(page, site);
+      await settled(page, TEXT);
+      const found = await page.eval(`(async () => {
+        const { defaultVoice, findModel } = await import("/js/catalogue/catalogue.js");
+        const catalogue = await (await fetch("/catalogue.json")).json();
+        const all = (selector) => [...document.querySelectorAll(${js(TEXT)} + " " + selector)];
+        const badged = all(".voice-badge").map((b) => b.closest(".model-card").dataset.model);
+        return {
+          badged,
+          picked: all(".model-pick[aria-checked=true]").map((b) => b.closest(".model-card").dataset.model),
+          checked: all(".voice-chip[aria-checked=true]").map((c) => c.dataset.voice),
+          voice: badged.length === 1 ? defaultVoice(findModel(catalogue, badged[0]), document.getElementById("language").value) : null,
+        };
+      })()`);
+      assert.equal(found.badged.length, 1, "no single Recommended card");
+      assert.deepEqual([found.picked, found.checked], [found.badged, [found.voice]]);
+      assert.deepEqual(await storedChoice(page, "text"), stale, "the stale choice was overwritten");
+    },
+  },
+  {
+    // Review Focus 5.
+    name: "one model for the language",
+    timeout: 60_000,
+    async run({ page, assert }) {
+      await page.choose("#language", "sw");
+      await settled(page, TEXT);
+      const found = await page.eval(`(() => {
+        const all = (selector) => [...document.querySelectorAll(${js(TEXT)} + " " + selector)];
+        return {
+          models: all(".model-card").map((c) => c.dataset.model),
+          picked: all(".model-pick[aria-checked=true]").map((b) => b.closest(".model-card").dataset.model),
+          first: all(".voice-chip").slice(0, 1).map(${CHIP_LABEL}),
+          describe: all(".voice-describe").length,
+          filters: all(".voice-filters").length,
+        };
+      })()`);
+      assert.deepEqual(found, { models: [OMNI], picked: [OMNI], first: ["Automatic"], describe: 1, filters: 0 });
+    },
+  },
+  {
+    // Review Focus 1.
+    name: "the pane and the Text tab keep their own choices",
+    timeout: 120_000,
+    async run({ page, site, assert }) {
+      await page.eval(`localStorage.setItem("wasmvoice.choice", ${js(JSON.stringify({ book: { modelId: SUPERTONIC, voice: "M3" } }))})`);
+      await openTextTool(page, site);
+      await page.choose("#language", "en");
+      await pickVoice(page, TEXT, KOKORO, "af_bella");
+      // The chip's clip plays; in a loop it still plays when the pane opens.
+      await page.waitFor(`(() => { const a = document.getElementById("text-voice-audio"); return a.currentTime > 0 && !a.paused; })()`,
+        { timeout: 5000, what: "the clip of af_bella" });
+      await page.eval(`document.getElementById("text-voice-audio").loop = true`);
+      const epub = Buffer.from(shortBook(TWO_PLACES)).toString("base64");
+      await page.eval(DROP_ON("#text-pane", [{ name: "two-places.epub", base64: epub }]));
+      await page.waitFor(`${visible("voice-pane")} && !!document.querySelector("#voice-rows .model-card")`,
+        { timeout: 30_000, what: "the pane of the dropped book" });
+      assert.equal(await page.eval(`document.getElementById("text-voice-audio").paused`), true, "the Text tab's clip still plays");
+      assert.deepEqual(await chosenIn(page, PANE), { modelId: SUPERTONIC, voice: "M3" });
+      await pickVoice(page, PANE, SUPERTONIC, "F2");
+      await page.click("#voice-close");
+      await page.waitFor(`!document.getElementById("books-pane").hidden`, { timeout: 10_000, what: "the book view" });
+      await page.click("#tab-text");
+      assert.deepEqual(await chosenIn(page, TEXT), { modelId: KOKORO, voice: "af_bella" });
+      assert.deepEqual(await storedChoice(page, "text"), { modelId: KOKORO, voice: "af_bella" });
+      assert.deepEqual(await storedChoice(page, "book"), { modelId: SUPERTONIC, voice: "M3" });
+      await removeBook(page, TWO_PLACES);
     },
   },
 ];

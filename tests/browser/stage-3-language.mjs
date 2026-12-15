@@ -2,6 +2,7 @@
 // Headless Chrome reports the language detector as "downloadable", so these checks exercise the guess from the letters.
 import { closeIntro, js, openTextTool, poll, sleep } from "./helpers.mjs";
 import { closeChoosePane, removeBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
+import { TEXT, settled } from "./stage-3-voices.mjs";
 
 // A TXT book is titled by its file name.
 const GREEK_BOOK = "greek";
@@ -35,8 +36,12 @@ export const languageChecks = [
       await typeText(page, KOREAN);
       await page.waitFor(`document.getElementById("language").value === "ko"`, { timeout: 5_000, what: "the language to follow the Korean text" });
       assert.equal(await select(page, "language"), "Korean");
-      const voices = await page.eval(`document.querySelectorAll("#voice option").length`);
-      log(`Korean: model ${await page.text("#licence")}, ${voices} voices`);
+      await settled(page, TEXT);
+      const { model, voices } = await page.eval(`({
+        model: document.querySelector("#text-voices .model-card:has(.model-pick[aria-checked=true]) .voice-name")?.textContent ?? "",
+        voices: document.querySelectorAll("#text-voices .voice-chip").length,
+      })`);
+      log(`Korean: model ${model}, ${voices} voices`);
       assert.ok(voices > 0, "the voice list is empty");
 
       // Greek text changes it again: the guess is not a choice by hand.

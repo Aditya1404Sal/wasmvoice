@@ -6,8 +6,8 @@ import {
   SINE_CHAPTER, bookState, bookTitleButton, clickBook, playButton, removeBook, storedBook, waitForBookView, waitForStart,
 } from "./book-helpers.mjs";
 import { FAKE_ENGINE, REAL_ENGINE, startBook } from "./engine-failures.mjs";
-import { PANE, card, visible } from "./stage-3-voices.mjs";
-import { OMNI, openForm, openPane, saveAndBack } from "./stage-4-form.mjs";
+import { TEXT, settled, visible } from "./stage-3-voices.mjs";
+import { OMNI, openForm, openTextChooser, saveAndBack } from "./stage-4-form.mjs";
 
 const RETRIED = "Retried Book";
 const RETRY_ALL = "Try again on all failed chapters";
@@ -18,7 +18,6 @@ const GONE_BOOK = "Gone Model Book";
 const SAVED_VOICE = "Kept Voice";
 const status = `document.getElementById("status").textContent`;
 const shown = (id) => `!document.getElementById(${js(id)}).hidden`;
-const barNote = `document.getElementById("voice-bar-note").textContent`;
 const KEY_CODES = { Tab: 9, Escape: 27 };
 /** Presses a key as the keyboard does. */
 async function press(page, key) {
@@ -39,7 +38,7 @@ const TABS_AND_HEADINGS = `({
  * Page code: puts a ready book on the shelf, a sine chapter of `seconds` for each chapter title; answers its id.
  * @param {string} title @param {{ title: string, seconds: number }[]} chapters
  */
-const addReadyBook = (title, chapters) => `(async () => {
+export const addReadyBook = (title, chapters) => `(async () => {
   const [{ createShelf }, { createOpfsStorage }, { chapterFile }] = await Promise.all([
     import("/js/store/shelf.js"), import("/js/store/opfs.js"), import("/js/jobs/convert-book.js")]);
   const shelf = createShelf(await createOpfsStorage());
@@ -55,6 +54,7 @@ const addReadyBook = (title, chapters) => `(async () => {
   return item.id;
 })()`;
 const FOCUS_BOOK = "Focus Book";
+const TABS_BOOK = "Tabs Book";
 // The book's own voice, chosen again: the shelf, the book view and an open Manage are drawn again.
 const REDRAW = `document.getElementById("book-voice").dispatchEvent(new Event("change"))`;
 
@@ -373,13 +373,19 @@ export const hardenChecks = [
       await page.waitFor(shown("books-pane"), { timeout: 10_000, what: "the Audiobooks tool" });
       assert.deepEqual((await page.eval(TABS_AND_HEADINGS)).tabs, ["tab-books"]);
 
-      await page.click("#tab-text");
-      await page.click("#change-voice");
+      // The voice pane of a ready book.
+      await page.eval(addReadyBook(TABS_BOOK, [{ title: "One", seconds: 1 }]));
+      await page.reload();
+      await waitForStart(page);
+      await clickBook(page, TABS_BOOK);
+      await waitForBookView(page, TABS_BOOK);
+      await page.click("#book-change-voice");
       await page.waitFor(shown("voice-pane"), { timeout: 10_000, what: "the voice pane" });
       assert.deepEqual((await page.eval(TABS_AND_HEADINGS)).tabs, [], "a tab is still the current one while the voice pane is open");
       await page.click("#voice-close");
-      await page.waitFor(shown("text-pane"), { timeout: 10_000, what: "the Text tool" });
-      assert.deepEqual((await page.eval(TABS_AND_HEADINGS)).tabs, ["tab-text"]);
+      await page.waitFor(shown("books-pane"), { timeout: 10_000, what: "the Audiobooks tool" });
+      assert.deepEqual((await page.eval(TABS_AND_HEADINGS)).tabs, ["tab-books"]);
+      await removeBook(page, TABS_BOOK);
     },
   },
   {
@@ -484,20 +490,22 @@ export const hardenChecks = [
     },
   },
   {
-    name: "Listen in a language with no sample sentence says so",
+    name: "Hear it in a language with no sample sentence says so",
     timeout: 60_000,
     async run({ page, site, assert }) {
       // Only OmniVoice speaks Swahili, and no sample sentence is written in it.
       await openTextTool(page, site);
+      await page.fill("#text", "");
       await page.choose("#language", "sw");
-      await page.click("#change-voice");
-      await page.waitFor(`${visible("voice-pane")} && !!document.querySelector(${js(card(PANE, OMNI))}) && ${shown("voice-hear")}`,
-        { timeout: 10_000, what: "the OmniVoice card and Listen" });
-      assert.equal(await page.text("#voice-hear"), "Listen");
-      await page.click("#voice-hear");
-      await page.waitFor(`${barNote} === ${js(NO_SAMPLE)}`, { timeout: 10_000, what: "the no-sample line" });
-      assert.equal(await page.text("#voice-hear"), "Listen");
-      await page.click("#voice-close");
+      await settled(page, TEXT);
+      assert.equal(await page.eval(`document.querySelector("#text-voices .model-pick[aria-checked=true]").closest(".model-card").dataset.model`), OMNI);
+      assert.equal(await page.eval(shown("text-hear")), true, "no Hear it");
+      assert.equal(await page.text("#text-hear"), "Hear it");
+      await page.click("#text-hear");
+      await page.waitFor(`${status} === ${js(NO_SAMPLE)}`, { timeout: 10_000, what: "the no-sample line" });
+      assert.equal(await page.text("#text-hear"), "Hear it");
+      // No job: Make the audio is on.
+      assert.equal(await page.eval(`document.getElementById("make").disabled`), false, "a job started");
     },
   },
   {
@@ -541,7 +549,7 @@ export const hardenChecks = [
     timeout: 60_000,
     async run({ page, site, assert }) {
       await openTextTool(page, site);
-      await openPane(page);
+      await openTextChooser(page);
       await openForm(page, OMNI);
       // The next walk of the voices folder fails once: after the save, the list cannot be read.
       await page.eval(`(() => {
@@ -556,7 +564,6 @@ export const hardenChecks = [
       const added = await saveAndBack(page, OMNI);
       assert.equal(added.label, SAVED_VOICE);
       assert.equal(await page.text("#own-status"), "");
-      await page.click("#voice-close");
       await page.eval(`(async () => {
         const [{ createVoiceStore }, { createOpfsStorage }] = await Promise.all([import("/js/voices/voice-store.js"), import("/js/store/opfs.js")]);
         await createVoiceStore({ storage: await createOpfsStorage() }).remove(${js(added.value.slice("own:".length))});

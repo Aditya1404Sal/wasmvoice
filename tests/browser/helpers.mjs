@@ -105,7 +105,7 @@ export async function storageMb(page) {
 
 
 /**
- * Serves an empty clips manifest, so the voice pane has no ready samples (Listen shows for every voice).
+ * Serves an empty clips manifest, so no chip has a ready clip (a chip click only selects its voice).
  * @returns {() => Promise<void>} puts the real manifest back
  */
 export async function withoutClips(page) {

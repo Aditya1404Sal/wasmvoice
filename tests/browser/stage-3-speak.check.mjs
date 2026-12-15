@@ -1,6 +1,6 @@
 // Stage 3: every model of the catalogue makes audio in each language it speaks, with that language's default voice.
-// Each pair goes through the page the way a person does: paste the sample, choose the language, choose the model in
-// "Choose a voice", Make the audio, then read the WAV of the narration.
+// Each pair goes through the page the way a person does: paste the sample, choose the language, choose the model's
+// card and the voice's chip in the Text tab, Make the audio, then read the WAV of the narration.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseWav } from "../../site/js/audio/wav.js";
@@ -8,7 +8,7 @@ import { defaultVoice } from "../../site/js/catalogue/catalogue.js";
 import { sampleFor } from "../../site/js/text/samples.js";
 import { SILENCE_RMS } from "../../tools/browser/audio-check.mjs";
 import { READY, js, openTextTool, sleep, waitForEnd, watchStatus } from "./helpers.mjs";
-import { PANE, card, pickVoice } from "./stage-3-voices.mjs";
+import { TEXT, chosenIn, pickVoice } from "./stage-3-voices.mjs";
 
 const catalogue = JSON.parse(await readFile(new URL("../../site/catalogue.json", import.meta.url), "utf8"));
 /** OmniVoice speaks 648 languages; the check covers the three that the spec names. */
@@ -27,13 +27,9 @@ async function speak({ page, site, tmp, audioFacts }, { entry, language, voice }
   // The language guess runs 500 ms after the text changes; choosing a language by hand ends it.
   await sleep(1500);
   await page.choose("#language", language);
-  await page.click("#change-voice");
-  await page.waitFor(`document.getElementById("voice-pane").hidden === false && !!document.querySelector(${js(card(PANE, entry.id))})`,
-    { timeout: 10_000, what: `the ${entry.name} card for ${language}` });
-  await pickVoice(page, PANE, entry.id, voice);
-  await page.click("#voice-primary");
-  const shown = await page.eval(`document.getElementById("voice").value`);
-  if (shown !== voice) throw new Error(`the voice select shows ${shown}, expected ${voice}`);
+  await pickVoice(page, TEXT, entry.id, voice);
+  const shown = await chosenIn(page, TEXT);
+  if (shown.modelId !== entry.id || shown.voice !== voice) throw new Error(`the Text tab shows ${js(shown)}, expected ${entry.id} ${voice}`);
 
   await watchStatus(page);
   await page.click("#make");

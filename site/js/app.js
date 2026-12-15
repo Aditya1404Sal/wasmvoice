@@ -10,7 +10,6 @@ import { encodeM4a, openSegmentEncoder, joinSegments } from "./audio/encoder-cli
 import { rewriteModelUrl } from "./config.js";
 import { probeFeatures, checkFeatures } from "./features.js";
 import { narrate, makeSample, checkText, spaceNeeded, NarrationError } from "./text/narration.js";
-import { sampleFor } from "./text/samples.js";
 import { convertBook } from "./jobs/convert-book.js";
 import { createJobQueue } from "./jobs/queue.js";
 import { createWakeLock } from "./device/wake-lock.js";
@@ -22,6 +21,8 @@ import { createManageView } from "./ui/manage-view.js";
 import { createPlayer } from "./ui/player.js";
 import { createIntro } from "./ui/intro.js";
 import { createVoicePane } from "./ui/voice-pane.js";
+import { createVoiceChooser } from "./ui/voice-chooser.js";
+import { createOwnVoiceForm } from "./ui/own-voice-form.js";
 import { loadClips } from "./voices/clips.js";
 import { deviceClass } from "./features.js";
 import { currentDeviceKey } from "./device/device-result.js";
@@ -146,22 +147,31 @@ async function start() {
     onRemove: (item) => (item.kind === "book" ? books.remove(item) : remove(item)).catch((e) => showError(item, e)),
   });
 
-  // The tools: Audiobooks (the page opens on it) and Text. Manage and Choose a voice take their place while open.
+  // The tools: Audiobooks (the page opens on it) and Text. Manage, Choose a voice and Describe a voice take their
+  // place while open.
   const tabs = { books: $("tab-books"), text: $("tab-text") };
   const panes = { books: $("books-pane"), text: $("text-pane") };
   let current = "books";
-  /** Hides both tools; no tab is the current one while Manage or Choose a voice is open. */
+  /** The Text tab's clip and sample stop when the tab hides. */
+  const stopText = () => {
+    textChooser.stopClip();
+    tool.stopSample();
+  };
+  /** Hides both tools; no tab is the current one while Manage, Choose a voice or Describe a voice is open. */
   const hideTools = () => {
+    stopText();
     for (const key of Object.keys(panes)) {
       panes[key].hidden = true;
       tabs[key].classList.remove("on");
       tabs[key].removeAttribute("aria-current");
     }
   };
+  // "Describe a voice": one form for the voice pane and the Text tab.
+  const ownVoiceForm = createOwnVoiceForm({ save: saveVoice });
   // body.pane-open: on a phone the mini player hides while the voice pane is open. A sample pauses the player;
   // Play resumes it.
   const voicePane = createVoicePane({
-    catalogue, store, recommendFor, listen, clips, ownVoices: () => ownVoices, saveVoice, narrationRuns: () => narrating,
+    catalogue, store, recommendFor, clips, ownVoices: () => ownVoices, form: ownVoiceForm, narrationRuns: () => narrating,
     onSample: () => player.pause(),
     onOpen: () => { manage.hide(); hideTools(); document.body.classList.add("pane-open"); },
     onClose: () => showTool(current),
@@ -171,9 +181,17 @@ async function start() {
     document.body.classList.remove("pane-open");
   };
 
+  // A clip of the Text tab pauses the player and stops a sample of the Text tab.
+  const textChooser = createVoiceChooser({
+    root: $("text-voices"), audio: $("text-voice-audio"), catalogue, store, recommendFor, clips, ownVoices: () => ownVoices,
+    onSample: () => {
+      player.pause();
+      tool.stopSample();
+    },
+  });
   const tool = createTextTool({
-    catalogue, storage: localStorage, ownVoices: () => ownVoices, recommendFor, openVoicePane: voicePane.openVoicePane,
-    onMake: make, onCancel: () => work?.abort(),
+    catalogue, storage: localStorage, ownVoices: () => ownVoices, recommendFor, chooser: textChooser, openDescribe, listen,
+    onSample: () => player.pause(), onMake: make, onCancel: () => work?.abort(),
   });
   const books = createBooksTool({
     entryFor, catalogue, storage: localStorage, recommendFor, openVoicePane: voicePane.openVoicePane, fallback: BOOK_FALLBACK,
@@ -194,6 +212,20 @@ async function start() {
       else tabs[key].removeAttribute("aria-current");
       panes[key].hidden = key !== name;
     }
+    // The Text tab's cards show the speeds and stored models as they are now.
+    if (name === "text") tool.refresh();
+    else stopText();
+  }
+
+  /** "Describe a voice" from the Text tab, in place of the tab; Save or Cancel shows the tab again. */
+  function openDescribe(onDone) {
+    hideTools();
+    ownVoiceForm.open({
+      onDone: (voice) => {
+        showTool("text");
+        onDone(voice);
+      },
+    });
   }
   tabs.books.onclick = () => showTool("books");
   tabs.text.onclick = () => showTool("text");
@@ -265,10 +297,11 @@ async function start() {
   }
 
   /**
-   * The sample of a voice (Choose a voice): a short job like a narration, with no shelf item and no file.
-   * `work` holds its controller, so the Test again button and the next job see a short job at work.
+   * The sample of a voice (the Text tab's Hear it, a book's Hear it read from your book): a short job like a narration,
+   * with no shelf item and no file. `work` holds its controller, so the Test again button and the next job see a short
+   * job at work.
    */
-  async function listen({ entry, language, voice, text = sampleFor(language), signal, onProgress }) {
+  async function listen({ entry, language, voice, text, signal, onProgress }) {
     if (work !== null) throw new NarrationError("busy", "a narration is working");
     busy = true;
     work = new AbortController();
@@ -348,6 +381,8 @@ async function start() {
       voicePane.jobsChanged();
       tool.setBusy(false);
       refreshLater();
+      // A measured speed, a stored model: the Text tab's cards show them.
+      tool.refresh();
     }
   }
 

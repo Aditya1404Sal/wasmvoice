@@ -6,7 +6,7 @@ import {
   AUDIO, PLAYER_TITLE, bookState, clickBook, closeChoosePane, playButton, removeBook, shortBook, startNewBook, tmpFile,
   waitForReady, waitUntilPlaying,
 } from "./book-helpers.mjs";
-import { visible } from "./stage-3-voices.mjs";
+import { TEXT, settled, visible } from "./stage-3-voices.mjs";
 import { SCHEME, measure, screenshot } from "./stage-5-look.mjs";
 
 const READY = "The Time Machine";
@@ -248,9 +248,13 @@ export const phoneChecks = [
       await sheet(page, false);
       await page.click("#tab-text");
       await page.waitFor(visible("text-pane"), { timeout: 10_000, what: "the Text tool" });
+      await settled(page, TEXT);
       await measure(page, ["app"], assert, log, "Text at 390 px");
       await noSideways(page, assert, "Text");
-      await page.click("#change-voice");
+      // The voice pane of the book in the book view.
+      await page.click("#tab-books");
+      await page.waitFor(visible("books-pane"), { timeout: 10_000, what: "the book view" });
+      await page.click("#book-change-voice");
       await page.waitFor(`${visible("voice-pane")} && document.querySelectorAll("#voice-rows .voice-chip").length > 0`,
         { timeout: 30_000, what: "the voice pane" });
       await measure(page, ["voice-pane"], assert, log, "the voice pane at 390 px");

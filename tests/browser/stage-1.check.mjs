@@ -7,6 +7,7 @@ import {
   READY, STOPPED, js, sleep, closeIntro, openTextTool, watchStatus, waitForEnd, shelfRows, poll, waitForShelf, mark, storageMb,
 } from "./helpers.mjs";
 import { TEST_TEXT, TEST_TITLE as ENGLISH_TITLE } from "./texts.mjs";
+import { TEXT, chosenIn, pickVoice } from "./stage-3-voices.mjs";
 
 const FRENCH = "Le gardien du phare montait chaque soir l’escalier étroit, en comptant chaque marche par habitude.";
 
@@ -59,7 +60,7 @@ export const checks = [
     async run({ page, site, assert, log }) {
       await openTextTool(page, site);
       assert.equal(await page.eval(`document.getElementById("language").value`), "en");
-      assert.equal(await page.eval(`document.getElementById("voice").value`), "M1");
+      assert.deepEqual(await chosenIn(page, TEXT), { modelId: "supertonic-3-f16", voice: "M1" });
       const before = await shelfRows(page);
       // The model line shows only when the model is downloaded ("one time").
       const storedBefore = await modelStored(page);
@@ -137,7 +138,7 @@ export const checks = [
       const before = await shelfRows(page);
       await page.choose("#language", "fr");
       await page.fill("#text", FRENCH);
-      await page.choose("#voice", "F1");
+      await pickVoice(page, TEXT, "supertonic-3-f16", "F1");
       const end = await make(page);
       assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
       const rows = await waitForShelf(page, (r) => r.length === before.length + 1 && r[0].state.startsWith("ready"), "the French narration");
@@ -160,7 +161,7 @@ export const checks = [
       const long = Array(25).fill(TEST_TEXT).join("\n\n");
       assert.ok(long.length < 20000, `the long text has ${long.length} characters`);
       await page.choose("#language", "en");
-      await page.choose("#voice", "M1");
+      await pickVoice(page, TEXT, "supertonic-3-f16", "M1");
       await page.fill("#text", long);
       const before = await shelfRows(page);
       await watchStatus(page);
