@@ -11,7 +11,7 @@ import { TEXT, chosenIn, pickVoice } from "./stage-3-voices.mjs";
 
 const FRENCH = "Le gardien du phare montait chaque soir l’escalier étroit, en comptant chaque marche par habitude.";
 
-const MODEL_LINE = /^Getting the voice model: (\d+) of 298 MB \(one time\)$/;
+const MODEL_LINE = /^Getting the voice model: (\d+) MB of 313 MB \(one time\)$/;
 const ENGLISH_STATE = /^ready · (\d+ s|\d+ min \d+ s) · English$/;
 const LAB_SPEAK = "Speak with Supertonic 3";
 

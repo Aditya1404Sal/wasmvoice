@@ -8,7 +8,7 @@ import { voiceOptions } from "../voices/voice-options.js";
 import { languageName } from "./shelf-view.js";
 import { BUSY, SAMPLE_WAITING, messageFor } from "./messages.js";
 import { decimalSize } from "./bytes.js";
-import { fillLanguages } from "./text-tool.js";
+import { fillLanguages, modelLine } from "./text-tool.js";
 import { createVoiceChooser } from "./voice-chooser.js";
 
 const $ = (id) => document.getElementById(id);
@@ -22,10 +22,6 @@ const HEAR = "Hear it read from your book";
  */
 
 const bytesOf = (files) => files.reduce((n, f) => n + f.bytes, 0);
-
-/** The download line of the bar, in the decimal sizes of the cards. */
-const downloadLine = ({ loadedBytes, totalBytes }) =>
-  `Getting the voice model: ${decimalSize(loadedBytes)} of ${decimalSize(totalBytes)} (one time)`;
 
 /**
  * @param {{
@@ -183,7 +179,7 @@ export function createVoicePane({
         onProgress: (progress) => {
           if (sample !== mine) return;
           if (progress.phase === "waiting") note.textContent = SAMPLE_WAITING;
-          else if (progress.phase === "model") note.textContent = downloadLine(progress);
+          else if (progress.phase === "model") note.textContent = modelLine(progress);
           else if (progress.phase === "speech") note.textContent = "Making the sample.";
         },
       });

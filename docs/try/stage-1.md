@@ -22,7 +22,7 @@ The lighthouse keeper climbed the narrow stairs each evening, counting every ste
 
 ## Part A: the Mac, in Google Chrome, at `http://127.0.0.1:8590/`
 
-1. Open `http://127.0.0.1:8590/`, paste the test text into the box `Paste or type the text for the narration here.`, check that `Language` says `English` and `Voice` says `M1`, and click `Make the audio`. Expected: `Getting the voice model: N of 298 MB (one time)` counts up (first time only), then `Making the audio: N of 3 parts` counts up, then `The narration is ready.`; the narration is under `Narrations` as `ready · … · English`, and the player bar at the bottom plays it.
+1. Open `http://127.0.0.1:8590/`, paste the test text into the box `Paste or type the text for the narration here.`, check that `Language` says `English` and `Voice` says `M1`, and click `Make the audio`. Expected: `Getting the voice model: N MB of 313 MB (one time)` counts up (first time only), then `Making the audio: N of 3 parts` counts up, then `The narration is ready.`; the narration is under `Narrations` as `ready · … · English`, and the player bar at the bottom plays it.
 2. Click `Download M4A` in the player bar and open the file in QuickTime Player. Expected: it plays, and its length matches the length on the shelf.
 3. Click `Download WAV` and open the file. Expected: the file plays.
 4. Reload the page, then click the narration's title on the shelf. Expected: the narration is still on the shelf and plays; no `Getting the voice model` line appears.
@@ -32,7 +32,7 @@ The lighthouse keeper climbed the narrow stairs each evening, counting every ste
 8. Click `Remove` on an item. Expected: it goes away, and the storage line (`… used in this browser`) becomes smaller.
 9. Open `http://127.0.0.1:8590/` in Safari. Expected: the page `wasmvoice cannot run in this browser`, a list of what is missing (at least `JavaScript Promise Integration`), and the line `It works in Google Chrome and Microsoft Edge on a computer, and in Chrome on many Android phones.`
 10. Back in Chrome, open `http://127.0.0.1:8590/lab/`, click `Speak with Supertonic 3`, then `Make an M4A`, then the link `Download lab-test.m4a`. Expected: the downloaded file plays.
-11. Resume a stopped download (the real download, so untick `Use the local copy of the models` on `http://127.0.0.1:8590/lab/` first, then click `Remove the stored models` there). Go back to `http://127.0.0.1:8590/`, click `Make the audio`, and click `Cancel` once `Getting the voice model: N of 298 MB (one time)` passes about 150 MB. Expected: `Stopped.` Click `Make the audio` again. Expected: the counter goes on from about the number where you cancelled, not from 0 (it may pause a second or two first while the stored part is checked), then `Making the audio: N of 3 parts` counts up and the narration plays. Use `Cancel`, not a page reload.
+11. Resume a stopped download (the real download, so untick `Use the local copy of the models` on `http://127.0.0.1:8590/lab/` first, then click `Remove the stored models` there). Go back to `http://127.0.0.1:8590/`, click `Make the audio`, and click `Cancel` once `Getting the voice model: N MB of 313 MB (one time)` passes about 150 MB. Expected: `Stopped.` Click `Make the audio` again. Expected: the counter goes on from about the number where you cancelled, not from 0 (it may pause a second or two first while the stored part is checked), then `Making the audio: N of 3 parts` counts up and the narration plays. Use `Cancel`, not a page reload.
 
 ## Part B: checks skipped in stage 0
 

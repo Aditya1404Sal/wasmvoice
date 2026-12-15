@@ -237,7 +237,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 }
 .cloth-cover { container-type: inline-size; }
 /* The longest word (--cloth-chars, from cover.js) fits on one line, letter spacing included: a long word makes the
-   title smaller, down to 9 px, and a longer one breaks. */
+   title smaller, down to 9 px, then the spacing goes to 0 before a longer one breaks. */
 .cloth-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -245,7 +245,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
   overflow: hidden;
   font-size: max(9px, min(14px, calc((100cqi - var(--cloth-chars, 8) * 1px) / (var(--cloth-chars, 8) * 0.8))));
   line-height: 1.15;
-  letter-spacing: 1px;
+  letter-spacing: clamp(0px, calc(100cqi / var(--cloth-chars, 8) - 7.2px), 1px);
   text-transform: uppercase;
   overflow-wrap: break-word;
   /* break-word keeps a word whole when it fits; max-width stops a long one from widening the box past the cover. */
@@ -257,7 +257,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .item.selected .cloth-cover { box-shadow: inset 6px 0 0 var(--spine), 0 2px 6px var(--shadow), 0 0 0 2px var(--bg), 0 0 0 5px var(--accent); }
 .cover-book { width: 150px; border-radius: 4px 8px 8px 4px; box-shadow: 0 10px 24px var(--shadow); }
 .cloth-cover.cover-book { padding: 16px; box-shadow: inset 9px 0 0 var(--spine), 0 10px 24px var(--shadow); }
-.cover-book .cloth-title { font-size: max(9px, min(21px, calc((100cqi - var(--cloth-chars, 8) * 1.5px) / (var(--cloth-chars, 8) * 0.8)))); letter-spacing: 1.5px; }
+.cover-book .cloth-title { font-size: max(9px, min(21px, calc((100cqi - var(--cloth-chars, 8) * 1.5px) / (var(--cloth-chars, 8) * 0.8)))); letter-spacing: clamp(0px, calc(100cqi / var(--cloth-chars, 8) - 7.2px), 1.5px); }
 .cover-book .cloth-rule { width: 34px; margin: 12px 0; }
 .cover-book .cloth-author { font-size: 14px; }
 
@@ -505,7 +505,7 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
   #books-list > li.muted { align-self: center; white-space: nowrap; }
   #books-list .item { position: relative; flex: none; width: 72px; }
   #books-list .item-cover { margin-bottom: 6px; }
-  #books-list .cloth-cover { padding: 8px 6px; }
+  #books-list .cloth-cover { padding: 8px 4px; }
   /* The title button lies over the cover: the cover is the button, and the title stays its name. */
   #books-list .item-title { position: absolute; top: 0; left: 0; width: 100%; aspect-ratio: 2 / 3; border-radius: 3px 6px 6px 3px; color: transparent; overflow: hidden; }
   #books-list .item-title:hover:not(:disabled) { text-decoration: none; }

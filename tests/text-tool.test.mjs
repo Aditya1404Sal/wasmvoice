@@ -31,7 +31,7 @@ const els = new Map();
 globalThis.document = { getElementById: (id) => { if (!els.has(id)) els.set(id, new El()); return els.get(id); }, createElement: () => new El() };
 globalThis.Option = Opt;
 
-const { createTextTool, fillLanguages } = await import("../site/js/ui/text-tool.js");
+const { createTextTool, fillLanguages, modelLine } = await import("../site/js/ui/text-tool.js");
 const { useCatalogueNames } = await import("../site/js/ui/language-names.js");
 const { recommend } = await import("../site/js/device/recommend.js");
 const { REFERENCE_SCORE } = await import("../site/js/device/reference.js");
@@ -393,4 +393,8 @@ test("a guess for a text that changed meanwhile, or after a language chosen by h
   } finally {
     delete globalThis.LanguageDetector;
   }
+});
+
+test("the model line is in decimal MB", () => {
+  assert.equal(modelLine({ loadedBytes: 150_000_000, totalBytes: 312_785_732 }), "Getting the voice model: 150 MB of 313 MB (one time)");
 });

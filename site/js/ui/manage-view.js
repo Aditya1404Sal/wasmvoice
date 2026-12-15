@@ -1,7 +1,7 @@
 // Manage (spec 6.8): remove a book, a narration, one of the person's own voices, or the stored files of a voice model.
 import { listName } from "../catalogue/catalogue.js";
 import { languageName } from "./language-names.js";
-import { megabytes } from "./bytes.js";
+import { decimalSize } from "./bytes.js";
 import { replaceKeepingFocus } from "./keep-focus.js";
 import { messageFor } from "./messages.js";
 import { isOwnVoice, ownVoiceId } from "../voices/voice-options.js";
@@ -11,8 +11,8 @@ const $ = (id) => document.getElementById(id);
 const sum = (files) => files.reduce((n, f) => n + f.bytes, 0);
 /** A voice's size: one decimal under 10 MB (a description is a few bytes), else whole MB. @param {number} bytes */
 export const voiceSize = (bytes) => {
-  const tenths = Math.round(bytes / 104857.6);
-  return tenths < 100 ? `${(tenths / 10).toFixed(1)} MB` : megabytes(bytes);
+  const tenths = Math.round(bytes / 1e5);
+  return tenths < 100 ? `${(tenths / 10).toFixed(1)} MB` : decimalSize(bytes);
 };
 const IN_USE = "In use. You can remove it when the job is done.";
 /** A voice made from a recording by an older version of the site: it is listed only to be removed. */
@@ -113,7 +113,7 @@ export function createManageView({
     const stored = await Promise.all(catalogue.models.map(async (entry) => ({ entry, files: await storage.list(`models/${entry.id}/`) })));
     if (mine !== seq) return;
     const itemRows = (kind) => items.flatMap((item, i) => item.kind !== kind ? [] : [row({
-      id: `item:${item.id}`, name: item.title, sizeText: megabytes(sizes[i]), label: "Remove",
+      id: `item:${item.id}`, name: item.title, sizeText: decimalSize(sizes[i]), label: "Remove",
       disabled: kind === "narration" && item.state === "converting" && jobRuns(),
       onClick: () => removeItem(item),
     })]);
@@ -131,7 +131,7 @@ export function createManageView({
     // The engine reads the model files while a job runs.
     const running = jobRuns();
     fill(lists.models, stored.filter((s) => s.files.length > 0).map(({ entry, files }) => row({
-      id: `model:${entry.id}`, name: listName(catalogue, entry, languageName), sizeText: megabytes(sum(files)),
+      id: `model:${entry.id}`, name: listName(catalogue, entry, languageName), sizeText: decimalSize(sum(files)),
       label: "Remove the files", disabled: running, note: running ? IN_USE : "", busy: jobRuns, onClick: () => store.remove(entry),
     })));
   }

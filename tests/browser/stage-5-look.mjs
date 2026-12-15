@@ -21,7 +21,7 @@ const shelfRow = (title) =>
 /** Titles that come from a file name: one long word joined by `_` or `-`. */
 const FILE_NAME_TITLES = ["the_time_machine", "programming-in-scala-5th-edition", "Supercalifragilisticexpialidocious"];
 /** Titles of words that fit: none of their words may be split over two lines. */
-const WORD_TITLES = [READY];
+const WORD_TITLES = [READY, "Converting Hour"];
 
 /** Page code: each shown cloth cover with this title, its title's font size and whether the title's box stays inside the cover. */
 const clothTitles = (title) => `[...document.querySelectorAll(".cloth-cover")]

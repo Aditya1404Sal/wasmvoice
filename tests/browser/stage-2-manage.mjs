@@ -70,7 +70,7 @@ export const manageChecks = [
       assert.equal(models.length, 1);
       assert.equal(models[0].name, MODEL_NAME);
       assert.equal(models[0].label, "Remove the files");
-      assert.ok(models[0].mb >= 295 && models[0].mb <= 300, `the model shows ${models[0].mb} MB`);
+      assert.ok(models[0].mb === 313, `the model shows ${models[0].mb} MB`);
       assert.equal(models[0].disabled, false);
       for (const list of ["manage-books", "manage-narrations"]) {
         for (const r of await page.eval(manageRows(list))) assert.equal(r.label, "Remove");

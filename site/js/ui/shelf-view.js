@@ -3,7 +3,7 @@ import { bookPercent } from "../jobs/convert-book.js";
 
 import { coverElement } from "./cover.js";
 import { languageName } from "./language-names.js";
-import { megabytes } from "./bytes.js";
+import { decimalSize } from "./bytes.js";
 import { replaceKeepingFocus } from "./keep-focus.js";
 
 export { languageName };
@@ -15,10 +15,6 @@ export function formatLength(seconds) {
   if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
   return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 }
-
-/** @param {number} bytes */
-const formatBytes = (bytes) =>
-  bytes < 1024 ** 3 ? megabytes(bytes) : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 
 const readyText = (item) => ["ready", formatLength(item.seconds), languageName(item.language)].join(" · ");
 
@@ -102,7 +98,7 @@ export function createShelfView({ onSelect, onRemove }) {
     render(items, state) {
       fill(books, items.filter((i) => i.kind === "book"), "No books yet.", state);
       fill(narrations, items.filter((i) => i.kind === "narration"), "No narrations yet.", state);
-      storage.textContent = `${formatBytes(state.usage)} used in this browser`;
+      storage.textContent = `${decimalSize(state.usage)} used in this browser`;
     },
   };
 }

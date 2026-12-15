@@ -8,7 +8,7 @@ import { voiceOptions } from "../voices/voice-options.js";
 import { loadChoice, saveChoice, pickModel, hasVoice } from "../voices/choice.js";
 import { SAMPLE_WAITING, messageFor } from "./messages.js";
 import { languageName } from "./language-names.js";
-import { mb } from "./bytes.js";
+import { decimalSize } from "./bytes.js";
 import { guessLanguage } from "../text/language-guess.js";
 
 const $ = (id) => document.getElementById(id);
@@ -59,7 +59,7 @@ export function showLicence(el, entry) {
 }
 
 /** @param {{ loadedBytes: number, totalBytes: number }} progress @returns {string} */
-export const modelLine = ({ loadedBytes, totalBytes }) => `Getting the voice model: ${mb(loadedBytes)} of ${mb(totalBytes)} MB (one time)`;
+export const modelLine = ({ loadedBytes, totalBytes }) => `Getting the voice model: ${decimalSize(loadedBytes)} of ${decimalSize(totalBytes)} (one time)`;
 
 /**
  * Connects the Text tool's elements in index.html. The model and voice come from the person's choice for texts,

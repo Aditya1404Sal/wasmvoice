@@ -107,7 +107,7 @@ export async function storageMb(page) {
   const line = await page.text("#storage");
   const m = /^(\d+(?:\.\d+)?) (MB|GB) used in this browser$/.exec(line);
   if (!m) throw new Error(`the storage line is ${js(line)}`);
-  return Number(m[1]) * (m[2] === "GB" ? 1024 : 1);
+  return Number(m[1]) * (m[2] === "GB" ? 1000 : 1);
 }
 
 

@@ -13,7 +13,8 @@ const filesWith = (pattern) => sources.filter((s) => pattern.test(s.text)).map((
 
 test("each small helper is written once in the site code", () => {
   assert.deepEqual(filesWith(/sameBytes = /), ["audio/mp4-read.js"]);
-  assert.deepEqual(filesWith(/\/ 1048576\b/), ["ui/bytes.js"]);
+  assert.deepEqual(filesWith(/\/ 1e6\b/), ["ui/bytes.js"]);
+  assert.deepEqual(filesWith(/\/ 1048576\b|1024 \*\* 3|104857\.6/), []);
   assert.deepEqual(filesWith(/split\(\/\[-_\]\/\)/), ["catalogue/catalogue.js"]);
   assert.deepEqual(filesWith(/new DOMException\([^)]*"AbortError"\)/), ["abort.js"]);
 });
