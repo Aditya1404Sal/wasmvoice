@@ -236,7 +236,7 @@ export const jobChecks = [
     },
   },
   {
-    name: "a book in a language the voice cannot speak has no Continue, and a new language starts it",
+    name: "a book in a language the voice cannot speak has no Continue, and a new language asks for a voice, and Start begins it",
     timeout: 180_000,
     async run({ page, tmp, assert, log }) {
       const title = "Other Language Book";
@@ -256,9 +256,11 @@ export const jobChecks = [
       await waitForBookView(page, title);
       assert.equal(await page.text("#book-status"), LANGUAGE_MESSAGE);
 
-      // No work done: a new language starts the book without a question.
+      // No work done: a new language asks for a voice like a new book, without a question; Start begins it.
       const dialogs = page.dialogs.length;
       await page.choose("#book-language", "en");
+      await page.waitFor(`!document.getElementById("voice-pane").hidden`, { timeout: 30_000, what: "the voice pane" });
+      await page.click("#voice-primary");
       await waitForReady(page, title, 120_000);
       assert.deepEqual(page.dialogs.slice(dialogs), []);
       assert.equal(await page.text("#book-status"), "");

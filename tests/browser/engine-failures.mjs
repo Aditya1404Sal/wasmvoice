@@ -5,19 +5,24 @@ import { bookState, closeChoosePane, removeBook, shortBook, storedBook, tmpFile 
 
 const FAILING = "Failing Book";
 const STOPPED = "Stopped Book";
+const REPEATING = "Repeating Book";
+const REPEATED = "The voice engine failed the same way in two chapters. Reload the page, then press Continue.";
 const CANNOT_START = "The voice engine could not start. Reload the page, then press Continue.";
 
-/** Page code: from now on each engine worker answers the run with `messages`; window.__engineWorkers counts them. */
-export const FAKE_ENGINE = (messages) => `(() => {
+/**
+ * Page code: from now on each engine worker answers the run with `messages`; window.__engineWorkers counts them.
+ * `numbered`: an error message ends with the number of its worker, so no two runs fail alike.
+ */
+export const FAKE_ENGINE = (messages, { numbered = false } = {}) => `(() => {
   window.__RealWorker ??= window.Worker;
   const Real = window.__RealWorker;
   window.__engineWorkers = 0;
   window.Worker = function (url, options) {
     if (!String(url).startsWith("/js/engine/engine-worker.js")) return new Real(url, options);
-    window.__engineWorkers++;
+    const number = ++window.__engineWorkers;
     const fake = {
       onmessage: null, onerror: null, onmessageerror: null, terminate() {},
-      postMessage() { setTimeout(() => { for (const data of ${js(messages)}) fake.onmessage?.({ data }); }); },
+      postMessage() { setTimeout(() => { for (const data of ${js(messages)}) fake.onmessage?.({ data: ${numbered} && data.message ? { ...data, message: data.message + " " + number } : data }); }); },
     };
     return fake;
   };
@@ -40,7 +45,7 @@ export const failureChecks = [
       await page.goto(site);
       await closeIntro(page);
       const logTail = ["[TIMING] request.line_1.wall_ms 100", "error: device lost"];
-      await page.eval(FAKE_ENGINE([{ type: "status", phase: "mounting" }, { type: "error", message: "device lost", status: 1, logTail }]));
+      await page.eval(FAKE_ENGINE([{ type: "status", phase: "mounting" }, { type: "error", message: "device lost", status: 1, logTail }], { numbered: true }));
       try {
         await startBook(page, tmp, FAILING);
         await page.waitFor(`${bookState(FAILING)} === "failed"`, { timeout: 180_000, what: `${FAILING}: failed` });
@@ -48,12 +53,33 @@ export const failureChecks = [
           const buttons = [...document.querySelectorAll("#chapters .chapter-retry")];
           return buttons.length === 2 && buttons.map((b) => b.title);
         })()`, { timeout: 10_000, what: "a Try again button on each chapter" });
-        assert.deepEqual(titles, ["device lost\nerror: device lost", "device lost\nerror: device lost"]);
+        assert.deepEqual(titles, ["device lost 1\nerror: device lost", "device lost 2\nerror: device lost"]);
         assert.equal(await page.eval("window.__engineWorkers"), 2, "one engine run for each chapter");
       } finally {
         await page.eval(REAL_ENGINE);
       }
       await removeBook(page, FAILING);
+    },
+  },
+  {
+    name: "an engine that fails the same way in two chapters pauses the book once",
+    timeout: 4 * 60_000,
+    async run({ page, site, tmp, assert }) {
+      await page.goto(site);
+      await closeIntro(page);
+      await page.eval(FAKE_ENGINE([{ type: "status", phase: "mounting" }, { type: "error", message: "device lost", status: 1, logTail: [] }]));
+      try {
+        await startBook(page, tmp, REPEATING);
+        await page.waitFor(`/^paused/.test(${bookState(REPEATING)})`, { timeout: 180_000, what: `${REPEATING}: paused` });
+        await page.waitFor(`document.getElementById("book-status").textContent === ${js(REPEATED)}`,
+          { timeout: 10_000, what: "the repeated-error message" });
+        const stored = await storedBook(page, REPEATING);
+        assert.deepEqual(stored.chapters.map((c) => c.state), ["waiting", "waiting"]);
+        assert.equal(await page.eval("window.__engineWorkers"), 2, "two engine runs, then the book stopped");
+      } finally {
+        await page.eval(REAL_ENGINE);
+      }
+      await removeBook(page, REPEATING);
     },
   },
   {

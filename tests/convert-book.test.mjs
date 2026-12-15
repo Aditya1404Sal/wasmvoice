@@ -5,6 +5,7 @@ import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { fakeRunEngine, fakeAudio, FAKE_LOG_TAIL } from "./helpers/fake-jobs.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
+import { EngineRunError } from "../site/js/engine/run-controller.js";
 import { findModel, engineArgs, chunkCharsFor, charsPerSecond } from "../site/js/catalogue/catalogue.js";
 import { splitIntoChunks } from "../site/js/text/chunker.js";
 import { planRuns } from "../site/js/engine/run-plan.js";
@@ -248,6 +249,41 @@ test("an engine that never starts pauses the book once", async () => {
   assert.equal(engineCalls.length, 1);
   const stored = await shelf.get(item.id);
   assert.ok(stored.chapters.every((c) => c.state !== "failed" && !("error" in c)), JSON.stringify(stored.chapters));
+});
+
+const chapterStates = async (shelf, id) => (await shelf.get(id)).chapters.map((c) => c.state);
+
+test("two chapters that fail with the same error pause the book once", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { job, shelf, item, engineCalls } = await setup({
+    chapters: ["A.", "Bb.", "Ccc."],
+    onCall: () => { throw new EngineRunError("out of memory", 1, ["oom"], true); },
+  });
+  await assert.rejects(convertBook(job), (e) => e.name === "EngineRepeatError" && e.cause.message === "out of memory");
+  assert.equal(engineCalls.length, 2);
+  const { chapters } = await shelf.get(item.id);
+  assert.deepEqual(chapters.map((c) => c.state), ["waiting", "waiting", "waiting"]);
+  assert.ok(chapters.every((c) => !("error" in c)), JSON.stringify(chapters));
+});
+
+test("different errors fail chapter by chapter", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { job, shelf, item } = await setup({
+    chapters: ["A.", "Bb.", "Ccc."],
+    onCall: (_, call) => { throw new EngineRunError(`error ${call}`, 1, [], true); },
+  });
+  assert.equal(await convertBook(job), "failed");
+  assert.deepEqual(await chapterStates(shelf, item.id), ["failed", "failed", "failed"]);
+});
+
+test("a ready chapter between two failures counts again", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { job, shelf, item } = await setup({
+    chapters: ["A.", "Bb.", "Ccc."],
+    onCall: (_, call) => { if (call !== 2) throw new EngineRunError("out of memory", 1, [], true); },
+  });
+  assert.equal(await convertBook(job), "failed");
+  assert.deepEqual(await chapterStates(shelf, item.id), ["failed", "ready", "failed"]);
 });
 
 test("ready and failed chapters are skipped", async () => {

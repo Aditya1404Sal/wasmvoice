@@ -207,7 +207,7 @@ export const hardenChecks = [
         await closeIntro(page);
         assert.equal(await page.eval(`navigator.userAgentData?.mobile`), true);
         // Both chapters fail once; then only chapter 2 is tried again, so the book ends with that run.
-        await page.eval(FAKE_ENGINE([{ type: "status", phase: "mounting" }, { type: "error", message: "device lost", status: 1, logTail: [] }]));
+        await page.eval(FAKE_ENGINE([{ type: "status", phase: "mounting" }, { type: "error", message: "device lost", status: 1, logTail: [] }], { numbered: true }));
         await startBook(page, tmp, PHONE_BOOK);
         await page.waitFor(`${bookState(PHONE_BOOK)} === "failed"`, { timeout: 180_000, what: `${PHONE_BOOK}: failed` });
         await page.eval(HELD_ENGINE);
@@ -430,7 +430,7 @@ export const hardenChecks = [
       await page.goto(site);
       await closeIntro(page);
       const fail = [{ type: "status", phase: "mounting" }, { type: "error", message: "device lost", status: 1, logTail: [] }];
-      await page.eval(FAKE_ENGINE(fail));
+      await page.eval(FAKE_ENGINE(fail, { numbered: true }));
       try {
         await startBook(page, tmp, RETRIED);
         await page.waitFor(`${bookState(RETRIED)} === "failed"`, { timeout: 180_000, what: `${RETRIED}: failed` });

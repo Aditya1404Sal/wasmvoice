@@ -1,9 +1,10 @@
 // Stage 6 hardening of book import as the person sees it: several files dropped at once name the ones that could
 // not be read, and the file button takes several files.
-import { closeIntro, js, poll } from "./helpers.mjs";
-import { DROP_ON, removeBook, shortBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
+import { closeIntro, js, poll, sleep } from "./helpers.mjs";
+import { DROP_ON, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { makePdf } from "../helpers/pdf.mjs";
 
+const LANGUAGE_MESSAGE = "This voice cannot speak the language of this book. Choose another language.";
 const GOOD = "Good Drop";
 const SECOND = "Second Drop";
 const THIRD = "Third Drop";
@@ -57,6 +58,34 @@ export const hardenChecks = [
         (titles) => titles.includes(SECOND) && titles.includes(THIRD), "both books on the shelf", 60_000);
       await removeBook(page, SECOND);
       await removeBook(page, THIRD);
+    },
+  },
+  {
+    name: "a book that no model spoke waits for a voice after its language changes",
+    timeout: 120_000,
+    async run({ page, site, tmp, assert }) {
+      const title = "Faroese Wait";
+      await page.goto(site);
+      await closeIntro(page);
+      await page.eval(`localStorage.setItem("wasmvoice.choice", ${js(JSON.stringify({ book: { modelId: "kokoro-82m-q8", voice: "af_bella" } }))})`);
+      await page.goto(site);
+      await closeIntro(page);
+      await page.setFiles("#book-file", [await tmpFile(tmp, "faroese-wait.epub", shortBook(title, "fo"))]);
+      await waitForBookView(page, title);
+      await page.waitFor(`document.getElementById("book-status").textContent === ${js(LANGUAGE_MESSAGE)}`,
+        { timeout: 10_000, what: "the language message" });
+      const engineCalls = () => page.eval(`performance.getEntriesByType("resource").filter((e) => e.name.includes("/engine/")).length`);
+      const before = await engineCalls();
+      const dialogs = page.dialogs.length;
+      await page.choose("#book-language", "en");
+      await page.waitFor(`!document.getElementById("voice-pane").hidden`, { timeout: 30_000, what: "the voice pane" });
+      assert.equal(await page.text("#voice-title"), `Choose a voice for "${title}"`);
+      await poll(() => page.text("#voice-chosen"), (t) => t === "Chosen: Kokoro · Bella (US, female)", "the chosen voice");
+      assert.equal((await storedBook(page, title)).state, "choosing");
+      await sleep(3000);
+      assert.equal(await engineCalls(), before, "no engine file was fetched");
+      assert.deepEqual(page.dialogs.slice(dialogs), []);
+      await removeBook(page, title);
     },
   },
 ];

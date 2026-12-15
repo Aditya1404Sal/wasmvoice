@@ -5,7 +5,7 @@ import { NarrationError } from "../site/js/text/narration.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
 import { dropFailuresLine, messageFor } from "../site/js/ui/messages.js";
 import { VoiceError } from "../site/js/voices/voice-store.js";
-import { EngineRunError, EngineStartError } from "../site/js/engine/run-controller.js";
+import { EngineRunError, EngineStartError, EngineRepeatError } from "../site/js/engine/run-controller.js";
 
 test("every BookError code is one plain sentence, without the technical text", () => {
   const codes = ["type", "pdf", "pdf-damaged", "zip", "epub", "drm", "empty", "language", "space"];
@@ -58,6 +58,11 @@ test("an engine that cannot start asks for a reload; a stopped engine keeps its 
   const start = new EngineStartError({ cause: new EngineRunError("x", null, [], false) });
   assert.equal(messageFor(start, { book: true }), "The voice engine could not start. Reload the page, then press Continue.");
   assert.equal(messageFor(new EngineRunError("x", 1, [])), "The voice engine stopped. Try again.");
+});
+
+test("an engine that fails the same way twice asks for a reload", () => {
+  const repeat = new EngineRepeatError({ cause: new EngineRunError("x", 1, []) });
+  assert.equal(messageFor(repeat, { book: true }), "The voice engine failed the same way in two chapters. Reload the page, then press Continue.");
 });
 
 test("an audiobook too large for one M4B gets a plain sentence and a way on, also from the encoder worker", () => {

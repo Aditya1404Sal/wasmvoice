@@ -26,6 +26,15 @@ export class EngineStartError extends Error {
   }
 }
 
+/** Two chapters of one run failed with the same engine message: the engine, not the chapter, is at fault. */
+export class EngineRepeatError extends Error {
+  /** @param {{ cause?: unknown }} [options] */
+  constructor(options) {
+    super("the voice engine failed the same way in two chapters", options);
+    this.name = "EngineRepeatError";
+  }
+}
+
 /**
  * A readable message for anything thrown, never "[object Object]".
  * @param {unknown} error @returns {string}

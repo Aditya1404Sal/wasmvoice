@@ -377,3 +377,36 @@ test("old book text without the mark loses its private-use characters", async ()
   await storage.writeJson(`shelf/${item.id}/book.json`, { chapters: [{ title: "One", text: markListing(["abc"]) }] });
   assert.deepEqual(await shelf.readBookText(item.id), [{ title: "One", text: "abc" }]);
 });
+
+test("backToChoosing turns a paused book without work into choosing", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.addBook(addBase);
+  await shelf.update(id, { state: "paused" });
+  const item = await shelf.backToChoosing(id, { modelId: "kokoro-82m-q8", voice: "af_bella", language: "fr", chunkCounts: [4, 2] });
+  assert.equal(item.state, "choosing");
+  assert.deepEqual([item.modelId, item.voice, item.language], ["kokoro-82m-q8", "af_bella", "fr"]);
+  assert.deepEqual(item.chapters.map((c) => [c.chunks, c.state]), [[4, "waiting"], [2, "waiting"]]);
+  assert.deepEqual(await shelf.get(id), item);
+});
+
+test("backToChoosing refuses a book with work", async () => {
+  const { shelf } = setup();
+  const { id } = await shelf.addBook(addBase);
+  await shelf.update(id, { state: "paused" });
+  await shelf.updateChapter(id, 0, { done: 1 });
+  await assert.rejects(shelf.backToChoosing(id, { modelId: "m", voice: "v", language: "en", chunkCounts: [1, 1] }), /not a paused book without work/);
+});
+
+test("removeLost keeps a folder whose meta.json reads on the second try", async () => {
+  const { shelf, storage } = setup();
+  const kept = await shelf.addBook(addBase);
+  const readJson = storage.readJson;
+  let misses = 1;
+  storage.readJson = async (path) => {
+    if (path === `shelf/${kept.id}/meta.json` && misses-- > 0) return null;
+    return readJson.call(storage, path);
+  };
+  await shelf.removeLost({ now: Date.now() + 11 * 60_000 });
+  assert.deepEqual(await storage.folders("shelf/"), [kept.id]);
+  assert.deepEqual(await shelf.get(kept.id), kept);
+});

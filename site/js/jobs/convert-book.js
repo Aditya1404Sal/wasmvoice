@@ -4,7 +4,7 @@ import { supportsLanguage, chunkCharsFor, charsPerSecond } from "../catalogue/ca
 import { splitIntoChunks } from "../text/chunker.js";
 import { speechText } from "../text/speech-text.js";
 import { planRuns } from "../engine/run-plan.js";
-import { EngineRunError, EngineStartError } from "../engine/run-controller.js";
+import { EngineRunError, EngineStartError, EngineRepeatError } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
 import { wavSeconds } from "../audio/wav.js";
 import { BookError } from "../books/book.js";
@@ -108,6 +108,9 @@ export async function convertBook({ id, deps, signal, pauseSignal, betweenRuns =
   const speed = deps.speedFor?.(entry) ?? entry.referenceSpeed;
   const gap = Math.round(GAP_SECONDS * sampleRate);
 
+  /** The last chapter of this run that failed in the engine, with the engine's message. */
+  let lastFailed = null;
+
   /** @returns {Promise<"ready" | "failed" | "paused">} */
   async function convertChapter(c) {
     const chunks = chunksOf(texts[c].text, entry, language);
@@ -160,6 +163,13 @@ export async function convertBook({ id, deps, signal, pauseSignal, betweenRuns =
         // An engine that never started would fail every chapter alike: the book stops once instead.
         if (!e.started) throw new EngineStartError({ cause: e });
         console.error(e, e.logTail);
+        if (lastFailed?.message === e.message) {
+          // The same message in two chapters: the engine is at fault, so both chapters wait and the book pauses.
+          await shelf.updateChapter(id, lastFailed.chapter, { state: "waiting", error: undefined });
+          await shelf.updateChapter(id, c, { state: "waiting" });
+          throw new EngineRepeatError({ cause: e });
+        }
+        lastFailed = { chapter: c, message: e.message };
         item = await shelf.updateChapter(id, c, { state: "failed", error: reasonOf(e) });
         return "failed";
       }
@@ -177,6 +187,7 @@ export async function convertBook({ id, deps, signal, pauseSignal, betweenRuns =
     if (workSeconds !== null) deps.recordSpeed?.(entry.id, { audioSeconds, workSeconds });
     await shelf.removeFiles(id, partsFolder(c));
     onProgress?.({ phase: "chapter", chapter: c });
+    lastFailed = null;
     return "ready";
   }
 

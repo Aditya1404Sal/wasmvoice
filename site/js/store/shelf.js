@@ -207,6 +207,19 @@ export function createShelf(storage) {
       });
     },
 
+    /** A paused book without work goes back to "choosing" with a new choice; no file is removed. */
+    backToChoosing(id, { modelId, voice, language, chunkCounts }) {
+      return inOrder(id, async () => {
+        const item = await readItem(id);
+        if (item.state !== "paused" || !item.chapters.every((c) => c.done === 0 && c.state !== "ready")) {
+          throw new Error(`not a paused book without work: ${id}`);
+        }
+        const next = { ...item, state: "choosing", modelId, voice, language, chapters: chaptersOf(item, chunkCounts) };
+        await storage.writeJson(metaPath(id), next);
+        return next;
+      });
+    },
+
     /** Newest first; the same date sorts by id. */
     async list() {
       const ids = await storage.folders("shelf/");
@@ -228,7 +241,10 @@ export function createShelf(storage) {
         await inOrder(id, async () => {
           if (await get(id)) return;
           const files = await storage.list(`shelf/${id}/`);
-          if (files.every((f) => now - f.modified > LOST_AFTER_MS)) await storage.remove(`shelf/${id}`);
+          if (!files.every((f) => now - f.modified > LOST_AFTER_MS)) return;
+          // A meta.json that was being written may read now.
+          if (await get(id)) return;
+          await storage.remove(`shelf/${id}`);
         });
       }
     },

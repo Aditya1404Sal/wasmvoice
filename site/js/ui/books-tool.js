@@ -1,7 +1,7 @@
 // The Audiobooks tool: a dropped or chosen file becomes a book with the model for its language; the book view,
 // its buttons, a new model, voice or language, the queue's progress and errors, and the pause of a phone in the
 // background (spec 6.6).
-import { defaultLanguage } from "../catalogue/catalogue.js";
+import { defaultLanguage, supportsLanguage } from "../catalogue/catalogue.js";
 import { makeM4b } from "../audio/encoder-client.js";
 import { BookError } from "../books/book.js";
 import { importBook } from "../books/import.js";
@@ -333,6 +333,20 @@ export function createBooksTool({
   /** A new language keeps the book's model when it speaks the language (and its voice when that does too); else pickModel. */
   async function changeLanguage(item, language) {
     const device = deviceClass();
+    const fresh = await shelf.get(item.id);
+    const entry = fresh && entryFor(fresh.modelId);
+    // A paused book that no model spoke has no voice to keep: it waits for a choice like a new book.
+    if (fresh?.state === "paused" && !hasWork(fresh) && !(entry && supportsLanguage(entry, fresh.language))) {
+      const taken = pickModel(catalogue, {
+        language, deviceClass: device, choice, ownVoices: ownVoices(), recommendation: recommendFor({ purpose: "book", language }),
+      });
+      if (!taken) return refreshLater();
+      const counts = chunkCounts({ chapters: await shelf.readBookText(fresh.id), entry: entryFor(taken.modelId), language });
+      await shelf.backToChoosing(fresh.id, { ...taken, language, chunkCounts: counts });
+      clearError(fresh.id);
+      await openChoosing(fresh.id);
+      return refreshLater();
+    }
     const own = { modelId: item.modelId, voice: item.voice };
     const mine = ownVoices();
     const picked = pickModel(catalogue, { language, deviceClass: device, choice: own, ownVoices: mine, recommendation: { recommendedId: null } })

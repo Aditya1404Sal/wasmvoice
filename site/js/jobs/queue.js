@@ -2,7 +2,7 @@
 // and short jobs (text narrations) first, at the next run boundary of the book in work.
 import { abortError } from "../abort.js";
 import { throwIfAborted } from "../text/narration.js";
-import { EngineStartError, messageOf } from "../engine/run-controller.js";
+import { EngineStartError, EngineRepeatError, messageOf } from "../engine/run-controller.js";
 
 /**
  * @typedef {import("../store/shelf.js").ShelfItem} ShelfItem
@@ -15,6 +15,8 @@ const pausedBook = (item) => ({
   state: "paused",
   chapters: item.chapters.map((c) => (c.state === "converting" ? { ...c, state: "waiting" } : c)),
 });
+
+const isQuota = (error) => error?.name === "QuotaExceededError" || error?.code === "quota";
 
 /** Oldest first; the same date sorts by id. */
 const before = (a, b) => a.createdAt < b.createdAt || (a.createdAt === b.createdAt && a.id < b.id);
@@ -118,7 +120,8 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
     let failed = false;
     const item = await shelf.update(id, (latest) => {
       const at = latest.chapters.findIndex((c) => c.state === "converting");
-      const counted = at >= 0 && !(error instanceof EngineStartError);
+      // Not counted: an engine that cannot run, and a full disk (the chapter would only fail again).
+      const counted = at >= 0 && !(error instanceof EngineStartError || error instanceof EngineRepeatError || isQuota(error));
       const last = lastStops.get(id);
       failed = counted && last?.chapter === at && last.message === message;
       if (counted && !failed) lastStops.set(id, { chapter: at, message });

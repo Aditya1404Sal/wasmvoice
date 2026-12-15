@@ -1,7 +1,7 @@
 // The plain messages that the page shows for an error.
 import { NarrationError, TEXT_MAX_CHARS } from "../text/narration.js";
 import { ModelStoreError } from "../store/model-store.js";
-import { EngineRunError, EngineStartError } from "../engine/run-controller.js";
+import { EngineRunError, EngineStartError, EngineRepeatError } from "../engine/run-controller.js";
 import { BookError } from "../books/book.js";
 import { VoiceError } from "../voices/voice-store.js";
 import { M4B_TOO_LARGE } from "../audio/m4b.js";
@@ -65,6 +65,7 @@ export function messageFor(error, { book = false } = {}) {
   if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
   if (error instanceof VoiceError && VOICE_MESSAGES[error.code]) return VOICE_MESSAGES[error.code];
   if (error instanceof EngineStartError) return "The voice engine could not start. Reload the page, then press Continue.";
+  if (error instanceof EngineRepeatError) return "The voice engine failed the same way in two chapters. Reload the page, then press Continue.";
   if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
   // A storage write that found the device full (a voice, a narration file).
   if (error?.name === "QuotaExceededError") return "There is not enough space on this device.";

@@ -807,6 +807,36 @@ test("an engine that cannot start pauses the book again at each Continue, its ch
   }
 });
 
+test("a repeated engine error pauses the book once, its chapters waiting", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { id, queue, changes, stored, until } = await realQueue({
+    runEngine: async () => { throw new EngineRunError("out of memory", 1, [], true); },
+  });
+  for (let round = 1; round <= 2; round++) {
+    await queue.enqueueBook(id);
+    await until("paused");
+    await settle();
+    assert.deepEqual((await stored()).chapters.map((c) => c.state), ["waiting", "waiting"]);
+    assert.equal(changes.filter((c) => c.error?.name === "EngineRepeatError").length, round);
+  }
+});
+
+test("a full disk is not counted twice: the chapter stays waiting", async () => {
+  const fakes = fakeAudio();
+  const { id, queue, stored, until } = await realQueue({
+    joinSegments: async (input) => {
+      if (input.title === "C1") throw new DOMException("full", "QuotaExceededError");
+      return fakes.joinSegments(input);
+    },
+  });
+  for (let round = 0; round < 2; round++) {
+    await queue.enqueueBook(id);
+    await until("paused");
+    await settle();
+    assert.deepEqual((await stored()).chapters.map((c) => c.state), ["waiting", "waiting"]);
+  }
+});
+
 /**
  * Holds the storage write of a "waiting" state (one that `matches` too) until `open()`, so a call can land while it
  * is written.
