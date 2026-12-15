@@ -27,6 +27,24 @@ export const FAKE_ENGINE = (messages, { numbered = false } = {}) => `(() => {
     return fake;
   };
 })()`;
+/** Page code: engine workers that start and then wait; window.__engineFail() makes each waiting run fail like a lost device. */
+export const HELD_ENGINE = `(() => {
+  window.__RealWorker ??= window.Worker;
+  const Real = window.__RealWorker;
+  window.__engineRuns = [];
+  window.__engineFail = () => { for (const fail of window.__engineRuns.splice(0)) fail(); };
+  window.Worker = function (url, options) {
+    if (!String(url).startsWith("/js/engine/engine-worker.js")) return new Real(url, options);
+    const fake = {
+      onmessage: null, onerror: null, onmessageerror: null, terminate() {},
+      postMessage() {
+        setTimeout(() => fake.onmessage?.({ data: { type: "status", phase: "mounting" } }));
+        window.__engineRuns.push(() => fake.onmessage?.({ data: { type: "error", message: "device lost", status: 1, logTail: [] } }));
+      },
+    };
+    return fake;
+  };
+})()`;
 export const REAL_ENGINE = `window.Worker = window.__RealWorker ?? window.Worker`;
 
 /** Drops the book, closes the voice pane and clicks Start. */

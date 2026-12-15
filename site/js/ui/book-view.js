@@ -13,6 +13,11 @@ import { voiceOptions } from "../voices/voice-options.js";
 
 const $ = (id) => document.getElementById(id);
 
+/** The advice for keeping a book converting, by device. */
+export const KEEP_OPEN = {
+  computer: "Keep this tab open until the book is ready. It can be in the background; the computer must not sleep.",
+  phone: "Keep this page in front with the screen on. In the background the work pauses.",
+};
 const CANNOT_SPEAK = "This voice cannot speak the language of this book. Choose another language.";
 
 /**
@@ -138,6 +143,7 @@ export function createBookView({
     start.disabled = true;
     onStart(current);
   };
+  const keepOpen = $("keep-open");
   const keepScreen = $("keep-screen");
   const keepScreenOn = $("keep-screen-on");
   const keepScreenNote = $("keep-screen-note");
@@ -275,6 +281,8 @@ export function createBookView({
       resume.disabled = false;
       retryAll.hidden = item.state !== "failed" || reason !== null;
       retryAll.disabled = false;
+      keepOpen.hidden = !converting;
+      keepOpen.textContent = KEEP_OPEN[deviceClass()];
       keepScreen.hidden = !(wakeLock?.supported && converting);
       keepScreenOn.checked = !!wakeLock?.enabled();
       showNote();

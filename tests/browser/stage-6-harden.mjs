@@ -5,6 +5,9 @@ import { DROP_ON, removeBook, shortBook, storedBook, tmpFile, waitForBookView } 
 import { makePdf } from "../helpers/pdf.mjs";
 import { contrastRatio } from "../helpers/contrast.mjs";
 import { SCHEME } from "./stage-5-look.mjs";
+import { HELD_ENGINE, REAL_ENGINE, startBook } from "./engine-failures.mjs";
+import { ANDROID_METADATA, ANDROID_UA } from "./stage-2-jobs.mjs";
+import { bookState } from "./book-helpers.mjs";
 
 const LANGUAGE_MESSAGE = "This voice cannot speak the language of this book. Choose another language.";
 const GOOD = "Good Drop";
@@ -30,6 +33,9 @@ const WELCOME_COLOURS = `(() => {
     .map((el) => ({ what: el.tagName.toLowerCase() + " " + JSON.stringify(el.textContent.trim().slice(0, 30)),
       colour: hex(getComputedStyle(el).color), background: hex(backdrop(el)) }));
 })()`;
+const COMPUTER_LINE = "Keep this tab open until the book is ready. It can be in the background; the computer must not sleep.";
+const PHONE_LINE = "Keep this page in front with the screen on. In the background the work pauses.";
+const keepOpen = `(() => { const el = document.getElementById("keep-open"); return el.hidden ? null : el.textContent; })()`;
 const BUSY = "A narration is working. Try again when it is done.";
 
 export const hardenChecks = [
@@ -215,6 +221,45 @@ export const hardenChecks = [
       assert.ok(await page.eval(`document.getElementById("book-empty").hidden`), "the empty view is gone");
       await removeBook(page, title);
       await page.eval(`localStorage.removeItem("wasmvoice.welcome")`);
+    },
+  },
+  {
+    name: "the keep-open line says what to do for the device while a book converts",
+    timeout: 5 * 60_000,
+    async run({ page, site, tmp, assert }) {
+      const computer = "Keep Open";
+      const phone = "Keep Open Phone";
+      const converting = (title) => page.waitFor(`/^converting/.test(${bookState(title)}) && window.__engineRuns.length === 1`,
+        { timeout: 60_000, what: `${title}: in work` });
+      try {
+        await page.goto(site);
+        await closeIntro(page);
+        await page.eval(HELD_ENGINE);
+        await startBook(page, tmp, computer);
+        await converting(computer);
+        assert.equal(await page.eval(keepOpen), COMPUTER_LINE);
+        // Pause ends the work at the run's boundary, so the line goes.
+        await page.click("#book-pause");
+        await page.eval("window.__engineFail()");
+        await page.waitFor(`/^(paused|failed)/.test(${bookState(computer)})`, { timeout: 30_000, what: `${computer}: not converting` });
+        assert.equal(await page.eval(keepOpen), null, "the line stays after the work ended");
+        await page.eval(REAL_ENGINE);
+        await removeBook(page, computer);
+
+        await page.send("Emulation.setUserAgentOverride", { userAgent: ANDROID_UA, userAgentMetadata: ANDROID_METADATA });
+        await page.goto(site);
+        await closeIntro(page);
+        await page.eval(HELD_ENGINE);
+        await startBook(page, tmp, phone);
+        await converting(phone);
+        assert.equal(await page.eval(keepOpen), PHONE_LINE);
+      } finally {
+        await page.eval(REAL_ENGINE);
+        await page.send("Emulation.setUserAgentOverride", { userAgent: "" });
+        await page.reload();
+        await closeIntro(page);
+      }
+      for (const title of [computer, phone]) await removeBook(page, title).catch(() => {});
     },
   },
 ];
