@@ -47,6 +47,17 @@ const BOOK_MESSAGES = {
   space: "There is not enough space on this device for this audiobook.",
 };
 
+const DROP_REASONS = {
+  zip: "damaged", epub: "damaged", "pdf-damaged": "damaged", pdf: "no text", empty: "no text", drm: "locked",
+  type: "not EPUB, PDF or TXT",
+};
+
+/** @param {{ name: string, error: unknown }[]} failures @param {number} total @returns {string} the line for the files of a drop that could not be read */
+export function dropFailuresLine(failures, total) {
+  const reason = (error) => (error instanceof BookError && DROP_REASONS[error.code]) || "an error";
+  return `${failures.length} of ${total} files could not be read: ${failures.map((f) => `${f.name} (${reason(f.error)})`).join(", ")}`;
+}
+
 /** @param {any} error @param {{ book?: boolean }} [options] book: the message is shown in the book view @returns {string} one plain message */
 export function messageFor(error, { book = false } = {}) {
   if (book && error instanceof ModelStoreError && BOOK_DOWNLOAD_MESSAGES[error.code]) return BOOK_DOWNLOAD_MESSAGES[error.code];

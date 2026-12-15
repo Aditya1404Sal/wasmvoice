@@ -26,12 +26,24 @@ async function pageIndexOf(pdf, dest) {
   }
 }
 
-async function topLevelOutline(pdf) {
-  const items = (await pdf.getOutline()) ?? [];
+/** An outline item with its page, or null when it has no page or no title. */
+async function resolved(pdf, item) {
+  const pageIndex = await pageIndexOf(pdf, item.dest);
+  return pageIndex >= 0 && item.title?.trim() ? { title: item.title.trim(), pageIndex } : null;
+}
+
+/** @returns {Promise<{ title: string, pageIndex: number, children: { title: string, pageIndex: number }[] }[] | null>} the top-level items and their direct children */
+export async function outlineOf(pdf) {
   const out = [];
-  for (const item of items) {
-    const pageIndex = await pageIndexOf(pdf, item.dest);
-    if (pageIndex >= 0 && item.title?.trim()) out.push({ title: item.title.trim(), pageIndex });
+  for (const item of (await pdf.getOutline()) ?? []) {
+    const top = await resolved(pdf, item);
+    if (!top) continue;
+    const children = [];
+    for (const child of item.items ?? []) {
+      const c = await resolved(pdf, child);
+      if (c) children.push(c);
+    }
+    out.push({ ...top, children });
   }
   return out.length ? out : null;
 }
@@ -65,7 +77,7 @@ export async function parsePdf(bytes, { fileName }) {
       author: String(info.Author ?? "").trim(),
       language: /^[a-z]{2,3}$/.test(lang) ? lang : null,
       // A table found by layout alone is read as a table only in a programming book.
-      chapters: codeOnlyInProgrammingBooks(pdfChapters({ pageTexts, outline: await topLevelOutline(pdf) }), { plainTables: true }),
+      chapters: codeOnlyInProgrammingBooks(pdfChapters({ pageTexts, outline: await outlineOf(pdf) }), { plainTables: true }),
       cover: null,
     };
   } catch (error) {

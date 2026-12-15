@@ -33,6 +33,7 @@ const PALETTE = {
 const PAIRS = [
   ["text", "bg"], ["text", "panel"], ["muted", "bg"], ["muted", "panel"], ["accent", "panel"],
   ["on-accent", "accent"], ["ok", "panel"], ["error", "panel"], ["disabled-text", "disabled-bg"],
+  ["error", "bg"],
 ];
 
 test("the palette has the values of spec 5.1 in light and dark", () => {

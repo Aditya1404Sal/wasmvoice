@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BookError } from "../site/js/books/book.js";
 import { NarrationError } from "../site/js/text/narration.js";
 import { ModelStoreError } from "../site/js/store/model-store.js";
-import { messageFor } from "../site/js/ui/messages.js";
+import { dropFailuresLine, messageFor } from "../site/js/ui/messages.js";
 import { VoiceError } from "../site/js/voices/voice-store.js";
 import { EngineRunError, EngineStartError } from "../site/js/engine/run-controller.js";
 
@@ -65,4 +65,13 @@ test("an audiobook too large for one M4B gets a plain sentence and a way on, als
   // The worker answers with the message only; the page gets a plain Error with that text.
   assert.equal(messageFor(new Error("the audiobook is too large for one M4B file"), { book: true }), plain);
   assert.equal(messageFor(new RangeError("the audiobook is too large for one M4B file"), { book: true }), plain);
+});
+
+test("a drop names each file that could not be read, with a short reason", () => {
+  assert.equal(
+    dropFailuresLine([{ name: "a.epub", error: new BookError("zip") }, { name: "b.pdf", error: new BookError("pdf") }], 5),
+    "2 of 5 files could not be read: a.epub (damaged), b.pdf (no text)");
+  assert.equal(
+    dropFailuresLine([{ name: "c.docx", error: new BookError("type") }, { name: "d.txt", error: new Error("x") }], 2),
+    "2 of 2 files could not be read: c.docx (not EPUB, PDF or TXT), d.txt (an error)");
 });

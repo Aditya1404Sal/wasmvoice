@@ -362,3 +362,18 @@ test("setChoice refuses a started book", async () => {
   await shelf.update(id, { state: "waiting" });
   await assert.rejects(shelf.setChoice(id, { modelId: "m", voice: "v", language: "en", chunkCounts: [1, 1] }), /not choosing/);
 });
+
+test("a new book's text keeps its markers", async () => {
+  const { shelf, storage } = setup();
+  const text = markListing(["x = 1", "y = 2"]);
+  const item = await shelf.addBook({ ...addBase, book: { ...book, chapters: [{ title: "One", text }] }, chunkCounts: [1] });
+  assert.equal((await shelf.readBookText(item.id))[0].text, text);
+  assert.equal((await storage.readJson(`shelf/${item.id}/book.json`)).marks, 1);
+});
+
+test("old book text without the mark loses its private-use characters", async () => {
+  const { shelf, storage } = setup();
+  const item = await shelf.addBook(addBase);
+  await storage.writeJson(`shelf/${item.id}/book.json`, { chapters: [{ title: "One", text: markListing(["abc"]) }] });
+  assert.deepEqual(await shelf.readBookText(item.id), [{ title: "One", text: "abc" }]);
+});

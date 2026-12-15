@@ -43,12 +43,13 @@
       <ul id="books-list" class="items" aria-labelledby="books-heading"></ul>
       <button id="add-book" type="button">+ Add a book</button>
     </div>
+    <p id="drop-status" class="status small drop-status" role="status"></p>
     <h2 id="shelf-heading">Narrations</h2>
     <ul id="shelf-list" class="items" aria-labelledby="shelf-heading"></ul>
     <div id="drop" class="drop">
       <span>+ Drop a book here</span>
       <button id="choose-book" type="button">or choose a file</button>
-      <input type="file" id="book-file" accept=".epub,.pdf,.txt,application/epub+zip,application/pdf,text/plain" hidden>
+      <input type="file" id="book-file" multiple accept=".epub,.pdf,.txt,application/epub+zip,application/pdf,text/plain" hidden>
     </div>
     <p class="muted small storage-line"><span id="storage"></span> <button id="manage" class="link" type="button">Manage</button></p>
     <footer class="site-links small"><a href="/notices.html">Notices</a> <a href="/privacy.html">Privacy</a></footer>

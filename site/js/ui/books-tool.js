@@ -11,6 +11,7 @@ import { chunkCounts, chapterFile } from "../jobs/convert-book.js";
 import { bookSampleText } from "../text/book-sample.js";
 import { resumePoint } from "../player/playback.js";
 import { createBookView, hasWork } from "./book-view.js";
+import { dropFailuresLine } from "./messages.js";
 import { loadChoice, saveChoice, pickModel } from "../voices/choice.js";
 
 const DOWNLOAD_URL_MS = 60_000;
@@ -59,6 +60,7 @@ export function createBooksTool({
   // Kept here too: a storage that throws keeps the choice for this visit.
   let choice = loadChoice(storage, "book");
 
+  const dropStatus = $("drop-status");
   const view = createBookView({
     entryFor, catalogue, ownVoices, wakeLock,
     onPause: (item) => queue.pause(item.id).catch(showError),
@@ -172,10 +174,12 @@ export function createBooksTool({
     await player.playBook({ item, chapter, readChapter: readerOf(item.id), cover: cover?.blob ?? null });
   }
 
-  /** @returns {Promise<ShelfItem | null>} the new book, or null when the file is no book */
+  /** @returns {Promise<{ item: ShelfItem | null, failure: unknown }>} the new book, or null and what stopped it; a read failure is for the caller to show */
   async function addFile(file) {
     showTool("books");
     view.clearStatus();
+    dropStatus.textContent = `Reading ${file.name}.`;
+    dropStatus.classList.remove("error");
     try {
       const device = deviceClass();
       const { item, error } = await addBookFromFile({
@@ -184,10 +188,9 @@ export function createBooksTool({
       });
       await select(item);
       if (error) setError(item.id, error);
-      return item;
-    } catch (e) {
-      showError(e);
-      return null;
+      return { item, failure: null };
+    } catch (failure) {
+      return { item: null, failure };
     } finally {
       refreshLater();
     }
@@ -197,10 +200,21 @@ export function createBooksTool({
   const drops = new Map();
 
   async function addFiles(files) {
+    dropStatus.textContent = "";
+    dropStatus.classList.remove("error");
     const added = [];
+    const failures = [];
     for (const file of files) {
-      const item = await addFile(file);
+      const { item, failure } = await addFile(file);
       if (item?.state === "choosing") added.push(item.id);
+      if (failure) failures.push({ name: file.name, error: failure });
+    }
+    dropStatus.textContent = "";
+    dropStatus.classList.remove("error");
+    if (files.length === 1 && failures.length === 1) showError(failures[0].error);
+    else if (failures.length > 0) {
+      dropStatus.textContent = dropFailuresLine(failures, files.length);
+      dropStatus.classList.add("error");
     }
     for (const id of added) drops.set(id, added);
     if (added.length > 0) await openChoosing(added[0]);

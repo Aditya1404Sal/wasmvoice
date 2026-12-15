@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTxt } from "../site/js/books/txt.js";
+import { decodeText, parseTxt } from "../site/js/books/txt.js";
 import { cleanChapters, splitIntoParts, BookError, PART_CHARS } from "../site/js/books/book.js";
 
 const txt = (s) => new TextEncoder().encode(s);
@@ -109,4 +109,13 @@ test("runs of blank lines read like one blank line", () => {
 test("private-use characters in the text are removed", () => {
   const book = parseTxt(txt("An ornament \uE000 sits here.\n\nThen \uE002 more (prose) follows."), { fileName: "a.txt" });
   assert.equal(book.chapters[0].text, "An ornament  sits here.\n\nThen  more (prose) follows.");
+});
+
+test("one stray byte keeps a UTF-8 file UTF-8", () => {
+  const bytes = Uint8Array.from([...txt("“Café"), 0x92, ...txt(" déjà vu”")]);
+  assert.equal(decodeText(bytes), "“Café déjà vu”");
+});
+
+test("as many bad bytes as good characters is Windows-1252", () => {
+  assert.equal(decodeText(Uint8Array.from([0xc3, 0xa9, 0x93])), "Ã©“");
 });

@@ -40,3 +40,22 @@ test("empty chapters are dropped", () => {
   const out = pdfChapters({ pageTexts: texts, outline: [{ title: "One", pageIndex: 0 }, { title: "Blank", pageIndex: 3 }] });
   assert.deepEqual(out.map((c) => c.title), ["One"]);
 });
+
+const BOOK = [{ title: "My Book", pageIndex: 0, children: [{ title: "One", pageIndex: 2 }, { title: "Two", pageIndex: 10 }] }];
+
+test("one top-level item goes one level down", () => {
+  const out = pdfChapters({ pageTexts: pages(20), outline: BOOK });
+  assert.deepEqual(out.map((c) => c.title), ["One", "Two"]);
+  assert.equal(out[0].text, pages(20).slice(0, 10).join("\n\n"));
+  assert.equal(out[1].text, pages(20).slice(10).join("\n\n"));
+});
+
+test("one top-level item without children uses 10 pages", () => {
+  const out = pdfChapters({ pageTexts: pages(20), outline: [{ title: "My Book", pageIndex: 0 }] });
+  assert.deepEqual(out.map((c) => c.title), ["Pages 1–10", "Pages 11–20"]);
+});
+
+test("two top-level items keep the top level", () => {
+  const outline = [{ title: "A", pageIndex: 0, children: BOOK[0].children }, { title: "B", pageIndex: 5, children: [] }];
+  assert.deepEqual(pdfChapters({ pageTexts: pages(20), outline }).map((c) => c.title), ["A", "B"]);
+});

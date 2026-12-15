@@ -39,12 +39,19 @@ export function parseTxt(bytes, { fileName }) {
   return { title, author, language: null, chapters: cleanChapters(chapters), cover: null };
 }
 
-/** UTF-8; a file that is not valid UTF-8 is read as Windows-1252 (Latin-1 Project Gutenberg files). */
-function decodeText(bytes) {
+/**
+ * Valid UTF-8 as it is; a UTF-8 file with a few stray bytes loses them; anything else is read as Windows-1252
+ * (Latin-1 Project Gutenberg files).
+ * @param {Uint8Array} bytes
+ */
+export function decodeText(bytes) {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    return new TextDecoder("windows-1252").decode(bytes);
+    const text = new TextDecoder("utf-8").decode(bytes);
+    const bad = [...text].filter((c) => c === "\uFFFD").length;
+    const good = [...text].filter((c) => c > "\u007F" && c !== "\uFFFD").length;
+    return good > bad ? text.replaceAll("\uFFFD", "") : new TextDecoder("windows-1252").decode(bytes);
   }
 }
 
