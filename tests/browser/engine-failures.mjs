@@ -6,7 +6,7 @@ import { bookState, closeChoosePane, removeBook, shortBook, storedBook, tmpFile 
 const FAILING = "Failing Book";
 const STOPPED = "Stopped Book";
 const REPEATING = "Repeating Book";
-const REPEATED = "The voice engine failed the same way in two chapters. Reload the page, then press Continue.";
+const REPEATED = "The voice engine failed the same way in two chapters. Reload the page, then press Continue. If it happens again, choose another voice.";
 const CANNOT_START = "The voice engine could not start. Reload the page, then press Continue.";
 
 /**

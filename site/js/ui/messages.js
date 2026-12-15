@@ -67,7 +67,9 @@ export function messageFor(error, { book = false } = {}) {
   if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
   if (error instanceof VoiceError && VOICE_MESSAGES[error.code]) return VOICE_MESSAGES[error.code];
   if (error instanceof EngineStartError) return "The voice engine could not start. Reload the page, then press Continue.";
-  if (error instanceof EngineRepeatError) return "The voice engine failed the same way in two chapters. Reload the page, then press Continue.";
+  if (error instanceof EngineRepeatError) {
+    return "The voice engine failed the same way in two chapters. Reload the page, then press Continue. If it happens again, choose another voice.";
+  }
   if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
   // A storage write that found the device full (a voice, a narration file).
   if (error?.name === "QuotaExceededError") return "There is not enough space on this device.";

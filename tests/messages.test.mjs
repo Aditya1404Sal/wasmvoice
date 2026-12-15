@@ -60,9 +60,10 @@ test("an engine that cannot start asks for a reload; a stopped engine keeps its 
   assert.equal(messageFor(new EngineRunError("x", 1, [])), "The voice engine stopped. Try again.");
 });
 
-test("an engine that fails the same way twice asks for a reload", () => {
+test("an engine that fails the same way twice asks for a reload, then another voice", () => {
   const repeat = new EngineRepeatError({ cause: new EngineRunError("x", 1, []) });
-  assert.equal(messageFor(repeat, { book: true }), "The voice engine failed the same way in two chapters. Reload the page, then press Continue.");
+  assert.equal(messageFor(repeat, { book: true }),
+    "The voice engine failed the same way in two chapters. Reload the page, then press Continue. If it happens again, choose another voice.");
 });
 
 test("an audiobook too large for one M4B gets a plain sentence and a way on, also from the encoder worker", () => {
