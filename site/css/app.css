@@ -410,6 +410,8 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 4px; }
 .status { min-height: 1.5em; margin: 8px 0; }
 .status.error { color: var(--error); }
+/* A file name without spaces wraps inside the shelf. */
+.drop-status { overflow-wrap: anywhere; }
 .drop-status:empty { display: none; }
 details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 

@@ -1,6 +1,6 @@
 // Stage 6 hardening as the person sees it: several files dropped at once name the ones that could not be read, the
 // file button takes several files, the voice pane of a removed book closes, and a stopped sample holds no other one.
-import { closeIntro, js, poll, sleep, watchStatus } from "./helpers.mjs";
+import { clearWidth, closeIntro, js, poll, sleep, watchStatus } from "./helpers.mjs";
 import { bookState, DROP_ON, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { makePdf } from "../helpers/pdf.mjs";
 import { contrastRatio } from "../helpers/contrast.mjs";
@@ -14,6 +14,18 @@ const SECOND = "Second Drop";
 const THIRD = "Third Drop";
 const b64 = (bytes) => Buffer.from(bytes).toString("base64");
 const dropLine = `document.getElementById("drop-status")`;
+/** File names of 60 characters without a space: a good book and a file that cannot be read. */
+const LONG_NAMES = ["Designing_Data_Intensive_Applications_The_Big_Ideas_Beh.epub", "Unreadable_Designing_Data_Intensive_Applications_Big_Id.epub"];
+/** Page code: the drop line's text, where that text ends, the inner edge of the shelf, and the page's width. */
+const LINE_BOX = `(() => {
+  const line = document.getElementById("drop-status");
+  const shelf = line.closest(".shelf");
+  const range = document.createRange();
+  range.selectNodeContents(line);
+  return { text: line.textContent, shown: line.getClientRects().length > 0, right: range.getBoundingClientRect().right,
+    edge: shelf.getBoundingClientRect().right - parseFloat(getComputedStyle(shelf).paddingRight),
+    page: document.documentElement.scrollWidth, inner: innerWidth };
+})()`;
 const WELCOME_POINTS = ["Books of any length.", "Free. No sign-up and no account.",
   "Your books stay on this device. The voices run in this browser.", "Open source (Apache-2.0)."];
 const HINT = "Drop an EPUB, PDF or TXT file on the shelf to make an audiobook.";
@@ -67,6 +79,52 @@ export const hardenChecks = [
       await waitForBookView(page, SECOND);
       await removeBook(page, SECOND);
       await removeBook(page, GOOD);
+    },
+  },
+  {
+    name: "a long file name stays inside the shelf",
+    timeout: 180_000,
+    async run({ page, site, assert, log }) {
+      await page.goto(site);
+      await closeIntro(page);
+      const titles = [];
+      try {
+        for (const width of [390, 1280]) {
+          const title = `Long Name ${width}`;
+          await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+          await page.waitFor(`innerWidth === ${width}`, { timeout: 5000, what: `a ${width} px layout` });
+          // Each line is measured when it is written: `Reading <name>.` shows only while that file is read.
+          await page.eval(`(() => {
+            window.__lineObserver?.disconnect();
+            window.__lineBoxes = [];
+            window.__lineObserver = new MutationObserver(() => window.__lineBoxes.push(${LINE_BOX}));
+            window.__lineObserver.observe(${dropLine}, { childList: true, characterData: true, subtree: true });
+          })()`);
+          await page.eval(DROP_ON("#books-pane", [
+            { name: LONG_NAMES[0], base64: b64(shortBook(title)) },
+            { name: LONG_NAMES[1], base64: b64(new TextEncoder().encode("not a book")) },
+          ]));
+          const failures = `1 of 2 files could not be read: ${LONG_NAMES[1]} (damaged)`;
+          await page.waitFor(`${dropLine}.textContent === ${js(failures)}`, { timeout: 60_000, what: "the failure line" });
+          titles.push(title);
+          await page.waitFor(`!document.getElementById("voice-pane").hidden`, { timeout: 30_000, what: "the voice pane" });
+          const boxes = (await page.eval("window.__lineBoxes")).filter((b) => b.text);
+          const texts = boxes.map((b) => b.text);
+          for (const text of [...LONG_NAMES.map((name) => `Reading ${name}.`), failures]) {
+            assert.ok(texts.includes(text), `${width} px: no line ${js(text)} in ${js(texts)}`);
+          }
+          for (const b of boxes) {
+            log(`${width} px, ${js(b.text.slice(0, 24))}: the text ends at ${Math.round(b.right)} px, the shelf at ${Math.round(b.edge)} px, the page is ${b.page} px wide`);
+            assert.ok(b.shown, `${width} px, ${js(b.text)}: the line is not shown`);
+            assert.ok(b.page <= b.inner, `${width} px, ${js(b.text)}: the page is ${b.page} px wide in a ${b.inner} px window`);
+            assert.ok(b.right <= b.edge + 0.5, `${width} px, ${js(b.text)}: the text ends at ${b.right} px, the shelf at ${b.edge} px`);
+          }
+        }
+      } finally {
+        await page.eval(`window.__lineObserver?.disconnect()`);
+        await clearWidth(page);
+        for (const title of titles) await removeBook(page, title);
+      }
     },
   },
   {
