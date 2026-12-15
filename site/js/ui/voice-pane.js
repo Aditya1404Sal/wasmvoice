@@ -98,8 +98,14 @@ export function createVoicePane({
 
   /** @type {{ controller: AbortController, url: string | null, chip: HTMLElement | null } | null} the sample that works or plays */
   let sample = null;
+  /** A stopped sample whose job still runs: Listen waits for its end, so the next job finds the engine free. */
+  let ending = null;
   function stopSample() {
     sample?.controller.abort();
+    if (sample && !sample.url && !sample.chip) {
+      ending = sample;
+      hear.disabled = true;
+    }
     audio.pause();
     audio.removeAttribute("src");
     if (sample?.url?.startsWith("blob:")) URL.revokeObjectURL(sample.url);
@@ -261,7 +267,7 @@ export function createVoicePane({
     // A text narration holds the engine: the button is off and the bar says why.
     const working = !!sample && !sample.url && !sample.chip;
     const blocked = offered && !working && narrationRuns();
-    if (!working) hear.disabled = blocked;
+    if (!working) hear.disabled = blocked || ending !== null;
     if (!sample) hear.textContent = hearLabel();
     if (sample && !sample.chip) return;
     note.textContent = blocked ? BUSY : "";
@@ -333,6 +339,7 @@ export function createVoicePane({
       sample = null;
       hear.textContent = hearLabel();
     } finally {
+      if (ending === mine) ending = null;
       hear.disabled = false;
     }
   }

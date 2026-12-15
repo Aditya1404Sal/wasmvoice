@@ -2,6 +2,7 @@
 import { READY, js, openTextTool, poll, shelfRows, waitForEnd, watchStatus, withoutClips } from "./helpers.mjs";
 import { TEST_TEXT } from "./texts.mjs";
 
+const BUSY = "A narration is working. Try again when it is done.";
 const KOKORO = "kokoro-82m-q8";
 const SUPERTONIC = "supertonic-3-f16";
 /** One paragraph of the test text: about 250 characters, more than 10 seconds of audio (a speed is stored). */
@@ -154,6 +155,59 @@ export const voiceChecks = [
       await page.click("#voice-close");
       assert.deepEqual((await shelfRows(page)).map((r) => r.title), itemsBefore.map((r) => r.title), "the shelf changed");
       assert.equal(await page.eval(`document.getElementById("voice-audio").getAttribute("src")`), null);
+    },
+  },
+  {
+    // P3-T10-M1: Listen waits for a stopped sample to end, and a narration turns it off.
+    name: "Listen waits for a stopped sample, plays the newer choice, and is off while a narration works",
+    timeout: 300_000,
+    async run({ page, assert, log }) {
+      const hear = `document.getElementById("voice-hear")`;
+      const note = `document.getElementById("voice-bar-note").textContent`;
+      await openPane(page);
+      await page.click(chip(SUPERTONIC, "M2"));
+      const logged = page.console.length;
+      await page.click("#voice-hear");
+      // Stop, another chip and Listen again, in one task: the stopped sample still holds the engine, so Listen
+      // stays off until its job ends.
+      const pending = await page.eval(`(() => {
+        ${hear}.click();
+        const stopped = ${note};
+        document.querySelector(${js(chip(SUPERTONIC, "F3"))}).click();
+        ${hear}.click();
+        return { stopped, disabled: ${hear}.disabled, label: ${hear}.textContent, chosen: document.getElementById("voice-chosen").textContent };
+      })()`);
+      assert.deepEqual(pending, { stopped: "Stopped.", disabled: true, label: "Listen", chosen: "Chosen: Supertonic 3 · F3" });
+      await page.waitFor(`!${hear}.disabled && ${hear}.textContent === "Listen"`, { timeout: 30_000, what: "Listen after the stopped sample" });
+      await page.click("#voice-hear");
+      // A failed sample ends with Listen and its message in the bar.
+      const ended = await page.waitFor(`(() => {
+        const audio = document.getElementById("voice-audio");
+        if (audio.currentTime > 0.2 && !audio.paused) return "playing";
+        return ${hear}.textContent === "Listen" && ${note};
+      })()`, { timeout: 180_000, what: "the newer sample to play" });
+      assert.equal(ended, "playing");
+      const playing = await page.eval(`({ note: ${note}, chosen: document.getElementById("voice-chosen").textContent, label: ${hear}.textContent })`);
+      log(`the newer sample: ${js(playing)}`);
+      assert.deepEqual(playing, { note: "", chosen: "Chosen: Supertonic 3 · F3", label: "Stop" });
+      assert.deepEqual(page.console.slice(logged), [], "a sample logged an error");
+      await page.click("#voice-hear");
+      await page.click("#voice-close");
+
+      // A narration holds the engine: the pane's Listen is off and says why, and comes back after it.
+      await page.fill("#text", PARAGRAPH);
+      await watchStatus(page);
+      await page.click("#make");
+      await openPane(page);
+      await page.waitFor(`${hear}.disabled && ${note} === ${js(BUSY)} && !document.getElementById("cancel").hidden`,
+        { timeout: 10_000, what: "Listen off while the narration works" });
+      const end = await waitForEnd(page, 180_000);
+      assert.equal(end.text, READY, `the status says ${js(end.text)}; details: ${end.details}`);
+      // The ready narration may take the view (and close the pane): Listen is on when the pane opens again.
+      await page.eval(`document.getElementById("voice-pane").hidden || document.getElementById("voice-close").click()`);
+      await openPane(page);
+      await page.waitFor(`!${hear}.disabled && ${note} !== ${js(BUSY)}`, { timeout: 10_000, what: "Listen on after the narration" });
+      await page.click("#voice-close");
     },
   },
   {
