@@ -22,6 +22,20 @@ const LISTING_MIN_CHARS = 30;
 /** A book's own text without the characters the markers use, so none of them is taken for a marker. */
 export const stripMarks = (text) => text.replace(MARKS, "");
 
+const CLOSES = { [LISTING_START]: LISTING_END, [INLINE_START]: INLINE_END, [TABLE_START]: TABLE_END };
+
+/** Each start marker is closed by its own end marker, in order, and cells and headers are inside a table. */
+export function wholeMarks(text) {
+  const open = [];
+  for (const mark of text.match(MARKS) ?? []) {
+    if (CLOSES[mark]) open.push(CLOSES[mark]);
+    else if (mark === CELL || mark === HEADER) {
+      if (!open.includes(TABLE_END)) return false;
+    } else if (open.pop() !== mark) return false;
+  }
+  return open.length === 0;
+}
+
 /** A listing has a letter or digit; a drawing or a scene break such as `* * *` is none. @param {string[]} lines */
 export const isListing = (lines) => /[\p{L}\p{N}]/u.test(lines.join(""));
 

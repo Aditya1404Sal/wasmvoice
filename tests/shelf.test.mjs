@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { createShelf, ItemGoneError } from "../site/js/store/shelf.js";
 import { speechText } from "../site/js/text/speech-text.js";
-import { markListing } from "../site/js/text/marks.js";
+import { CELL, HEADER, LISTING_START, TABLE_END, markInline, markListing, markTable } from "../site/js/text/marks.js";
 
 const base = { kind: "narration", language: "en", modelId: "m", voice: "M1", text: "hello" };
 const setup = () => {
@@ -374,8 +374,31 @@ test("a new book's text keeps its markers", async () => {
 test("old book text without the mark loses its private-use characters", async () => {
   const { shelf, storage } = setup();
   const item = await shelf.addBook(addBase);
-  await storage.writeJson(`shelf/${item.id}/book.json`, { chapters: [{ title: "One", text: markListing(["abc"]) }] });
+  // The book's own characters: a cell and a header mark outside any table.
+  await storage.writeJson(`shelf/${item.id}/book.json`, { chapters: [{ title: "One", text: `a${CELL}b${HEADER}c` }] });
   assert.deepEqual(await shelf.readBookText(item.id), [{ title: "One", text: "abc" }]);
+});
+
+test("a book stored before the marks flag keeps whole marker pairs", async () => {
+  const { shelf, storage } = setup();
+  const item = await shelf.addBook(addBase);
+  // An import of the marker importers before the flag: a listing, and a table with inline code in a cell.
+  const chapters = [
+    { title: "One", text: `Before.\n${markListing(["for (int i = 0; i < n; i++) {", "}"])}\nAfter.` },
+    { title: "Two", text: markTable({ header: ["Pattern", "Timeout"], rows: [["Circuit breaker", `250 ${markInline("ms")}`]] }) },
+  ];
+  await storage.writeJson(`shelf/${item.id}/book.json`, { chapters });
+  assert.deepEqual(await shelf.readBookText(item.id), chapters);
+});
+
+test("a stray marker in old text is stripped", async () => {
+  const { shelf, storage } = setup();
+  const item = await shelf.addBook(addBase);
+  await storage.writeJson(`shelf/${item.id}/book.json`, { chapters: [
+    { title: "One", text: `${markListing(["x = 1"])} and ${LISTING_START}y` },
+    { title: "Two", text: `z${TABLE_END}` },
+  ] });
+  assert.deepEqual(await shelf.readBookText(item.id), [{ title: "One", text: "x = 1 and y" }, { title: "Two", text: "z" }]);
 });
 
 test("backToChoosing turns a paused book without work into choosing", async () => {

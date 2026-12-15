@@ -1,5 +1,5 @@
 import { speechText } from "../text/speech-text.js";
-import { stripMarks } from "../text/marks.js";
+import { stripMarks, wholeMarks } from "../text/marks.js";
 
 /**
  * The shelf keeps narrations (and later books) in storage: one folder for each
@@ -150,8 +150,9 @@ export function createShelf(storage) {
     async readBookText(id) {
       const file = await storage.readJson(`shelf/${id}/book.json`);
       if (!file) throw new Error(`no book text: ${id}`);
-      // Text stored before the marker characters were kept may hold private-use characters of the book's own.
-      return file.marks === 1 ? file.chapters : file.chapters.map((c) => ({ ...c, text: stripMarks(c.text) }));
+      // Text stored before the flag: markers in whole pairs are the importers'; any other is the book's own character.
+      if (file.marks === 1) return file.chapters;
+      return file.chapters.map((c) => (wholeMarks(c.text) ? c : { ...c, text: stripMarks(c.text) }));
     },
 
     /**
