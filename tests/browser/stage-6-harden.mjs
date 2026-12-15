@@ -1,13 +1,12 @@
 // Stage 6 hardening as the person sees it: several files dropped at once name the ones that could not be read, the
 // file button takes several files, the voice pane of a removed book closes, and a stopped sample holds no other one.
 import { closeIntro, js, poll, sleep, watchStatus } from "./helpers.mjs";
-import { DROP_ON, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
+import { bookState, DROP_ON, removeBook, shortBook, storedBook, tmpFile, waitForBookView } from "./book-helpers.mjs";
 import { makePdf } from "../helpers/pdf.mjs";
 import { contrastRatio } from "../helpers/contrast.mjs";
 import { SCHEME } from "./stage-5-look.mjs";
 import { HELD_ENGINE, REAL_ENGINE, startBook } from "./engine-failures.mjs";
 import { ANDROID_METADATA, ANDROID_UA } from "./stage-2-jobs.mjs";
-import { bookState } from "./book-helpers.mjs";
 
 const LANGUAGE_MESSAGE = "This voice cannot speak the language of this book. Choose another language.";
 const GOOD = "Good Drop";
