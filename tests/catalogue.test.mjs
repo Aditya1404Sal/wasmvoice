@@ -206,3 +206,7 @@ test("defaultVoice and filesFor name what they cannot find", () => {
   assert.deepEqual(filesFor(kokoroEntry, undefined), kokoroEntry.files);
   assert.deepEqual(filesFor(findModel(cat, "omnivoice-q8-16"), "own:v1"), findModel(cat, "omnivoice-q8-16").files);
 });
+
+test("every model's quality is a whole number from 1 to 4", () => {
+  for (const m of cat.models) assert.ok(Number.isInteger(m.quality) && m.quality >= 1 && m.quality <= 4, m.id);
+});

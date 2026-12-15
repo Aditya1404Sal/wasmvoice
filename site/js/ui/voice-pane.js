@@ -13,6 +13,7 @@ import { BUSY, messageFor } from "./messages.js";
 import { decimalSize } from "./bytes.js";
 import { fillLanguages } from "./text-tool.js";
 import { createOwnVoiceForm } from "./own-voice-form.js";
+import { bookTime, languagesText, speedText } from "./voice-cards.js";
 
 const $ = (id) => document.getElementById(id);
 const NO_DESCRIBED_VOICE = "This model cannot use a described voice.";
@@ -37,22 +38,6 @@ const bytesOf = (files) => files.reduce((n, f) => n + f.bytes, 0);
 /** The download line of the bar, in the decimal sizes of the rows. */
 const downloadLine = ({ loadedBytes, totalBytes }) =>
   `Getting the voice model: ${decimalSize(loadedBytes)} of ${decimalSize(totalBytes)} (one time)`;
-
-/** @param {Row} row */
-const speedText = ({ speed, kind }) => (kind === "unknown" ? "speed unknown" : `${Number(speed.toFixed(1))}x real time (${kind})`);
-
-/** The languages of the model over all its entries: PocketTTS has one entry for each language. */
-function languagesText(catalogue, entry) {
-  const n = new Set(catalogue.models.filter((m) => m.family === entry.family).flatMap((m) => Object.keys(m.languages))).size;
-  return `${n} ${n === 1 ? "language" : "languages"}`;
-}
-
-/** @param {number} seconds @returns {string} "About 2 h 5 min for this book"; under an hour "About 40 min for this book" */
-function bookTime(seconds) {
-  const minutes = Math.max(1, Math.ceil(seconds / 60));
-  const hours = Math.floor(minutes / 60);
-  return `About ${hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`} for this book`;
-}
 
 /**
  * @param {{
