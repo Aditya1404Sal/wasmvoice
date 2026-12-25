@@ -217,9 +217,10 @@ Deno.test("a second download at the same time is busy", () =>
 
 Deno.test("the link reaches yt-dlp as one argument after --", () =>
   withHelper(async ({ base, home, calls }) => {
-    // A shell would split this and run the harmless canary command.
+    // A shell would run the harmless canary command ($IFS is a space there); the link is already in href form.
     const canary = `${home}/shell-ran`;
-    const link = `https://x.test/a b;touch ${canary}`;
+    const link = `https://x.test/a;touch$IFS${canary}`;
+    assert.equal(new URL(link).href, link);
     const r = await post(base, "/audio", { url: link });
     assert.equal(r.status, 200);
     await r.arrayBuffer();
@@ -229,6 +230,28 @@ Deno.test("the link reaches yt-dlp as one argument after --", () =>
     assert.deepEqual(runs[0], ["--ignore-config", "--no-playlist", "--js-runtimes", "deno:/fake/bin/deno", "-J", "--", link]);
     assert.deepEqual(runs[1], ytDlpArgs(link, "/fake/bin/deno"));
     assert.equal(await exists(canary), false);
+  }));
+
+Deno.test("a link with a tab or a control character reaches yt-dlp as its normalized href", () =>
+  withHelper(async ({ base, calls }) => {
+    for (const url of ["h\tttps://x.test/v", "\u0001https://x.test/v", "https:\\\\x.test\\v", " https://x.test/v\n"]) {
+      const r = await post(base, "/audio", { url });
+      assert.equal(r.status, 200, JSON.stringify(url));
+      await r.arrayBuffer();
+    }
+    const links = (await calls()).map((args) => args.slice(args.indexOf("--") + 1));
+    assert.deepEqual(links, Array(8).fill(["https://x.test/v"]));
+  }));
+
+Deno.test("a playlist link is refused and downloads nothing", () =>
+  withHelper(async ({ base, calls }) => {
+    const r = await post(base, "/audio", { url: "https://www.youtube.com/playlist" });
+    assert.equal(r.status, 422);
+    assert.deepEqual(await r.json(), { error: "playlist" });
+    const runs = await calls();
+    assert.equal(runs.length, 1);
+    assert.ok(runs[0].includes("-J"));
+    assert.equal(runs.filter((args) => args.includes("-o")).length, 0);
   }));
 
 Deno.test("update runs yt-dlp -U at start and then at most once in 24 hours", async () => {
@@ -310,6 +333,29 @@ Deno.test("install.sh carries the pins of pins.json", async () => {
     assert.deepEqual(block.slice(1), [deno.name, deno.sha256, ytDlp.name, ytDlp.sha256], platform);
     for (const sum of [deno.sha256, ytDlp.sha256]) assert.match(sum, /^[0-9a-f]{64}$/);
   }
+});
+
+Deno.test("a release run.sh unsets the dev variables, and only a --local one turns dev mode on", async () => {
+  const script = await Deno.readTextFile(new URL("./install.sh", import.meta.url));
+  // The lines of install.sh that write run.sh, rendered to stdout by sh with a made-up folder; install.sh never runs.
+  const block = /^ {2}dev=\n[\s\S]*?cat >"\$dir\/run\.sh" <<EOF\n[\s\S]*?\nEOF$/m.exec(script);
+  assert.ok(block, "the run.sh lines of install.sh");
+  const render = async (localDir: string) => {
+    const lines = `dir=/x/.wasmvoice-helper PORT=47821 local_dir=${localDir}\n` + block[0].replace('cat >"$dir/run.sh"', "cat");
+    const out = await new Deno.Command("/bin/sh", { args: ["-c", lines], stdout: "piped", stderr: "piped" }).output();
+    assert.equal(out.code, 0, new TextDecoder().decode(out.stderr));
+    return new TextDecoder().decode(out.stdout).split("\n");
+  };
+  const unset = "unset WASMVOICE_HELPER_DEV WASMVOICE_YTDLP WASMVOICE_DENO";
+  const release = await render("");
+  const dev = await render("/src/helper");
+  for (const run of [release, dev]) {
+    const exec = run.findIndex((l) => l.startsWith('exec "/x/.wasmvoice-helper/bin/deno"'));
+    assert.ok(run.indexOf(unset) >= 0 && run.indexOf(unset) < exec, run.join("\n"));
+  }
+  assert.ok(!release.join("\n").includes("WASMVOICE_HELPER_DEV=1"), release.join("\n"));
+  const on = dev.indexOf("export WASMVOICE_HELPER_DEV=1");
+  assert.ok(on > dev.indexOf(unset), dev.join("\n"));
 });
 
 Deno.test("the scripts parse as POSIX sh", async () => {

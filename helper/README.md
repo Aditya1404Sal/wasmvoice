@@ -39,7 +39,8 @@ It stops the helper, removes the login service and deletes `~/.wasmvoice-helper`
 
 - It listens on `127.0.0.1:47821` only, so other computers cannot reach it.
 - It answers only pages from `https://wasmvoice.com` and `https://test.wasmvoice.com` (the `Origin` header), and only when the `Host` header is `127.0.0.1:47821` or `localhost:47821`. This stops other sites and DNS rebinding. Anything else gets 403 with no body, and nothing runs.
-- It accepts only `http:` and `https:` links. The link goes to yt-dlp as one argument after `--`, never through a shell. yt-dlp runs with `--ignore-config` and `--no-playlist`.
+- It accepts only `http:` and `https:` links. The link goes to yt-dlp as its normalized form (the URL's `href`, the string that was checked), as one argument after `--`, never through a shell. yt-dlp runs with `--ignore-config` and `--no-playlist`, and a playlist or channel link is refused.
+- `run.sh` unsets `WASMVOICE_HELPER_DEV`, `WASMVOICE_YTDLP` and `WASMVOICE_DENO`, so the environment cannot turn on dev mode or swap the programs. Only a `--local` install turns dev mode on.
 - It runs one download at a time.
 
 ## Protocol
@@ -51,6 +52,7 @@ It stops the helper, removes the login service and deletes `~/.wasmvoice-helper`
 | `POST /audio` with `{"url":"<http(s) link>"}` | `200`, the audio as the body. `Content-Type` is `audio/webm` or `audio/mp4` (YouTube gives one of these; another format is `application/octet-stream`). `X-Title` (the title, URI-encoded), `X-Duration` (seconds) and `X-Bytes` (the size, when yt-dlp knows it) are named in `Access-Control-Expose-Headers`. |
 | | `400 {"error":"link"}`: not an `http:` or `https:` link. |
 | | `409 {"error":"busy"}`: another download runs. |
+| | `422 {"error":"playlist"}`: a playlist or channel link (yt-dlp's `-J` gives `_type` `playlist`). Nothing is downloaded. |
 | | `422 {"error":"live"}`: a live video. |
 | | `502 {"error":"yt-dlp","line":"<its last stderr line>"}`: yt-dlp failed before the first byte. A failure after it breaks the body, so the page sees an incomplete download. |
 | `POST /update` | Runs `yt-dlp -U`, at most once in 24 hours. The helper also runs it when it starts. `200 {"ytDlp":"<version>"}` |

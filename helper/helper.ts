@@ -68,13 +68,13 @@ export function audioFormat(formats: Format[]): Format | undefined {
 const contentType = (ext?: string) =>
   ext === "webm" ? "audio/webm" : ext === "m4a" || ext === "mp4" ? "audio/mp4" : "application/octet-stream";
 
-/** The link of a POST /audio body, or null unless it is an http: or https: link. */
+/** The link of a POST /audio body as its normalized href (the string that was checked), or null unless http(s). */
 function linkOf(body: unknown): string | null {
   const url = (body as { url?: unknown } | null)?.url;
   if (typeof url !== "string") return null;
   try {
-    const { protocol } = new URL(url);
-    return protocol === "http:" || protocol === "https:" ? url.trim() : null;
+    const { protocol, href } = new URL(url);
+    return protocol === "http:" || protocol === "https:" ? href : null;
   } catch {
     return null;
   }
@@ -145,13 +145,15 @@ export function startHelper(config: Config) {
       // A yt-dlp -U may be replacing the program.
       await state.updating;
       const info = await run(config.ytDlp, infoArgs(url, config.deno));
-      let facts: { title?: string; duration?: number; is_live?: boolean; formats?: Format[] };
+      let facts: { _type?: string; title?: string; duration?: number; is_live?: boolean; formats?: Format[] };
       try {
         if (!info.ok) throw new Error();
         facts = JSON.parse(info.stdout);
       } catch {
         return json(502, { error: "yt-dlp", line: lastLine(info.stderr) }, cors);
       }
+      // A playlist or channel would stream every video into one body.
+      if (facts._type === "playlist") return json(422, { error: "playlist" }, cors);
       if (facts.is_live) return json(422, { error: "live" }, cors);
 
       const format = audioFormat(facts.formats ?? []);

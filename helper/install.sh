@@ -109,13 +109,14 @@ main() {
   mv -f "$tmp/uninstall.sh" "$dir/uninstall.sh"
   chmod 755 "$dir/bin/deno" "$dir/bin/yt-dlp"
 
-  # Deno and yt-dlp keep their caches in the folder, so the uninstall removes them too.
+  # Deno and yt-dlp keep their caches in the folder, so the uninstall removes them too. Only --local turns dev mode on.
   dev=
   [ -z "$local_dir" ] || dev="export WASMVOICE_HELPER_DEV=1"
   cat >"$dir/run.sh" <<EOF
 #!/bin/sh
 # Starts the wasmvoice helper. Written by install.sh.
 export DENO_DIR="$dir/deno-dir" XDG_CACHE_HOME="$dir/cache" DENO_NO_UPDATE_CHECK=1
+unset WASMVOICE_HELPER_DEV WASMVOICE_YTDLP WASMVOICE_DENO
 $dev
 exec >>"$dir/helper.log" 2>&1
 exec "$dir/bin/deno" run --no-prompt --allow-net=127.0.0.1:$PORT --allow-run="$dir/bin/yt-dlp" \\
