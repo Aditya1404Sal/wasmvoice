@@ -138,7 +138,8 @@ The tab order is Audiobooks | Text | Transcribe | Subtitles (version 2).
 
 ```
 ┌ Transcribe ─────────────────────────────────────┐
-│  Drop an audio or video file here               │
+│  Paste a link: [ https://youtu.be/...  ] [ Get ]│
+│  or drop an audio or video file here            │
 │  or [ choose a file ]                           │
 │  Language: [ Choose the language ▾ ]            │
 │  [ ] Music behind the voice (a song)            │
@@ -310,7 +311,8 @@ before the build starts.
 
 The way each container is read, the part length within 8 to 12 minutes, the
 resampler, the exact line rules within the limits above, the time-left formula,
-the order of the language list, and the page details within the sketch. Stage
+the order of the language list, the helper's port and its status and
+download messages, and the page details within the sketch. Stage
 0 decides the separation model, and whether Q8_0 or a smaller type gives
 enough quality for its size.
 
