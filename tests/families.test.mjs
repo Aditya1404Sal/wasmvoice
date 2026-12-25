@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkEngineSizes } from "../tools/check-engine-sizes.mjs";
@@ -9,8 +9,16 @@ const cfg = JSON.parse(readFileSync(new URL("../engine/families.json", import.me
 
 test("the engine commit is a full hash", () => assert.match(cfg.audioCpp.commit, /^[0-9a-f]{40}$/));
 test("the size limit is 25 MiB", () => assert.equal(cfg.maxWasmBytes, 25 * 1024 * 1024));
-test("the four families are present", () =>
-  assert.deepEqual(Object.keys(cfg.families).sort(), ["kokoro_tts", "omnivoice", "pocket_tts", "supertonic"]));
+test("the five families are present", () =>
+  assert.deepEqual(Object.keys(cfg.families).sort(), ["kokoro_tts", "omnivoice", "pocket_tts", "supertonic", "transcribe"]));
+
+// silero_vad is not a models entry: audio.cpp always links it into the runtime.
+test("the transcribe family holds Whisper, the voice detector and both separation models", () => {
+  assert.equal(cfg.families.transcribe.models, "crisperwhisper;roformer;demucs");
+  const dir = new URL("../site/models/silero_vad/", import.meta.url);
+  assert.ok(readdirSync(dir).includes("silero_vad_16k.safetensors"));
+  assert.match(readFileSync(new URL("LICENSE.txt", dir), "utf8"), /MIT License/);
+});
 
 test("the README says how to build the engine, with the pins of engine/families.json", () => {
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
@@ -29,7 +37,7 @@ test("the size check covers every served file of each family, and the files each
       truncateSync(join(dir, family, name), bytes);
     };
     const small = 1024, big = cfg.maxWasmBytes + 1;
-    for (const f of ["supertonic", "pocket_tts", "omnivoice"]) { put(f, "audiocpp_cli.wasm", small); put(f, "audiocpp_cli.js", small); }
+    for (const f of ["supertonic", "pocket_tts", "omnivoice", "transcribe"]) { put(f, "audiocpp_cli.wasm", small); put(f, "audiocpp_cli.js", small); }
     put("kokoro_tts", "audiocpp_cli.wasm", small); put("kokoro_tts", "audiocpp_cli.js", small); put("kokoro_tts", "espeak-ng-data.bin", small);
     assert.deepEqual(checkEngineSizes(dir, cfg).failed, false, checkEngineSizes(dir, cfg).lines.join("\n"));
     put("supertonic", "audiocpp_cli.js", big);
