@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseDevToolsActivePort, chromeArgs, Connection, attachPage, withTimeout, connectPhone } from "../tools/browser/cdp.mjs";
-import { parseRunArgs, matchesOnly, checkTimeout } from "../tools/browser/run.mjs";
+import { parseRunArgs, matchesOnly, checkTimeout, skipReason } from "../tools/browser/run.mjs";
 
 const SESSION = "session-1";
 
@@ -64,6 +64,15 @@ test("--only matches a file stem or a part of a check name", () => {
   assert.equal(matchesOnly("stage-1.check.mjs", "make the audio", "stage-2"), false);
   assert.equal(matchesOnly("stage-1.check.mjs", "make the audio", "make the"), true);
   assert.equal(matchesOnly("stage-1.check.mjs", "x", null), true);
+});
+
+test("a check skips for its own reason, or for the option that its needs names", () => {
+  const none = parseRunArgs([]);
+  assert.equal(skipReason({ name: "a" }, none), null);
+  assert.equal(skipReason({ name: "a", skip: null }, none), null);
+  assert.equal(skipReason({ name: "a", skip: "needs WASMVOICE_HELPER=1" }, none), "needs WASMVOICE_HELPER=1");
+  assert.equal(skipReason({ name: "a", needs: "epub" }, none), "needs --epub");
+  assert.equal(skipReason({ name: "a", needs: "epub" }, parseRunArgs(["--epub", "/b.epub"])), null);
 });
 
 test("waitFor gives up at its timeout while the page does not answer", async () => {

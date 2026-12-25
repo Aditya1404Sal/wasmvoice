@@ -92,6 +92,18 @@ export function checkTimeout(check) {
   return Number.isFinite(check.timeout) && check.timeout > 0 ? check.timeout : CHECK_TIMEOUT_MS;
 }
 
+/**
+ * Why a check does not run: its own `skip` reason (for example an env variable that it needs), or the option that its
+ * `needs` names. Null when it runs.
+ * @param {{ skip?: string | null, needs?: string }} check
+ * @returns {string | null}
+ */
+export function skipReason(check, options) {
+  if (check.skip) return check.skip;
+  if (check.needs && !options[NEEDS[check.needs]]) return `needs --${check.needs}`;
+  return null;
+}
+
 /** @returns {Promise<{ file: string, stem: string, all: any[], checks: any[] }[]>} the selected checks of each file */
 async function loadChecks(options) {
   const files = (await readdir(CHECK_DIR)).filter((f) => f.endsWith(".check.mjs")).sort();
@@ -233,9 +245,8 @@ async function main(argv) {
             await result({ name: check.name, status: "NOT RUN", ms: 0, reason: "an earlier check of this file failed" }, `NOT RUN  ${label}`);
             continue;
           }
-          const need = check.needs && NEEDS[check.needs];
-          if (check.needs && !options[need]) {
-            const reason = `needs --${check.needs}`;
+          const reason = skipReason(check, options);
+          if (reason) {
             await result({ name: check.name, status: "SKIP", ms: 0, reason }, `SKIP  ${label}  (${reason})`);
             continue;
           }
