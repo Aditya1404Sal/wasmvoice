@@ -11,45 +11,54 @@ add it to the site as "Speech to text / Transcribe".
 
 ## What it is
 
-A new **Transcribe** tab on wasmvoice.com. You drop an audio or video file.
-A speech-to-text model runs on your device and writes out the words, with a
-time for each line. You copy the text or download it as text or subtitles.
+A new **Transcribe** tab on wasmvoice.com. You paste a YouTube link, or you
+drop an audio or video file. A speech-to-text model runs on your device and
+writes out the words, with a time for each line. You copy the text or download
+it as text or subtitles.
 
-The site's promise stays true: the file and the text never leave the device.
-Only the model files come from Hugging Face.
+For a link, a small helper program on your computer downloads the audio with
+yt-dlp, through your own internet connection. You install the helper once, with
+one line in Terminal. No wasmvoice server touches the link, the video or the
+text. Only the model files come from Hugging Face.
 
 ## Owner decisions (2026-12-25, question-dialog picks)
 
 | Topic | His pick | What it means |
 |---|---|---|
-| How the audio gets in | "File first, then test the link" | File drop in this version. Then a throwaway test answers one question: does YouTube let yt-dlp through a Cloudflare relay? The result decides whether a link box comes later, in its own design. |
+| How the audio gets in (12-25) | "File first, then test the link" | Replaced on 12-26, see the next two rows. |
+| Links (12-26, his words) | "I don't think anybody is gonna actually download an actual MP3 [...] it makes sense for us to have the direct link processing unit" | The link box is the main way in. The download goes "through the local computer", and one extra setup step is fine: "a dialog box appearing with the setup like a curl link with the shell script, and the script is [...] embedded in wasm voice repository, [...] like a release. So when people install it, it starts the script and does the [...] server relay." |
+| Where yt-dlp runs (12-26) | "A: on the computer" | The helper runs yt-dlp itself and sends only the audio to the page. Not in the browser Linux (B, more than 100 MB and slow). |
 | What comes back | "Times" | The text, always. Also a time for each line, and SRT and VTT downloads. No translation, no Latin letters. |
 | Listening to a browser tab | "No" | Not in this version, and not planned. |
 | How to build it | Approach A (my pick, told to him; he did not object) | audio.cpp, which the site already uses, runs Whisper. |
 | Repeated mantras | "Each mantra once" | The engine's own loop repair stays as it is: one copy per run of repeats. No engine patch. |
 | Hosting the model | "Yes, after stage 0" | The converted Whisper model goes on his Hugging Face account, with its MIT license and its source, only after stage 0 picks the model. |
-| Relay Worker for the link test | "Yes, deploy and delete" | A throwaway Worker with its own name (not a wasmvoice Worker), deleted after the test. |
+| Relay Worker for the link test (12-25) | "Yes, deploy and delete" | Not needed any more: on 12-26 the downloads moved to the user's own connection. No Worker is deployed. |
 
 ## Goals
 
-1. Accept a file of any length; the target case is 3 hours. Formats: MP3,
+1. **Paste a link** (YouTube first; any site yt-dlp supports may work). If the
+   helper is not installed, a dialog shows the one setup line. With the helper,
+   the audio downloads and the work starts.
+2. **Or drop a file** of any length; the target case is 3 hours. Formats: MP3,
    M4A and MP4 (AAC), WEBM and OGG (Opus), WAV. yt-dlp gives WEBM/Opus or
-   M4A by default, so both must work.
-2. Every language Whisper large-v3 knows (100), Indian languages included: Hindi,
+   M4A, so both must work.
+3. Every language Whisper large-v3 knows (100), Indian languages included: Hindi,
    Marathi, Sanskrit, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam,
    Punjabi, Urdu and others.
-3. A time for each line, shown as `[h:mm:ss]`. Downloads: `.txt` (lines with
+4. A time for each line, shown as `[h:mm:ss]`. Downloads: `.txt` (lines with
    times), `.srt` and `.vtt`.
-4. Songs: a "Music behind the voice" box. When it is on, a model takes the
+5. Songs: a "Music behind the voice" box. When it is on, a model takes the
    voice out of the music before speech to text.
-5. Progress and a time-left estimate. The keep-open line, as for books. After
+6. Progress and a time-left estimate. The keep-open line, as for books. After
    a reload, the work continues from the last finished part.
-6. A finished transcript is kept in the shelf (a "Transcripts" list). Manage
+7. A finished transcript is kept in the shelf (a "Transcripts" list). Manage
    lists and deletes them, as for narrations.
 
 ## Non-goals (this version)
 
-- The YouTube link box. It waits for the link test and its own design.
+- A helper for Windows. Mac and Linux first (*my call*: one shell script
+  covers both); Windows gets a PowerShell line later.
 - Listening to a tab or a microphone, and live captions.
 - Translation and transliteration.
 - Speaker names (who said what).
@@ -59,7 +68,10 @@ Only the model files come from Hugging Face.
 ## Anti-goals (a failure even if it works)
 
 - Any upload of the user's file, audio or text to any server.
-- A YouTube downloader on the public site.
+- Any wasmvoice server in the path of a link or a video. The download goes
+  from YouTube to the user's own computer only.
+- A helper that other websites or other computers can use. It listens only on
+  `127.0.0.1` and answers only pages from wasmvoice.com and test.wasmvoice.com.
 - A model whose license forbids commercial use or limits the output. The
   CrisperWhisper 2.0 package in audio.cpp has such a license (nyra health
   Non-Commercial Research License), so it is out. Only plain OpenAI Whisper
@@ -148,6 +160,42 @@ The tab order is Audiobooks | Text | Transcribe | Subtitles (version 2).
 - **Model download:** the first Start downloads the Whisper model (about 1 GB)
   with the same progress and storage as the voice models.
 
+### The link helper
+
+- **Setup:** when the helper is not found, a dialog shows one line to copy:
+  `curl -fsSL <release URL>/install.sh | sh`. The script comes from a release of
+  the wasmvoice GitHub repo, and the release lists its sha256. The dialog also
+  says, in plain words, what the script installs and where, and shows the
+  line that removes it all.
+- **What the script installs**, in the user's own folders, with no admin
+  password: the official yt-dlp program, Deno (yt-dlp needs a JavaScript
+  runtime for YouTube) and the helper itself. Each download is checked against
+  its published sha256.
+- **The helper** (*my call*): one TypeScript file that Deno runs. Deno's own
+  HTTP server is enough, so it needs no library and no npm. No binaries to
+  build for each system.
+- **Start:** the script starts the helper at once. *My call:* it also starts
+  at login (launchd on a Mac, a systemd user service on Linux), so the setup
+  happens only once. The remove line stops it and deletes everything.
+- **Safety:** it listens only on `127.0.0.1`, on a fixed port. It answers a
+  request only if the `Origin` is `https://wasmvoice.com` or
+  `https://test.wasmvoice.com`, and only if the `Host` is `127.0.0.1:<port>`
+  or `localhost:<port>` (this stops DNS rebinding). It accepts only a link
+  (`http` or `https`) and passes it to yt-dlp as one argument, never through
+  a shell.
+- **The flow:** the page asks the helper for its status. Then it sends the
+  link. The helper runs yt-dlp for the best audio only and streams the bytes
+  back. The page saves them in the browser's storage, and from there it works
+  as for a dropped file. The page shows the download progress and the video's
+  title.
+- **Updates:** yt-dlp often has to change when YouTube changes. *My call:* the
+  helper runs yt-dlp's own update at most once a day, and the page shows
+  "Update" when a download fails.
+- **Chrome:** a public site that talks to `127.0.0.1` needs CORS answers from
+  the helper (the page is cross-origin isolated). Newer Chrome also asks the
+  user once if the site may talk to apps on this device. Stage 0 checks both.
+- **The setup dialog says** (*my call*): "Download only what you may download."
+
 ### The work, step by step
 
 1. **Read the file in pieces.** Decode it to 16 kHz mono, one piece at a time,
@@ -202,7 +250,10 @@ shows "Transcribe needs a computer for now." and nothing more.
 - The intro: "wasmvoice turns text and books into speech, and speech into text,
   and it does the work inside this browser."
 - The privacy page: the dropped file, its audio parts and the text stay on the
-  device. The model files come from Hugging Face.
+  device. The model files come from Hugging Face. For a link, the page sends
+  the link only to the helper on the same computer. The helper downloads from
+  YouTube through the user's own connection, so YouTube sees the user's address,
+  as when they watch the video.
 - The notices: Whisper large-v3-turbo (MIT) and the separation model (MIT).
 
 ## Stage 0: measure first (before the build)
@@ -230,10 +281,12 @@ before the build starts.
   model of the two goes in the site (*my call*: one model, not both).
   Watch for Whisper repeating a line again and again. Mantras repeat by nature,
   so the check must tell a real repeat from a loop.
-- **M5 Link test:** run yt-dlp on this Mac, first directly and then through a
-  small throwaway Cloudflare Worker that relays its traffic. The result says
-  if YouTube serves the video to a Cloudflare address. The Worker is a deploy,
-  so it waits for the owner's word, and it is removed after the test.
+- **M5 Helper:** on this Mac, install the helper from a local copy of the
+  script (no release is published in stage 0). Then, from the test site's
+  origin in Chrome: does the page reach the helper (CORS, cross-origin
+  isolation, Chrome's local-access prompt)? Does a 3-hour YouTube link give
+  its audio? How long does it take? Publishing the release later is a push to
+  GitHub, so it needs the owner's word.
 
 ## Risks for the builder
 
