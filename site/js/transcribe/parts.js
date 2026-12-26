@@ -17,44 +17,42 @@ function quietestMiddle(pcm, from, to, quiet) {
 }
 
 /**
- * @param {{ rate: number, targetSeconds?: number, searchSeconds?: number,
+ * One working buffer of target+search seconds plus one piece; writePart gets its own copy.
+ * @param {{ rate: number, targetSeconds?: number, searchSeconds?: number, pieceSeconds?: number,
  *   writePart: (index: number, pcm: Int16Array, startSample: number) => Promise<void> }} options
  */
-export function createPartWriter({ rate, targetSeconds = 600, searchSeconds = 60, writePart }) {
+export function createPartWriter({ rate, targetSeconds = 600, searchSeconds = 60, pieceSeconds = 10, writePart }) {
   const quiet = Math.round(QUIET_SECONDS * rate);
   const lowest = Math.round((targetSeconds - searchSeconds) * rate);
   const highest = Math.round((targetSeconds + searchSeconds) * rate);
-  let chunks = [];
+  let buffer = new Int16Array(highest + Math.round(pieceSeconds * rate));
   let held = 0;
   let index = 0;
   let startSample = 0;
 
-  const gather = () => {
-    const all = new Int16Array(held);
-    let at = 0;
-    for (const c of chunks) { all.set(c, at); at += c.length; }
-    return all;
-  };
-
-  async function emit(all, cut) {
-    await writePart(index++, all.slice(0, cut), startSample);
+  async function emit(cut) {
+    const part = new Int16Array(cut);
+    part.set(buffer.subarray(0, cut));
+    buffer.copyWithin(0, cut, held);
+    held -= cut;
+    const start = startSample;
     startSample += cut;
-    const rest = all.slice(cut);
-    chunks = rest.length ? [rest] : [];
-    held = rest.length;
+    await writePart(index++, part, start);
   }
 
   return {
     async push(pcm) {
-      chunks.push(pcm.slice());
-      held += pcm.length;
-      while (held >= highest) {
-        const all = gather();
-        await emit(all, quietestMiddle(all, lowest, highest, quiet));
+      if (held + pcm.length > buffer.length) {
+        const bigger = new Int16Array(held + pcm.length);
+        bigger.set(buffer.subarray(0, held));
+        buffer = bigger;
       }
+      buffer.set(pcm, held);
+      held += pcm.length;
+      while (held >= highest) await emit(quietestMiddle(buffer, lowest, highest, quiet));
     },
     async end() {
-      if (held > 0) await emit(gather(), held);
+      if (held > 0) await emit(held);
       return index;
     },
   };

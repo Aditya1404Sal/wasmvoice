@@ -62,3 +62,45 @@ test("a file shorter than 9 minutes is one part", async () => {
   assert.equal(parts[0].startSample, 0);
   assert.equal(parts[0].length, 5 * 60 * RATE);
 });
+
+test("the parts put back together equal the input, and each start is the sum of the earlier lengths", async () => {
+  const total = 25 * 60 * RATE;
+  const ramp = new Int16Array(total);
+  for (let i = 0; i < total; i++) ramp[i] = (i * 7) % 20011 - 10005;
+  const kept = [];
+  const writer = createPartWriter({
+    rate: RATE,
+    writePart: async (_i, part, startSample) => kept.push({ part, startSample }),
+  });
+  for (let at = 0; at < total; at += 10 * RATE) await writer.push(ramp.subarray(at, at + 10 * RATE));
+  await writer.end();
+  let sum = 0;
+  for (const { part, startSample } of kept) {
+    assert.equal(startSample, sum);
+    for (let i = 0; i < part.length; i++) if (part[i] !== ramp[sum + i]) assert.fail(`sample ${sum + i}`);
+    sum += part.length;
+  }
+  assert.equal(sum, total);
+});
+
+test("the writer allocates one working buffer and one part-sized copy per part", async () => {
+  const sizes = [];
+  const Real = Int16Array;
+  globalThis.Int16Array = new Proxy(Real, {
+    construct(target, args, newTarget) {
+      if (typeof args[0] === "number") sizes.push(args[0]);
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  try {
+    const pcm = new Real(10 * RATE).fill(100);
+    const writer = createPartWriter({ rate: RATE, writePart: async () => {} });
+    for (let n = 0; n < 3 * 360; n++) await writer.push(pcm);
+    await writer.end();
+  } finally {
+    globalThis.Int16Array = Real;
+  }
+  const limit = (600 + 60 + 10) * RATE;
+  assert.ok(sizes.every((n) => n <= limit), `largest ${Math.max(...sizes) / RATE} s`);
+  assert.equal(sizes.filter((n) => n > 620 * RATE).length, 1, "one big working buffer");
+});
