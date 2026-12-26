@@ -73,8 +73,8 @@ const samplesJson = (list, extra) => utf8.encode(JSON.stringify(list.map((x) => 
 
 /**
  * A fake runEngineSingle that acts like the engine worker: a collected file the run did not write fails it.
- * `asr(part)` gives words and `vad(part)` segments, in seconds from the part's start; `vad` null writes no file, as
- * the engine does when it hears no speech. `sep(samples, rate)` gives the voice stem. `onCall` runs before the work.
+ * `asr(part)` gives words and `vad(part)` segments, in seconds from the part's start; null writes no file, as the
+ * engine does when it finds no words or no speech. `sep(samples, rate)` gives the voice stem. `onCall` runs before the work.
  */
 function fakeEngine({ asr = () => [], vad = () => [{ start: 0, end: 600 }], sep, onCall, clock }) {
   const calls = [];
@@ -98,7 +98,10 @@ function fakeEngine({ asr = () => [], vad = () => [{ start: 0, end: 600 }], sep,
       const segments = vad(mark);
       if (segments) out.set("/out/segments.json", samplesJson(segments, () => ({ confidence: 0.9 })));
     }
-    if (task === "asr") out.set("/out/words.json", samplesJson(asr(mark), (x) => ({ word: x.word, confidence: 0 })));
+    if (task === "asr") {
+      const words = asr(mark);
+      if (words) out.set("/out/words.json", samplesJson(words, (x) => ({ word: x.word, confidence: 0 })));
+    }
     return {
       files: collect.map((path) => {
         if (!out.has(path)) throw new EngineRunError(missingFileMessage(path), 0, [], true);
@@ -257,6 +260,15 @@ const SONG = {
   },
 };
 const SONG_LINES = [{ start: 3, end: 5.5, text: "sung again" }, { start: 19.5, end: 20, text: "held" }];
+
+test("a part with no words gives no lines, and the transcript is ready", async () => {
+  // Part 2: Whisper finds no words, so the engine writes no words file.
+  const { job, shelf, item, json, lines } = await setup({ engine: { asr: (part) => (part === 2 ? null : [w(`Part${part}.`, 2, 3)]) } });
+  assert.equal(await transcribeItem(job), "ready");
+  assert.equal((await shelf.get(item.id)).state, "ready");
+  assert.deepEqual((await lines()).map((l) => l.text), ["Part1.", "Part3."]);
+  assert.deepEqual(await json(partFile(1, "json")), []);
+});
 
 test("with separate on, the voice stem goes to Whisper", async () => {
   const { job, engineCalls, decodeCalls, modelCalls, lines, files } = await setup({

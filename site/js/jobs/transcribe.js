@@ -146,13 +146,13 @@ export async function transcribeItem({ id, deps, signal, pauseSignal, betweenRun
     return concatPcm(pieces, 0);
   }
 
-  /** The speech segments of a 16 kHz part; the engine writes no file when it hears no speech. */
-  async function speechSegments(part, start) {
+  /** The JSON text of a run's one output, or "[]": the engine writes no segments or words file when it finds none. */
+  async function listOf(args, part, modelFiles, path) {
     try {
-      const [segments] = await run(vadArgs(), [...models.vad, { mount: PART_PATH, blob: part }], [SEGMENTS_PATH]);
-      return parseSegments(textOf(segments.bytes), start);
+      const [file] = await run(args, [...modelFiles, { mount: PART_PATH, blob: part }], [path]);
+      return textOf(file.bytes);
     } catch (e) {
-      if (e instanceof EngineRunError && e.message === missingFileMessage(SEGMENTS_PATH)) return [];
+      if (e instanceof EngineRunError && e.message === missingFileMessage(path)) return "[]";
       throw e;
     }
   }
@@ -180,9 +180,9 @@ export async function transcribeItem({ id, deps, signal, pauseSignal, betweenRun
     const { start, seconds } = item.parts[p];
     const voice = separate ? await storedVoice(p) : null;
     const audio = voice ? voice.blob : await shelf.readFile(id, partFile(p, "wav"));
-    const segments = voice ? null : await speechSegments(audio, start);
-    const [words] = await run(asrArgs({ language }), [...models.asr, { mount: PART_PATH, blob: audio }], [WORDS_PATH]);
-    const timed = insidePart(parseWords(textOf(words.bytes), start), start + seconds);
+    const segments = voice ? null : parseSegments(await listOf(vadArgs(), audio, models.vad, SEGMENTS_PATH), start);
+    const words = await listOf(asrArgs({ language }), audio, models.asr, WORDS_PATH);
+    const timed = insidePart(parseWords(words, start), start + seconds);
     return voice ? keepVoiced(timed, voice.pcm, start) : keepSpoken(timed, segments);
   }
 
