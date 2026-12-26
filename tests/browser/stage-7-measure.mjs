@@ -1,13 +1,16 @@
 // Stage 7 (M1, M3): the lab times Whisper turbo on the stage-0 clips, without and with Mel-Band-RoFormer separation.
 // It needs WASMVOICE_STAGE0, the stage-0 folder whose clips/ tools/transcribe/stage0-clips.sh made.
+// WASMVOICE_STAGE0_MODEL=<gguf> times another Whisper model; WASMVOICE_STAGE0_NO_SEPARATION=1 skips the separated run.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { js } from "./helpers.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const STAGE0 = process.env.WASMVOICE_STAGE0 ? resolve(process.env.WASMVOICE_STAGE0) : null;
-const WHISPER = join(REPO, "engine/.build/whisper/turbo-q8_0.gguf");
+const WHISPER = resolve(process.env.WASMVOICE_STAGE0_MODEL ?? join(REPO, "engine/.build/whisper/turbo-q8_0.gguf"));
+const MODEL = basename(WHISPER).replace(/(-q8_0)?\.gguf$/, "");
+const PASSES = process.env.WASMVOICE_STAGE0_NO_SEPARATION === "1" ? [false] : [false, true];
 const SEPARATE = join(REPO, "engine/.build/separate/mel-band-roformer-q8_0.gguf");
 const LANGUAGE = { "english-talk": "en", bhajan: "hi", chant: "sa" };
 const RESULT = /^audio ([\d.]+) s · wall ([\d.]+) s · speed ([\d.]+)× real time$/;
@@ -40,11 +43,12 @@ async function run(page) {
   return { audioSeconds: Number(audioSeconds), wallSeconds: Number(wallSeconds), speed: Number(speed), text: end.text };
 }
 
-/** Puts the entry into speed.json, in place of an earlier one of the same kind and separation. */
+/** Puts the entry into speed.json, in place of an earlier one of the same kind, separation and model. */
 function record(entry) {
   const file = join(STAGE0, "speed.json");
   const old = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
-  const kept = old.filter((e) => e.kind !== entry.kind || e.separate !== entry.separate);
+  const kept = old.filter((e) => e.kind !== entry.kind || e.separate !== entry.separate ||
+    (e.model ?? "turbo") !== entry.model);
   writeFileSync(file, JSON.stringify([...kept, entry], null, 2) + "\n");
 }
 
@@ -56,17 +60,17 @@ const measure = (kind) => ({
     await openLab(page, site);
     await page.setFiles("#stt-model", [WHISPER]);
     await page.fill("#stt-language", LANGUAGE[kind]);
-    for (const separate of [false, true]) {
+    for (const separate of PASSES) {
       await page.setFiles("#stt-audio", [clip(kind, separate ? "44k" : "16k")]);
       await page.eval(`document.getElementById("stt-separate").checked = ${js(separate)}`);
       if (separate) await page.setFiles("#stt-separate-model", [SEPARATE]);
       const { text, ...times } = await run(page);
       assert.ok(text.trim().length > 0, `no text for ${kind} (separate: ${separate})`);
-      const entry = { kind, separate, ...times };
+      const entry = { kind, model: MODEL, separate, ...times };
       record(entry);
       // The clip's text stays in the stage-0 folder, out of the runner's report.
       mkdirSync(join(STAGE0, "text"), { recursive: true });
-      writeFileSync(join(STAGE0, "text", `${kind}-turbo${separate ? "-separated" : ""}.txt`), text);
+      writeFileSync(join(STAGE0, "text", `${kind}-${MODEL}${separate ? "-separated" : ""}.txt`), text);
       log(`${JSON.stringify(entry)}; ${text.length} characters of text`);
     }
   },
