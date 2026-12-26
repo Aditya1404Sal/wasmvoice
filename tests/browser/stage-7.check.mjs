@@ -2,7 +2,10 @@
 // Chrome. Each check names its module as `part`, so `--only stage-7-decode` runs one module.
 import { decodeChecks } from "./stage-7-decode.mjs";
 import { helperChecks } from "./stage-7-helper.mjs";
+import { measureChecks } from "./stage-7-measure.mjs";
 
 const part = (name, checks) => checks.map((check) => ({ ...check, part: name }));
 
-export const checks = [...part("stage-7-helper", helperChecks), ...part("stage-7-decode", decodeChecks)];
+export const checks = [
+  ...part("stage-7-helper", helperChecks), ...part("stage-7-decode", decodeChecks), ...part("stage-7-measure", measureChecks),
+];

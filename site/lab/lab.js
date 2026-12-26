@@ -1,12 +1,13 @@
-// The stage 0 lab: the owner's hand checks of the device, the engine, the voices and the storage.
+// The stage 0 lab: the owner's hand checks of the device, the engine, the voices, the storage and speech to text.
 import { findModel, modelsFor, engineArgs, chunkCharsFor, defaultVoice as catalogueVoice } from "../js/catalogue/catalogue.js";
 import { knownWorkMs } from "../js/text/narration.js";
 import { createModelStore } from "../js/store/model-store.js";
 import { createOpfsStorage } from "../js/store/opfs.js";
 import { splitIntoChunks } from "../js/text/chunker.js";
 import { planRuns } from "../js/engine/run-plan.js";
-import { runEngine } from "../js/engine/engine-client.js";
-import { parseWav, encodeWav, concatPcm } from "../js/audio/wav.js";
+import { runEngine, runEngineSingle } from "../js/engine/engine-client.js";
+import { parseWav, encodeWav, concatPcm, wavSeconds } from "../js/audio/wav.js";
+import { asrArgs, separateArgs, VOICE_STEM_PATH } from "../js/transcribe/part-run.js";
 import { encodeM4a } from "../js/audio/encoder-client.js";
 import { FEATURES, probeFeatures, probeAac, deviceClass } from "../js/features.js";
 import { rewriteModelUrl, engineUrlFor } from "../js/config.js";
@@ -24,6 +25,9 @@ const GAP_SECONDS = 0.15;
 const BACKGROUND_MS = 120_000;
 const MIRROR_KEY = "wasmvoice.mirror";
 const PHASES = { mounting: "copying the model into the engine", working: "making speech" };
+const TRANSCRIBE_ENGINE = "/engine/transcribe/";
+/** The GPU and one thread, as the voice families run. */
+const BACKEND = ["--backend", "webgpu", "--threads", "1"];
 
 const $ = (id) => document.getElementById(id);
 const mib = (bytes) => (bytes / 1048576).toFixed(0);
@@ -71,6 +75,7 @@ $("background").onclick = () => {
 $("make-m4a").onclick = () => guarded("Make an M4A", makeM4a);
 $("remove").onclick = () => guarded("Remove the stored models", removeModels);
 $("copy").onclick = copyResults;
+$("stt-run").onclick = () => guarded("Speech to text", speechToText);
 status("Ready.");
 
 function status(text) {
@@ -290,4 +295,44 @@ async function copyResults() {
     $("log").textContent = json;
     status(`Could not copy (${e.message}). The results are below the table: select them and copy them.`);
   }
+}
+
+// Button 7: Whisper on a WAV; with "Separate first", on the voice stem that Mel-Band-RoFormer makes of it.
+async function speechToText(check) {
+  $("stt-result").textContent = "";
+  $("stt-text").textContent = "";
+  const [model] = $("stt-model").files;
+  const [audio] = $("stt-audio").files;
+  const [separateModel] = $("stt-separate-model").files;
+  const separate = $("stt-separate").checked;
+  if (!model || !audio) throw new Error("Choose a Whisper model and a WAV file first.");
+  if (separate && !separateModel) throw new Error("Choose a separation model first.");
+  const audioSeconds = wavSeconds(new Uint8Array(await audio.arrayBuffer()));
+  const started = performance.now();
+  let voice = audio;
+  if (separate) {
+    status(`${check}: separating the voice.`);
+    const { files: [stem] } = await runEngineSingle({
+      engineUrl: TRANSCRIBE_ENGINE, args: [...separateArgs("roformer"), ...BACKEND], collect: [VOICE_STEM_PATH],
+      files: [{ mount: "/separate.gguf", blob: separateModel }, { mount: "/in/part.wav", blob: audio }],
+    });
+    voice = new Blob([stem.bytes]);
+    row(check, "separation seconds", (performance.now() - started) / 1000);
+  }
+  status(`${check}: finding the words.`);
+  const { files: [text, words] } = await runEngineSingle({
+    engineUrl: TRANSCRIBE_ENGINE, args: [...asrArgs({ language: $("stt-language").value.trim() }), ...BACKEND],
+    collect: ["/out/text.txt", "/out/words.json"],
+    files: [{ mount: "/model.gguf", blob: model }, { mount: "/in/part.wav", blob: voice }],
+  });
+  const wallSeconds = (performance.now() - started) / 1000;
+  const speed = audioSeconds / wallSeconds;
+  row(check, "separate first", separate ? "yes" : "no");
+  row(check, "audio seconds", audioSeconds);
+  row(check, "wall seconds", wallSeconds);
+  row(check, "speed (audio seconds / wall seconds)", speed);
+  row(check, "words with times", JSON.parse(new TextDecoder().decode(words.bytes)).length);
+  $("stt-result").textContent =
+    `audio ${audioSeconds.toFixed(1)} s · wall ${wallSeconds.toFixed(1)} s · speed ${speed.toFixed(2)}× real time`;
+  $("stt-text").textContent = new TextDecoder().decode(text.bytes);
 }

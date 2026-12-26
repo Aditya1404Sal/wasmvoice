@@ -30,6 +30,16 @@
 <p><button class="work" id="remove">Remove the stored models</button>
   <button id="copy">Copy results</button></p>
 
+<h2>Speech to text</h2>
+<p><label>Whisper model (GGUF) <input type="file" id="stt-model" accept=".gguf"></label></p>
+<p><label>Audio (WAV) <input type="file" id="stt-audio" accept=".wav,audio/wav"></label>
+  <label>Language <input type="text" id="stt-language" value="en" size="6"></label></p>
+<p><label><input type="checkbox" id="stt-separate"> Separate first</label>
+  <label>Separation model (GGUF) <input type="file" id="stt-separate-model" accept=".gguf"></label></p>
+<p><button class="work" id="stt-run">Run</button></p>
+<p id="stt-result"></p>
+<pre id="stt-text"></pre>
+
 <p id="status" role="status">Loading.</p>
 <div id="player"></div>
 <table id="results"><tr><th>Check</th><th>Item</th><th>Value</th></tr></table>
