@@ -158,7 +158,7 @@ test("the privacy page names the host and says what Manage removes", () => {
   assert.match(pages.privacy, /the site itself sends none/);
   assert.ok(!/No error reports sent to a server/.test(pages.privacy));
   assert.ok(!/remove everything the site saved with the Manage button/.test(pages.privacy));
-  assert.match(pages.privacy, /Manage removes your books, narrations, voices and model files/);
+  assert.match(pages.privacy, /Manage removes your books, narrations, voices, the text made in Transcribe and model files/);
 });
 
 /** @returns {string[]} the group that matched, for every match of `re` in `text` */
@@ -238,4 +238,10 @@ test("every FFmpeg file in decode.wasm with a licence other than the LGPL alone 
     for (const line of copyright) assert.ok(part.includes(line), `${file}: ${line}`);
     assert.ok(localLinks(part).some((l) => l.startsWith("/licenses/")), `${file}: no licence text`);
   }
+});
+
+test("the intro and the privacy page name every download: the model files and the pasted link", () => {
+  assert.ok(read("site/index.html").includes("Nothing leaves this device except the model files, which come from Hugging Face, and a link you paste in Transcribe, which the helper on this computer sends to YouTube."));
+  assert.match(pages.privacy, /The site downloads model files from Hugging Face: the voices, and speech to text\./);
+  assert.ok(!/voice model files/.test(pages.privacy));
 });

@@ -25,7 +25,7 @@ Your texts, books, voices, settings and the result of the device test stay in yo
 Two things reach other hosts:
 
 - The pages and engine files of the site come from Cloudflare, which sees your device's address, as any web host does. Cloudflare also adds a header that asks your browser to send network error reports to Cloudflare.
-- Voice model files are downloaded from Hugging Face when you select a model. The site does not host the models.
+- Model files (the voices, and speech to text) are downloaded from Hugging Face when you select a model or use Transcribe. The site does not host the models.
 
 A link that you paste in Transcribe goes only to the helper on your own computer, if you installed it. The helper downloads the audio through your own internet connection, so YouTube sees your device's address, as when you watch the video. Nothing else leaves your device. The full text is in [site/privacy.html](site/privacy.html) (`/privacy.html` on the site).
 
