@@ -1,6 +1,6 @@
 # wasmvoice: Transcribe follow-ups (hardening and PDF), design
 
-Date: 2026-12-26. Status: draft, waits for the owner's approval. Builds on
+Date: 2026-12-26. Status: approved by the owner on 2026-12-26. Builds on
 the Transcribe design (`2026-12-25-wasmvoice-transcribe-design.md`), live on
 wasmvoice.com since 2026-12-26.
 
