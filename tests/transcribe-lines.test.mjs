@@ -1,8 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeLines, formatClock, toTxt, toSrt, toVtt } from "../site/js/transcribe/lines.js";
+import { makeLines, formatClock, toTxt, toSrt, toVtt, toParagraphs } from "../site/js/transcribe/lines.js";
 
 const w = (word, start, end) => ({ word, start, end });
+const L = (start, end, text) => ({ start, end, text });
+
+/** Lines a, b, c, ... of 1 s each, with these gaps between them. */
+function spaced(gaps) {
+  const lines = [L(0, 1, "a")];
+  for (const gap of gaps) {
+    const start = lines.at(-1).end + gap;
+    lines.push(L(start, start + 1, String.fromCharCode(97 + lines.length)));
+  }
+  return lines;
+}
 
 test("a sentence end, a long pause, 84 characters and 7 seconds end a line", () => {
   // sentence end
@@ -99,4 +110,22 @@ test("the vtt escapes &, < and >; the srt and txt keep them", () => {
   assert.equal(toVtt(lines), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nTom &amp; Jerry &lt;live&gt; 3 &gt; 2\n\n");
   assert.ok(toSrt(lines).includes("Tom & Jerry <live> 3 > 2"));
   assert.ok(toTxt(lines).includes("Tom & Jerry <live> 3 > 2"));
+});
+
+test("paragraphs start at long gaps", () => {
+  assert.deepEqual(toParagraphs(spaced([0.5, 0.5, 2, 0.5])), [["a", "b", "c"], ["d", "e"]]);
+});
+
+test("a song's long median moves the cut", () => {
+  // the median gap is 3, so a paragraph starts at a gap of 6 or more
+  assert.deepEqual(toParagraphs(spaced([3, 3, 3, 10, 3])), [["a", "b", "c", "d"], ["e", "f"]]);
+});
+
+test("a paragraph holds at most 8 lines", () => {
+  const lines = Array.from({ length: 20 }, (_, i) => L(i * 1.1, i * 1.1 + 1, `line ${i}`));
+  assert.deepEqual(toParagraphs(lines).map((p) => p.length), [8, 8, 4]);
+});
+
+test("no lines, no paragraphs", () => {
+  assert.deepEqual(toParagraphs([]), []);
 });

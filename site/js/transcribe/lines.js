@@ -1,4 +1,4 @@
-// Turns timed words into lines, and lines into text, SRT and VTT.
+// Turns timed words into lines, and lines into text, SRT, VTT and paragraphs.
 
 const END_MARKS = /[.?!।॥。？！]$/;
 const NO_SPACE = new Set(["zh", "ja", "th", "lo", "my", "yue"]);
@@ -80,4 +80,22 @@ const escapeVtt = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;"
 
 export function toVtt(lines) {
   return "WEBVTT\n\n" + lines.map((l) => `${stamp(l.start, ".")} --> ${stamp(l.end, ".")}\n${escapeVtt(l.text)}\n\n`).join("");
+}
+
+const PARAGRAPH_FLOOR_SECONDS = 1.5;
+const PARAGRAPH_MEDIAN_TIMES = 2;
+const PARAGRAPH_MAX_LINES = 8;
+
+/** The line texts of each paragraph: one starts at a gap of max(1.5 s, 2 × the median gap), or after 8 lines. */
+export function toParagraphs(lines) {
+  const gaps = lines.slice(1).map((line, i) => line.start - lines[i].end);
+  const median = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)] ?? 0;
+  const cut = Math.max(PARAGRAPH_FLOOR_SECONDS, PARAGRAPH_MEDIAN_TIMES * median);
+  const paragraphs = [];
+  lines.forEach((line, i) => {
+    const last = paragraphs.at(-1);
+    if (!last || gaps[i - 1] >= cut || last.length >= PARAGRAPH_MAX_LINES) paragraphs.push([line.text]);
+    else last.push(line.text);
+  });
+  return paragraphs;
 }

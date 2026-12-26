@@ -5,7 +5,7 @@ import { totalBytes } from "../catalogue/catalogue.js";
 import { deviceClass } from "../features.js";
 import { isAbort } from "../text/narration.js";
 import { whisperLanguages, languageLabel } from "../transcribe/languages.js";
-import { formatClock, toSrt, toTxt, toVtt } from "../transcribe/lines.js";
+import { formatClock, toParagraphs, toSrt, toTxt, toVtt } from "../transcribe/lines.js";
 import { HelperError, fetchLinkAudio, helperStatus, storeLinkAudio, updateYtDlp } from "../transcribe/helper-client.js";
 import { KEEP_OPEN } from "./book-view.js";
 import { decimalSize } from "./bytes.js";
@@ -50,6 +50,9 @@ function span(seconds, small) {
   const minutes = Math.floor(seconds / 60);
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
 }
+
+/** The name of a transcript's files: its title, without a dropped file's extension. @param {ShelfItem} item */
+const fileName = (item) => (item.source.type === "file" ? item.title.replace(/\.[^./]+$/, "") : item.title);
 
 /** @param {Progress} progress @returns {string} the progress line, for example "1 h 12 min of 3 h 05 min · 25 min left" */
 export function progressLine(progress) {
@@ -177,6 +180,8 @@ export function createTranscribeTool({
   const lineList = $("transcribe-lines");
   const copy = $("transcribe-copy");
   const saves = { txt: $("transcribe-download-txt"), srt: $("transcribe-download-srt"), vtt: $("transcribe-download-vtt") };
+  const pdf = $("transcribe-download-pdf");
+  const printOut = $("transcript-print");
   const dialog = createHelperDialog({ status: helper.helperStatus });
 
   /** @type {Map<string, File>} the files dropped in this visit, by transcript */
@@ -340,7 +345,7 @@ export function createTranscribeTool({
     // The engine's reason, for the person who wants to know why.
     retry.title = item.parts?.find((p) => p.state === "failed" && p.error)?.error ?? "";
     const ready = item.state === "ready";
-    for (const button of [copy, ...Object.values(saves)]) button.hidden = !ready;
+    for (const button of [copy, ...Object.values(saves), pdf]) button.hidden = !ready;
     if (ready) drawLines(item);
     else {
       linesShown = null;
@@ -535,12 +540,40 @@ export function createTranscribeTool({
   async function save(kind) {
     const item = current;
     const text = { txt: toTxt, srt: toSrt, vtt: toVtt }[kind](await readLines(item.id));
-    const name = item.source.type === "file" ? item.title.replace(/\.[^./]+$/, "") : item.title;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: `${TYPES[kind]};charset=utf-8` }));
-    a.download = `${name}.${kind}`;
+    a.download = `${fileName(item)}.${kind}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), DOWNLOAD_URL_MS);
+  }
+
+  /** The transcript with no times, in paragraphs, for the browser's Save as PDF; the title names the file. */
+  async function printTranscript(item) {
+    const lines = await readLines(item.id);
+    const name = fileName(item);
+    const listed = whisperLanguages().find((l) => l.code === item.language);
+    const heading = document.createElement("h1");
+    heading.dir = "auto";
+    heading.textContent = name;
+    const about = document.createElement("p");
+    about.className = "print-meta";
+    about.textContent = `${listed ? languageLabel(listed) : item.language} · ${span(item.seconds, item.seconds < 60)}`;
+    // A song keeps one line of the song on each line.
+    const paragraphs = toParagraphs(lines).map((texts) => {
+      const p = document.createElement("p");
+      p.dir = "auto";
+      if (item.separate) p.className = "song";
+      p.textContent = texts.join(item.separate ? "\n" : " ");
+      return p;
+    });
+    printOut.replaceChildren(heading, about, ...paragraphs);
+    const pageTitle = document.title;
+    document.title = name;
+    window.addEventListener("afterprint", () => {
+      document.title = pageTitle;
+      printOut.replaceChildren();
+    }, { once: true });
+    window.print();
   }
 
   async function remove(item) {
@@ -620,6 +653,7 @@ export function createTranscribeTool({
   };
   copy.onclick = () => readLines(current.id).then((list) => navigator.clipboard.writeText(toTxt(list))).catch(failFor(current.id));
   for (const [kind, button] of Object.entries(saves)) button.onclick = () => save(kind).catch(failFor(current.id));
+  pdf.onclick = () => printTranscript(current).catch(failFor(current.id));
   keepScreenOn.onchange = () => {
     keepScreenNote.hidden = !keepScreenOn.checked;
     wakeLock?.setEnabled(keepScreenOn.checked).catch(() => {});

@@ -689,3 +689,17 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 #welcome-close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; background: transparent; border-color: transparent; }
 .welcome-open .book-hint { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }
 @media (max-width: 640px) { .welcome h2 { font-size: 24px; } }
+
+/* The .pdf of a transcript: the browser's Save as PDF on a phone-sized page, black on white. */
+.transcript-print { display: none; }
+@media print {
+  @page { size: 100mm 178mm; margin: 10mm 9mm 14mm;
+    @bottom-center { content: "wasmvoice.com"; font-size: 8pt; color: #666; } }
+  html, body { background: #fff !important; color: #000 !important; }
+  body > :not(.transcript-print) { display: none !important; }
+  .transcript-print { display: block; font-size: 13pt; line-height: 1.5; overflow-wrap: anywhere; }
+  .transcript-print h1 { font-size: 17pt; line-height: 1.25; margin: 0 0 2mm; }
+  .transcript-print .print-meta { font-size: 10pt; color: #444; margin: 0 0 6mm; }
+  .transcript-print p { margin: 0 0 4mm; color: #000; }
+  .transcript-print p.song { white-space: pre-line; }
+}

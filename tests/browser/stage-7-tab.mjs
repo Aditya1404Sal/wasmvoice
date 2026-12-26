@@ -9,11 +9,13 @@ import { readFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import { clearWidth, closeIntro, js, mark, poll, sleep } from "./helpers.mjs";
 import { FAKE_ENGINE, FILE_ENGINE, REAL_ENGINE } from "./engine-failures.mjs";
 import { ANDROID_UA, ANDROID_METADATA } from "./stage-2-jobs.mjs";
 import { measure } from "./stage-5-look.mjs";
 import { PHONE, setWidth } from "./stage-5-phone.mjs";
+import { toParagraphs } from "../../site/js/transcribe/lines.js";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const HELPER_TS = join(REPO, "helper/helper.ts");
@@ -162,6 +164,26 @@ async function smallModels(page) {
   };
 }
 
+/**
+ * The /ActualText of each marked-content span in the PDF's streams. Chrome writes a cluster of several code points
+ * (a Devanagari conjunct) there, and pdf.js reads only the glyphs. @param {Buffer} pdf @returns {string[]}
+ */
+function actualTexts(pdf) {
+  const texts = [];
+  for (const [, body] of pdf.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    let content;
+    try {
+      content = inflateSync(Buffer.from(body, "latin1")).toString("latin1");
+    } catch {
+      continue; // not a deflated stream
+    }
+    for (const [, hex] of content.matchAll(/\/ActualText\s*<([0-9A-Fa-f]*)>/g)) {
+      texts.push(new TextDecoder("utf-16be").decode(Buffer.from(hex, "hex")));
+    }
+  }
+  return texts;
+}
+
 /** The 6 s tone fixture, as base64. */
 const toneFixture = () => readFileSync(new URL("../fixtures/transcribe/tone.wav", import.meta.url)).toString("base64");
 
@@ -287,8 +309,8 @@ export const tabChecks = [
       assert.equal(await page.text("#transcribe-progress"), "Ready.");
       assert.deepEqual(await page.eval(`[...document.querySelectorAll("#transcribe-lines li")].map((li) => li.textContent)`),
         ["[0:00:04] Hello from the stored lines.", "[1:02:05] And one hour later."]);
-      assert.deepEqual(await page.eval(`["copy", "download-txt", "download-srt", "download-vtt"].map((n) => document.getElementById("transcribe-" + n).textContent)`),
-        ["Copy", "Download .txt", ".srt", ".vtt"]);
+      assert.deepEqual(await page.eval(`["copy", "download-txt", "download-srt", "download-vtt", "download-pdf"].map((n) => document.getElementById("transcribe-" + n).textContent)`),
+        ["Copy", "Download .txt", ".srt", ".vtt", ".pdf"]);
 
       const txt = await page.download(() => page.click("#transcribe-download-txt"));
       assert.equal(txt.name, "Seeded talk.txt");
@@ -308,6 +330,117 @@ export const tabChecks = [
       assert.deepEqual(row, { kind: "Transcript", button: "Remove" });
       await page.click("#manage-close");
       await removeTranscripts(page, meta.title);
+    },
+  },
+  {
+    name: "the .pdf button prints a phone-sized page of the transcript, with no times",
+    timeout: 2 * 60_000,
+    async run({ page, site, assert, log }) {
+      const id = "00000000-0000-4000-8000-000000000008";
+      const title = "A long title " + "x".repeat(60) + ".m4a";
+      // 60 lines of 2 s; the gaps are 0.4 s, and every tenth gap is 3 s.
+      const lines = [];
+      for (let i = 0, start = 0; i < 60; i++) {
+        lines.push({ start, end: start + 2, text: `नमस्ते दुनिया, यह एक छोटी परीक्षा है। ${i + 1}` });
+        start += 2 + ((i + 1) % 10 === 0 ? 3 : 0.4);
+      }
+      const meta = {
+        id, kind: "transcript", title, language: "hi", modelId: "whisper-large-v3-q8", separate: false,
+        source: { type: "file", name: title }, state: "ready", seconds: 760, createdAt: new Date().toISOString(),
+        parts: [{ start: 0, seconds: 760, state: "ready" }],
+      };
+      await openTab(page, site);
+      await page.eval(`(async () => {
+        const { createOpfsStorage } = await import("/js/store/opfs.js");
+        const storage = await createOpfsStorage();
+        await storage.writeJson(${js(`shelf/${id}/lines.json`)}, ${js(lines)});
+        await storage.writeJson(${js(`shelf/${id}/meta.json`)}, ${js(meta)});
+      })()`);
+      await page.reload();
+      await closeIntro(page);
+      await page.waitFor(`${stateOf(title)}.startsWith("ready")`, { timeout: 10_000, what: "the transcript on the shelf" });
+      await page.click(await mark(page, rowPart(title, ".item-title"), "pdf-title"));
+      await page.waitFor(`${visible("transcribe-lines")} && ${visible("transcribe-download-pdf")}`, { timeout: 10_000, what: "its lines and .pdf" });
+      const pageTitle = await page.eval("document.title");
+
+      // The browser's print dialog does not open in a check: print() keeps the title it saw.
+      await page.eval(`window.print = () => { window.__printed = document.title; }`);
+      await page.click("#transcribe-download-pdf");
+      const name = title.replace(/\.m4a$/, "");
+      assert.equal(await page.waitFor(`window.__printed`, { timeout: 10_000, what: "print()" }), name);
+      const shown = await page.eval(`(() => {
+        const out = document.getElementById("transcript-print");
+        const texts = [...out.querySelectorAll("h1, p:not(.print-meta)")];
+        return { paragraphs: out.querySelectorAll("p").length - 1, meta: out.querySelector(".print-meta")?.textContent,
+          dirs: [...new Set(texts.map((el) => el.getAttribute("dir")))] };
+      })()`);
+      assert.deepEqual(shown, { paragraphs: toParagraphs(lines).length, meta: "Hindi (हिन्दी) · 12 min", dirs: ["auto"] });
+
+      // Black on white, also in dark mode.
+      await page.send("Emulation.setEmulatedMedia", { media: "print", features: [{ name: "prefers-color-scheme", value: "dark" }] });
+      try {
+        assert.deepEqual(await page.eval(`({ text: getComputedStyle(document.querySelector("#transcript-print p:not(.print-meta)")).color,
+          background: getComputedStyle(document.body).backgroundColor })`), { text: "rgb(0, 0, 0)", background: "rgb(255, 255, 255)" });
+      } finally {
+        await page.send("Emulation.setEmulatedMedia", { media: "", features: [] });
+      }
+
+      const { data } = await page.send("Page.printToPDF", { preferCSSPageSize: true });
+      const pages = await page.eval(`(async () => {
+        const pdfjs = await import("/vendor/pdfjs/pdf.mjs");
+        pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.mjs";
+        const data = Uint8Array.from(atob(${js(data)}), (c) => c.charCodeAt(0));
+        const task = pdfjs.getDocument({ data, cMapUrl: "/vendor/pdfjs/cmaps/", cMapPacked: true, isEvalSupported: false });
+        try {
+          const pdf = await task.promise;
+          const pages = [];
+          for (let n = 1; n <= pdf.numPages; n++) {
+            const one = await pdf.getPage(n);
+            // The text outside the spans; a span's text is its ActualText.
+            const open = [];
+            const text = [];
+            let spans = 0;
+            for (const item of (await one.getTextContent({ includeMarkedContent: true })).items) {
+              if (item.type === "beginMarkedContent" || item.type === "beginMarkedContentProps") {
+                open.push(item.tag);
+                if (item.tag === "Span") spans++;
+              } else if (item.type === "endMarkedContent") open.pop();
+              else if (!open.includes("Span")) text.push(item.str);
+            }
+            pages.push({ view: one.view, text: text.join(" "), spans });
+          }
+          return pages;
+        } finally {
+          await task.destroy();
+        }
+      })()`);
+      log(`${pages.length} pages of ${pages[0]?.view.slice(2).map((n) => n.toFixed(2)).join(" × ")} pt`);
+      assert.ok(pages.length >= 2, `${pages.length} pages`);
+      // 100 mm × 178 mm
+      for (const [n, { view, text }] of pages.entries()) {
+        assert.ok(Math.abs(view[2] - view[0] - 283.46) <= 1 && Math.abs(view[3] - view[1] - 504.57) <= 1, `page ${n + 1} is ${view.join(" ")}`);
+        assert.ok(text.includes("wasmvoice.com"), `page ${n + 1} has no wasmvoice.com`);
+      }
+      const first = pages[0].text.replace(/\s/g, "");
+      assert.ok(first.includes("x".repeat(60)) && first.includes("Hindi"), `page 1: ${first.slice(0, 200)}`);
+      const spans = actualTexts(Buffer.from(data, "base64"));
+      assert.equal(spans.length, pages.reduce((n, p) => n + p.spans, 0), "the spans pdf.js saw and their ActualText");
+      const all = [...pages.map((p) => p.text), ...spans].join("\n");
+      assert.doesNotMatch(all, /\[\d+:\d\d|-->/);
+      // Every code point of the lines is in the PDF's text as a reader copies it, at least as often: a lost glyph drops out.
+      const count = (text) => {
+        const counts = new Map();
+        for (const c of text.replace(/\s/g, "")) counts.set(c, (counts.get(c) ?? 0) + 1);
+        return counts;
+      };
+      const inPdf = count(all);
+      const short = [...count(lines.map((l) => l.text).join(""))].filter(([c, n]) => (inPdf.get(c) ?? 0) < n);
+      assert.deepEqual(short.map(([c, n]) => `U+${c.codePointAt(0).toString(16)} ${n} > ${inPdf.get(c) ?? 0}`), []);
+
+      // printToPDF fires afterprint as a print does; the event comes again for a Chrome that does not.
+      await page.eval(`window.dispatchEvent(new Event("afterprint"))`);
+      assert.deepEqual(await page.eval(`[document.title, document.getElementById("transcript-print").childElementCount]`), [pageTitle, 0]);
+      await removeTranscripts(page, title);
     },
   },
   {
