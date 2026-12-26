@@ -229,10 +229,10 @@ The font is the site's own font stack (inherited), and the browser embeds it in 
   3. Get again, then Start, and wait for the transcript.
   4. Press `.pdf` and choose Save as PDF. On a phone, the page is narrow, the text reads without zooming, the letters are right, `wasmvoice.com` is at the bottom of each page, and there are no times. If the print window shows Chrome's own date and address lines, turn off "Headers and footers" once.
   5. Drop a file that is not audio (for example a .txt renamed to .mp3). The error stays after a reload until Try again.
-- [ ] **Step 2: Run every check.** `npm test`, `deno test --allow-net --allow-run --allow-read --allow-write --allow-env helper/`, then `npm run check`. Then `node deploy/stage-site.mjs` (it makes `.deploy/site`), `node deploy/scan.mjs --require-env .deploy/site` and `node deploy/scan.mjs --require-env helper`. Expected: only the known `omnivoice-languages` failure. The checks that need port 47821 skip while the owner's helper runs, and the rest pass. The scan is clean. Write the counts in the ledger.
+- [ ] **Step 2: Run every check.** `npm test`, `deno test --allow-net --allow-run --allow-read --allow-write --allow-env helper/`, then `npm run check`. Then `node deploy/stage-site.mjs test` (it makes `.deploy/site`), `node deploy/scan.mjs --require-env .deploy/site` and `node deploy/scan.mjs --require-env helper`. Expected: only the known `omnivoice-languages` failure. The checks that need port 47821 skip while the owner's helper runs, and the rest pass. The scan is clean. Write the counts in the ledger.
 - [ ] **Step 3: Commit.** `git commit -s -m "docs: the stage 8 hand test"`
 - [ ] **Step 4: Stop, and ask the owner** in the question dialog, my pick first. Each step runs only on his word:
   1. Publish the GitHub release `helper-v2`: `install.sh`, `uninstall.sh`, `helper.ts` and `SHA256SUMS`, as for helper-v1.
-  2. Deploy to the test site: `deploy/stage-site.mjs`, the scan, `deploy/wr.sh deploy test`, `deploy/smoke.sh` and `deploy/smoke-page.mjs`.
+  2. Deploy to the test site: `deploy/stage-site.mjs test|live`, the scan, `deploy/wr.sh deploy test`, `deploy/smoke.sh` and `deploy/smoke-page.mjs`.
   3. After his hand test with `docs/try/stage-8.md`: push `main` and deploy live, the same way.
   4. Then the disk reclaim on this Mac (his request), with the disk-reclaim skill.

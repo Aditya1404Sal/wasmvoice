@@ -38,7 +38,7 @@ It stops the helper, removes the login service and deletes `~/.wasmvoice-helper`
 ## Safety
 
 - It listens on `127.0.0.1:47821` only, so other computers cannot reach it.
-- It answers only pages from `https://wasmvoice.com` and `https://test.wasmvoice.com` (the `Origin` header), and only when the `Host` header is `127.0.0.1:47821` or `localhost:47821`. This stops other sites and DNS rebinding. Anything else gets 403 with no body, and nothing runs.
+- It answers only pages from `https://wasmvoice.com` and `https://test.wasmvoice.com` (the `Origin` header), and only when the `Host` header is `127.0.0.1:47821` or `localhost:47821`. This stops other sites and DNS rebinding. Anything else gets 403 with no body, and nothing runs. One case gets a readable answer: a local page (the `Host` right, the `Origin` a local page) while dev mode is off gets `403 {"error":"refused"}` with `Access-Control-Allow-Origin`, so the page can say the helper did not accept it. A page served from your own computer needs a `--local` install (dev mode); the release line does not accept local pages.
 - It accepts only `http:` and `https:` links. The link goes to yt-dlp as its normalized form (the URL's `href`, the string that was checked), as one argument after `--`, never through a shell. yt-dlp runs with `--ignore-config` and `--no-playlist`, and a playlist or channel link is refused.
 - `run.sh` unsets `WASMVOICE_HELPER_DEV`, `WASMVOICE_YTDLP` and `WASMVOICE_DENO`, so the environment cannot turn on dev mode or swap the programs. Only a `--local` install turns dev mode on.
 - It runs one download at a time.
@@ -48,13 +48,14 @@ It stops the helper, removes the login service and deletes `~/.wasmvoice-helper`
 | Request | Answer |
 | --- | --- |
 | `OPTIONS` any path | The CORS preflight: `Access-Control-Allow-Origin: <origin>`, `Access-Control-Allow-Methods: GET, POST`, `Access-Control-Allow-Headers: content-type`, `Access-Control-Allow-Private-Network: true`, `Vary: Origin`. |
-| `GET /status` | `200 {"name":"wasmvoice-helper","version":1,"ytDlp":"<yt-dlp --version>"}` |
+| `GET /status` | `200 {"name":"wasmvoice-helper","version":2,"ytDlp":"<yt-dlp --version>"}` |
 | `POST /audio` with `{"url":"<http(s) link>"}` | `200`, the audio as the body. `Content-Type` is `audio/webm` or `audio/mp4` (YouTube gives one of these; another format is `application/octet-stream`). `X-Title` (the title, URI-encoded), `X-Duration` (seconds) and `X-Bytes` (the size, when yt-dlp knows it) are named in `Access-Control-Expose-Headers`. |
 | | `400 {"error":"link"}`: not an `http:` or `https:` link. |
 | | `409 {"error":"busy"}`: another download runs. |
 | | `422 {"error":"playlist"}`: a playlist or channel link (yt-dlp's `-J` gives `_type` `playlist`). Nothing is downloaded. |
 | | `422 {"error":"live"}`: a live video. |
-| | `502 {"error":"yt-dlp","line":"<its last stderr line>"}`: yt-dlp failed before the first byte. A failure after it breaks the body, so the page sees an incomplete download. |
+| | `502 {"error":"yt-dlp","line":"<its last stderr line>"}`: yt-dlp failed before the first byte. A failure after it breaks the body, so the page sees an incomplete download. The details step (`yt-dlp -J`) has a limit of 2 minutes: past it the answer is `502 {"error":"yt-dlp","line":"timed out after 2 minutes"}`. |
+| | `499`, no body: the page went away (it cancelled the request) before the answer. |
 | `POST /update` | Runs `yt-dlp -U`, at most once in 24 hours. The helper also runs it when it starts. `200 {"ytDlp":"<version>"}` |
 
 The helper first runs `yt-dlp -J` for the title, the length and whether the video is live. Then it streams `yt-dlp -f "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio" -o -`. Both also get `--js-runtimes deno:<bin/deno>`, because yt-dlp needs a JavaScript runtime for YouTube.
