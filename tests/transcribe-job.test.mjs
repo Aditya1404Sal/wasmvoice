@@ -147,7 +147,7 @@ async function setup({ seconds = 1500, markers = [300, 900, 1350], separate = fa
   const files = async () => (await storage.list(`shelf/${item.id}/`)).map((f) => f.path.slice(`shelf/${item.id}/`.length)).sort();
   const json = async (name) => JSON.parse(await (await shelf.readFile(item.id, name)).text());
   return {
-    shelf, item, deps, job: { id: item.id, deps }, engineCalls: runEngineSingle.calls, decodeCalls: decodeFile.calls,
+    storage, shelf, item, deps, job: { id: item.id, deps }, engineCalls: runEngineSingle.calls, decodeCalls: decodeFile.calls,
     modelCalls, files, lines: () => json("lines.json"), json,
   };
 }
@@ -248,8 +248,18 @@ test("a part without speech gives no lines", async () => {
   assert.deepEqual(await json(partFile(2, "json")), []);
 });
 
+/** Separation on: one part of 20 s whose voice is loud at 2-6 s and 18-20 s; the rest is a music break. */
+const SONG = {
+  seconds: 20, markers: [10], separate: true,
+  engine: {
+    sep: (samples, rate) => tone(samples, rate, [[2, 6], [18, 20]]),
+    asr: () => [w("sung", 3, 3.5), w("again", 5, 5.5), w("break", 12, 12.5), w("held", 19.5, 23), w("after", 20.5, 21)],
+  },
+};
+const SONG_LINES = [{ start: 3, end: 5.5, text: "sung again" }, { start: 19.5, end: 20, text: "held" }];
+
 test("with separate on, the voice stem goes to Whisper", async () => {
-  const { job, engineCalls, decodeCalls, modelCalls, lines } = await setup({
+  const { job, engineCalls, decodeCalls, modelCalls, lines, files } = await setup({
     seconds: 20, markers: [10], separate: true,
     engine: {
       // The voice is loud at 2-6 s and 18-20 s of the 20 s part; the rest is a music break.
@@ -275,7 +285,61 @@ test("with separate on, the voice stem goes to Whisper", async () => {
   assert.deepEqual(asr.mounts, ["/model.gguf", "/in/part.wav"]);
   // "break" lies where the stem is quiet, "after" starts past the part's end; the longer pause of songs joins
   // words 1.5 s apart.
-  assert.deepEqual(await lines(), [{ start: 3, end: 5.5, text: "sung again" }, { start: 19.5, end: 20, text: "held" }]);
+  assert.deepEqual(await lines(), SONG_LINES);
+  assert.deepEqual(await files(), ["lines.json", "meta.json", "part-001.json"]);
+});
+
+test("a separated part keeps its voice: a reload before Whisper does not separate it again", async () => {
+  const reload = new AbortController();
+  const { job, shelf, item, engineCalls, decodeCalls, files, lines } = await setup({
+    ...SONG, engine: { ...SONG.engine, onCall: (call) => { if (call.task === "asr") reload.abort(); } },
+  });
+  await assert.rejects(transcribeItem({ ...job, signal: reload.signal }), { name: "AbortError" });
+  // The 16 kHz voice and its mark are stored, and the 44.1 kHz mix is gone.
+  const [part] = (await shelf.get(item.id)).parts;
+  assert.equal(part.voice, true);
+  assert.deepEqual((await files()).filter((f) => f.startsWith("part-")), ["part-001.voice.wav"]);
+
+  engineCalls.length = 0;
+  decodeCalls.length = 0;
+  assert.equal(await transcribeItem(job), "ready");
+  assert.deepEqual(engineCalls.map((c) => c.task), ["asr"]);
+  assert.equal(engineCalls[0].sampleRate, 16000);
+  assert.ok(engineCalls[0].peak > 4000, "Whisper hears the stored voice");
+  assert.deepEqual(decodeCalls, []);
+  assert.deepEqual(await lines(), SONG_LINES);
+  assert.deepEqual(await files(), ["lines.json", "meta.json", "part-001.json"]);
+});
+
+test("a reload while the voice is written keeps the part's audio for the next run", async () => {
+  const { job, storage, shelf, item, engineCalls, lines } = await setup(SONG);
+  const append = storage.append;
+  let closed = false;
+  storage.append = async function (path, bytes) {
+    if (!closed && path.endsWith(".voice.wav")) {
+      closed = true;
+      throw new Error("the page closed");
+    }
+    return append.call(this, path, bytes);
+  };
+  await assert.rejects(transcribeItem(job), /the page closed/);
+  assert.equal((await shelf.get(item.id)).parts[0].voice, undefined);
+
+  engineCalls.length = 0;
+  assert.equal(await transcribeItem(job), "ready");
+  assert.deepEqual(engineCalls.map((c) => c.task), ["sep", "asr"]);
+  assert.equal(engineCalls[0].sampleRate, 44100);
+  assert.deepEqual(await lines(), SONG_LINES);
+});
+
+test("a voice file without its mark is made again from the part", async () => {
+  const { job, shelf, item, engineCalls, lines } = await setup(SONG);
+  // A reload between the voice's write and its mark: the file is there, the mark is not.
+  await shelf.saveFile(item.id, partFile(0, "voice.wav"), encodeWav({ sampleRate: 16000, channels: 1, pcm: new Int16Array(16000 * 20) }));
+  assert.equal(await transcribeItem(job), "ready");
+  assert.deepEqual(engineCalls.map((c) => c.task), ["sep", "asr"]);
+  assert.ok(engineCalls[1].peak > 4000, "Whisper hears the new voice, not the old file");
+  assert.deepEqual(await lines(), SONG_LINES);
 });
 
 test("a dropped file lost before the parts were cut fails with the drop-again message", async () => {

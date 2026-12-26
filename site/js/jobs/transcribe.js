@@ -1,7 +1,7 @@
 // One transcript from start to end: the audio cut into parts, the words of each part with a checkpoint after
 // every part, and the timed lines. An interruption loses at most the part in work.
 import { abortError } from "../abort.js";
-import { encodeWav, concatPcm } from "../audio/wav.js";
+import { encodeWav, parseWav, concatPcm } from "../audio/wav.js";
 import {
   EngineRunError, EngineStartError, EngineRepeatError, missingFileMessage, reasonOf,
 } from "../engine/run-controller.js";
@@ -44,7 +44,7 @@ const SEGMENTS_PATH = "/out/segments.json";
  * }} TranscribeDeps `sourceBlob` is null for a dropped file that the page no longer holds; `now` counts milliseconds
  */
 
-/** @param {number} index from 0 @param {"wav" | "json"} type @returns {string} `part-001.wav` for (0, "wav") */
+/** @param {number} index from 0 @param {"wav" | "voice.wav" | "json"} type @returns {string} `part-001.wav` for (0, "wav") */
 export const partFile = (index, type) => `part-${String(index + 1).padStart(3, "0")}.${type}`;
 
 const utf8 = new TextEncoder();
@@ -157,14 +157,33 @@ export async function transcribeItem({ id, deps, signal, pauseSignal, betweenRun
     }
   }
 
+  /**
+   * The 16 kHz voice of a separated part, stored as part-NNN.voice.wav. The mix goes only after the voice and its
+   * mark are saved, so the separation always reads the mix and a reload never loses the part's audio.
+   */
+  async function storedVoice(p) {
+    if (item.parts[p].voice) {
+      const blob = await shelf.readFile(id, partFile(p, "voice.wav"));
+      await shelf.removeFiles(id, partFile(p, "wav"));
+      return { blob, pcm: parseWav(new Uint8Array(await blob.arrayBuffer())).pcm };
+    }
+    const pcm = await voiceStem(await shelf.readFile(id, partFile(p, "wav")));
+    const wav = encodeWav({ sampleRate: SPEECH_RATE, channels: 1, pcm });
+    await shelf.saveFile(id, partFile(p, "voice.wav"), wav);
+    item = await updatePart(p, { voice: true });
+    await shelf.removeFiles(id, partFile(p, "wav"));
+    return { blob: new Blob([wav]), pcm };
+  }
+
   /** The kept words of one part, timed from the file's start. Songs keep the words where the voice stem is loud. */
-  async function wordsOf(part, { start, seconds }) {
-    const stem = separate ? await voiceStem(part) : null;
-    const voice = stem ? new Blob([encodeWav({ sampleRate: SPEECH_RATE, channels: 1, pcm: stem })]) : part;
-    const segments = stem ? null : await speechSegments(voice, start);
-    const [words] = await run(asrArgs({ language }), [...models.asr, { mount: PART_PATH, blob: voice }], [WORDS_PATH]);
+  async function wordsOf(p) {
+    const { start, seconds } = item.parts[p];
+    const voice = separate ? await storedVoice(p) : null;
+    const audio = voice ? voice.blob : await shelf.readFile(id, partFile(p, "wav"));
+    const segments = voice ? null : await speechSegments(audio, start);
+    const [words] = await run(asrArgs({ language }), [...models.asr, { mount: PART_PATH, blob: audio }], [WORDS_PATH]);
     const timed = insidePart(parseWords(textOf(words.bytes), start), start + seconds);
-    return stem ? keepVoiced(timed, stem, start) : keepSpoken(timed, segments);
+    return voice ? keepVoiced(timed, voice.pcm, start) : keepSpoken(timed, segments);
   }
 
   /** The last part of this run that failed in the engine, with the engine's message. */
@@ -176,7 +195,7 @@ export async function transcribeItem({ id, deps, signal, pauseSignal, betweenRun
     item = await updatePart(p, { state: "converting", error: undefined });
     let words;
     try {
-      words = await wordsOf(await shelf.readFile(id, partFile(p, "wav")), item.parts[p]);
+      words = await wordsOf(p);
     } catch (e) {
       throwIfAborted(signal);
       if (!(e instanceof EngineRunError)) throw e;
@@ -232,7 +251,10 @@ export async function transcribeItem({ id, deps, signal, pauseSignal, betweenRun
   }
   const lines = makeLines(words, language, separate ? { pauseSeconds: SONG_PAUSE_SECONDS } : {});
   await shelf.saveFile(id, "lines.json", utf8.encode(JSON.stringify(lines)));
-  for (let p = 0; p < item.parts.length; p++) await shelf.removeFiles(id, partFile(p, "wav"));
+  for (let p = 0; p < item.parts.length; p++) {
+    await shelf.removeFiles(id, partFile(p, "wav"));
+    await shelf.removeFiles(id, partFile(p, "voice.wav"));
+  }
   await shelf.update(id, { state: "ready", seconds: totalSeconds });
   return "ready";
 }

@@ -16,9 +16,10 @@ import { stripMarks, wholeMarks } from "../text/marks.js";
  *   state: "waiting" | "converting" | "ready" | "failed", seconds: number | null, error?: string }} ShelfChapter
  *   `error`: a failed chapter's reason, the engine's message and its last log line
  * @typedef {{ type: "file" | "link", name: string, url?: string }} TranscriptSource
- * @typedef {{ start: number, seconds: number, state: "waiting" | "converting" | "ready" | "failed", error?: string }} TranscriptPart
+ * @typedef {{ start: number, seconds: number, state: "waiting" | "converting" | "ready" | "failed", error?: string,
+ *   voice?: boolean }} TranscriptPart
  *   A transcript's `parts` is null until the job has cut the audio; `start` counts seconds from the file's start;
- *   a part's states and `error` are a chapter's.
+ *   a part's states and `error` are a chapter's; `voice`: the part is separated, its 16 kHz voice is stored.
  */
 
 const TITLE_LENGTH = 40;
