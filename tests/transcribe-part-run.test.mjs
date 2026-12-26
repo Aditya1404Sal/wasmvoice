@@ -30,11 +30,8 @@ test("separateArgs per family", () => {
     "--task", "sep", "--family", "mel_band_roformer", "--model", "/separate.gguf",
     "--audio", "/in/part.wav", "--out-dir", "/out",
   ]);
-  assert.deepEqual(separateArgs("demucs"), [
-    "--task", "sep", "--family", "htdemucs", "--model", "/separate.gguf",
-    "--audio", "/in/part.wav", "--out-dir", "/out",
-  ]);
-  assert.throws(() => separateArgs("other"));
+  assert.throws(() => separateArgs("demucs"), /demucs/);
+  assert.throws(() => separateArgs("other"), /other/);
   assert.equal(VOICE_STEM_PATH, "/out/vocals.wav");
 });
 

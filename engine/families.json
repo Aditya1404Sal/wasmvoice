@@ -8,6 +8,6 @@
     "kokoro_tts": { "models": "kokoro_tts", "espeak": true },
     "pocket_tts": { "models": "pocket_tts" },
     "omnivoice":  { "models": "omnivoice" },
-    "transcribe": { "models": "crisperwhisper;roformer;demucs" }
+    "transcribe": { "models": "crisperwhisper;roformer" }
   }
 }

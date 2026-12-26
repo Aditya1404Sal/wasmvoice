@@ -1,6 +1,6 @@
 // Engine arguments for one part, and readers for the JSON it writes.
 
-const SEPARATION = { roformer: "mel_band_roformer", demucs: "htdemucs" };
+const SEPARATION = { roformer: "mel_band_roformer" };
 
 /** Where the separation writes the voice stem. */
 export const VOICE_STEM_PATH = "/out/vocals.wav";
@@ -20,7 +20,7 @@ export function vadArgs() {
   ];
 }
 
-/** family: "roformer" or "demucs". */
+/** family: "roformer", the only separation model. */
 export function separateArgs(family) {
   const engineFamily = SEPARATION[family];
   if (!engineFamily) throw new Error(`unknown separation family: ${family}`);

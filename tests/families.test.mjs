@@ -13,8 +13,8 @@ test("the five families are present", () =>
   assert.deepEqual(Object.keys(cfg.families).sort(), ["kokoro_tts", "omnivoice", "pocket_tts", "supertonic", "transcribe"]));
 
 // silero_vad is not a models entry: audio.cpp always links it into the runtime.
-test("the transcribe family holds Whisper, the voice detector and both separation models", () => {
-  assert.equal(cfg.families.transcribe.models, "crisperwhisper;roformer;demucs");
+test("the transcribe family holds Whisper, the voice detector and the separation model", () => {
+  assert.equal(cfg.families.transcribe.models, "crisperwhisper;roformer");
   const dir = new URL("../site/models/silero_vad/", import.meta.url);
   assert.ok(readdirSync(dir).includes("silero_vad_16k.safetensors"));
   assert.match(readFileSync(new URL("LICENSE.txt", dir), "utf8"), /MIT License/);
