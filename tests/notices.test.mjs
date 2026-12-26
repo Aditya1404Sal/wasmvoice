@@ -44,6 +44,18 @@ test("each model's own section names its licence and its pinned Hugging Face fol
   }
 });
 
+test("the Whisper and Mel-Band-RoFormer sections link their pinned Hugging Face folders and the licence files", () => {
+  const { whisper, separate } = cat.transcribe;
+  const folder = (file) => { const [repo, rest] = file.url.split("/resolve/"); const [commit, ...path] = rest.split("/"); return [`${repo}/tree/${commit}`, path.slice(0, -1).join("/")].filter(Boolean).join("/"); };
+  const w = modelSection("Whisper large-v3");
+  assert.ok(w.includes(`href="${folder(whisper.files[0])}"`), "Whisper repo at its commit");
+  assert.ok(w.includes(`href="${whisper.licence.url}"`));
+  const m = modelSection("Mel-Band-RoFormer");
+  assert.ok(m.includes(`href="${folder(separate.files[0])}"`), "Mel-Band-RoFormer-GGUF folder");
+  assert.ok(m.includes(`href="${separate.licence.url}"`));
+  assert.ok(existsSync(new URL("site" + separate.licence.url, root)));
+});
+
 test("every build file that the deploy folder serves under /source/ exists in the tree", () => {
   for (const { from } of SOURCE_FILES) assert.ok(existsSync(new URL(from, root)), from);
 });
@@ -200,7 +212,7 @@ test("the notices name the Transcribe models with their licences", () => {
   assert.equal(pin.repo, "openai/whisper-large-v3");
   assert.ok(section.includes(`${pin.repo}/tree/${pin.revision}"`));
   assert.ok(read("site/licenses/whisper-Apache-2.0.txt").includes(pin.revision));
-  assert.ok(section.includes("<h3>Mel-Band-RoFormer</h3>") && section.includes("Licence: MIT"));
+  assert.ok(section.includes("<h3>Mel-Band-RoFormer</h3>") && section.includes('<li>Licence: <a href="/licenses/mel-band-roformer-MIT.txt">MIT</a>'));
   assert.ok(section.includes("<h3>Silero VAD</h3>") && section.includes('<a href="/models/silero_vad/LICENSE.txt">MIT</a>'));
   assert.ok(read("site/models/silero_vad/LICENSE.txt").includes("Copyright (c) 2020-present Silero Team"));
   assert.ok(!/demucs/i.test(pages.notices), "HTDemucs is not shipped");

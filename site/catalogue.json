@@ -3737,5 +3737,52 @@
         "zza": "Zaza"
       }
     }
-  ]
+  ],
+  "transcribe": {
+    "whisper": {
+      "id": "whisper-large-v3-q8",
+      "name": "Whisper large-v3",
+      "family": "transcribe",
+      "engine": "engine/transcribe/",
+      "files": [
+        {
+          "url": "https://huggingface.co/Aditya1404Sal/wasmvoice-whisper-gguf/resolve/7086800e478b06c09bf3c43fc947734da40319fc/whisper-large-v3-q8_0.gguf",
+          "bytes": 1715217344,
+          "sha256": "82e11f1dc12381310e5db2f1420ccf34b28536aa388505d23a23f0708e056772",
+          "mount": "/model.gguf"
+        }
+      ],
+      "licence": {
+        "name": "Apache-2.0",
+        "url": "/licenses/whisper-Apache-2.0.txt"
+      }
+    },
+    "separate": {
+      "id": "mel-band-roformer-q8",
+      "name": "Mel-Band-RoFormer",
+      "family": "transcribe",
+      "engine": "engine/transcribe/",
+      "files": [
+        {
+          "url": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/Mel-Band-RoFormer-GGUF/mel-band-roformer-q8_0.gguf",
+          "bytes": 251748928,
+          "sha256": "2dd898ceb0e3812c18d6125dcd60174d35d3da22c94add76b029fbb21fc238fd",
+          "mount": "/separate.gguf"
+        }
+      ],
+      "licence": {
+        "name": "MIT",
+        "url": "/licenses/mel-band-roformer-MIT.txt"
+      }
+    },
+    "vad": {
+      "files": [
+        {
+          "url": "models/silero_vad/silero_vad_16k.safetensors",
+          "bytes": 1239740,
+          "mount": "/vad/silero_vad_16k.safetensors"
+        }
+      ]
+    }
+  }
 }

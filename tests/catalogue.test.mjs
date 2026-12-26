@@ -210,3 +210,24 @@ test("defaultVoice and filesFor name what they cannot find", () => {
 test("every model's quality is a whole number from 1 to 4", () => {
   for (const m of cat.models) assert.ok(Number.isInteger(m.quality) && m.quality >= 1 && m.quality <= 4, m.id);
 });
+
+test("the transcribe entries need https URLs with a sha256, or site paths", () => {
+  const t = cat.transcribe;
+  assert.ok(t, "no transcribe section");
+  assert.deepEqual(validateCatalogue(cat), []);
+  assert.equal(t.whisper.licence.name, "Apache-2.0");
+  assert.deepEqual(t.whisper.files.map((f) => f.mount), ["/model.gguf"]);
+  assert.deepEqual(t.separate.files.map((f) => f.mount), ["/separate.gguf"]);
+  assert.equal(t.separate.family, "transcribe");
+  assert.equal(t.separate.licence.url, "/licenses/mel-band-roformer-MIT.txt");
+  assert.ok(t.vad.files.length > 0 && t.vad.files.every((f) => f.url.startsWith("models/silero_vad/")));
+  const edit = (f) => { const c = structuredClone(cat); f(c.transcribe); return validateCatalogue(c); };
+  const w = t.whisper.files[0];
+  assert.deepEqual(edit((x) => { x.whisper.files[0].url = "http://example.com/w.gguf"; }),
+    ["transcribe.whisper: http://example.com/w.gguf is not an https:// URL or a site path"]);
+  assert.deepEqual(edit((x) => { x.whisper.files[0].sha256 = null; }), [`transcribe.whisper: ${w.url} needs a sha256`]);
+  assert.deepEqual(edit((x) => { x.separate.files[0].bytes = 0; }), [`transcribe.separate: ${t.separate.files[0].url} needs a byte count above 0`]);
+  assert.deepEqual(edit((x) => { x.vad.files[0].url = "//example.com/v.bin"; }), ["transcribe.vad: //example.com/v.bin is not an https:// URL or a site path"]);
+  assert.deepEqual(edit((x) => { delete x.separate; }), ["transcribe.separate: missing"]);
+  assert.deepEqual(edit((x) => { x.whisper.engine = "engine/transcribe"; }), ['transcribe.whisper: engine must end with "/"']);
+});

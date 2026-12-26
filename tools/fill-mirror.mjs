@@ -1,5 +1,6 @@
 // Fills the local model mirror (the folder that tools/browser/run.mjs serves at /hf-mirror/) from the catalogue.
-// Usage: node tools/fill-mirror.mjs [--mirror <dir>] [--all-voices] <model id>...
+// Usage: node tools/fill-mirror.mjs [--mirror <dir>] [--all-voices] [--transcribe] [<model id>...]
+// --transcribe fetches the Whisper and voice separation files of the Transcribe tab.
 // Only the https://huggingface.co/ URLs of the catalogue are fetched, and each file's SHA-256 is checked.
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -9,6 +10,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { defaultVoice } from "../site/js/catalogue/catalogue.js";
+import { mirrorPath } from "../site/js/config.js";
 import { MIRROR_DIR } from "./browser/run.mjs";
 
 const CATALOGUE = new URL("../site/catalogue.json", import.meta.url);
@@ -19,7 +21,7 @@ const HF_HOST = /^(?:[a-z0-9-]+\.)*(?:huggingface\.co|hf\.co)$/;
 /**
  * @param {string} url a https://huggingface.co/<repo>/resolve/<commit>/<path> URL
  * @param {string} dir the mirror folder
- * @returns {string} <dir>/<path>
+ * @returns {string} <dir>/<path>, with the repo's mirror folder in front for a repo that has one
  */
 export function fileTarget(url, dir) {
   const u = new URL(url);
@@ -27,7 +29,8 @@ export function fileTarget(url, dir) {
   const m = /\/resolve\/[^/]+\/(.+)$/.exec(u.pathname);
   if (!m) throw new Error(`${url} has no /resolve/<commit>/<path>`);
   const root = resolve(dir);
-  const target = resolve(root, decodeURIComponent(m[1]));
+  // A repo with its own mirror folder (Whisper) is placed there, as the page looks for it.
+  const target = resolve(root, decodeURIComponent(mirrorPath(url) ?? m[1]));
   if (!target.startsWith(root + sep)) throw new Error(`${url} leaves the mirror folder`);
   return target;
 }
@@ -38,6 +41,12 @@ export function filesToFetch(entry, allVoices) {
     ? entry.voices
     : [...new Set(Object.keys(entry.languages).map((l) => defaultVoice(entry, l)))].map((id) => entry.voices.find((v) => v.id === id));
   return [...entry.files, ...voices.map((v) => v.file).filter(Boolean)].filter((f) => f.url.startsWith("https://"));
+}
+
+/** @returns {{ url: string, bytes: number, sha256: string, mount: string }[]} the Hugging Face files of Whisper and of the voice separation */
+export function transcribeFilesToFetch(catalogue) {
+  const { whisper, separate } = catalogue.transcribe;
+  return [...whisper.files, ...separate.files].filter((f) => f.url.startsWith("https://"));
 }
 
 async function sha256Of(path) {
@@ -82,26 +91,30 @@ export async function download(file, path) {
 async function main(argv) {
   let dir = MIRROR_DIR;
   let allVoices = false;
+  let transcribe = false;
   const ids = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--mirror") dir = argv[++i];
     else if (argv[i] === "--all-voices") allVoices = true;
+    else if (argv[i] === "--transcribe") transcribe = true;
     else if (argv[i].startsWith("--")) throw new Error(`unknown option ${argv[i]}`);
     else ids.push(argv[i]);
   }
-  if (ids.length === 0) throw new Error("Usage: node tools/fill-mirror.mjs [--mirror <dir>] [--all-voices] <model id>...");
+  if (ids.length === 0 && !transcribe) throw new Error("Usage: node tools/fill-mirror.mjs [--mirror <dir>] [--all-voices] [--transcribe] [<model id>...]");
   const catalogue = JSON.parse(await readFile(CATALOGUE, "utf8"));
-  for (const id of ids) {
+  const files = ids.flatMap((id) => {
     const entry = catalogue.models.find((m) => m.id === id);
     if (!entry) throw new Error(`no model ${id} in the catalogue`);
-    for (const file of filesToFetch(entry, allVoices)) {
-      const path = fileTarget(file.url, dir);
-      const mb = `${(file.bytes / 1048576).toFixed(1)} MB`;
-      if (await haveFile(path, file)) console.log(`have  ${mb}  ${path}`);
-      else {
-        await download(file, path);
-        console.log(`done  ${mb}  ${path}`);
-      }
+    return filesToFetch(entry, allVoices);
+  });
+  if (transcribe) files.push(...transcribeFilesToFetch(catalogue));
+  for (const file of files) {
+    const path = fileTarget(file.url, dir);
+    const mb = `${(file.bytes / 1048576).toFixed(1)} MB`;
+    if (await haveFile(path, file)) console.log(`have  ${mb}  ${path}`);
+    else {
+      await download(file, path);
+      console.log(`done  ${mb}  ${path}`);
     }
   }
 }

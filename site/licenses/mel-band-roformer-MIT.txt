@@ -1,0 +1,24 @@
+Mel-Band-RoFormer weights, GGUF conversion: https://huggingface.co/audio-cpp/audio.cpp-gguf/tree/d10b30545a7488e023baf7e34833c26a431734d7/Mel-Band-RoFormer-GGUF (audio-cpp/audio.cpp-gguf at commit d10b30545a7488e023baf7e34833c26a431734d7).
+Original model: https://huggingface.co/mlx-community/mel-roformer-mlx.
+Both sources label the weights MIT: audio-cpp/audio.cpp-gguf ("Original model license" MIT; audio.cpp's docs/model_licenses.md lists it as MIT) and mlx-community/mel-roformer-mlx (Hub metadata only: no LICENSE file).
+Neither source names a copyright holder, so none is named here. The MIT licence text follows.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

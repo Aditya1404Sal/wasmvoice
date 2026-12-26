@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { download, fileTarget, filesToFetch } from "../tools/fill-mirror.mjs";
+import { download, fileTarget, filesToFetch, transcribeFilesToFetch } from "../tools/fill-mirror.mjs";
 
 const FR = "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/d10b30545a7488e023baf7e34833c26a431734d7/PocketTTS-GGUF/french/pocket-tts-french-q8_0.gguf";
 
@@ -86,4 +86,16 @@ test("a language with no sample sentence has none, not the English one", () => {
   // Swahili: only OmniVoice speaks it.
   assert.equal(sampleFor("sw"), null);
   assert.equal(sampleFor("constructor"), null);
+});
+
+test("--transcribe fills the mirror with the Whisper and separation files", () => {
+  const cat = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
+  const files = transcribeFilesToFetch(cat);
+  assert.deepEqual(files.map((f) => f.mount), ["/model.gguf", "/separate.gguf"]);
+  assert.deepEqual(files.map((f) => fileTarget(f.url, "/m")), [
+    "/m/whisper/whisper-large-v3-q8_0.gguf",
+    "/m/Mel-Band-RoFormer-GGUF/mel-band-roformer-q8_0.gguf",
+  ]);
+  // The Whisper name is the one tests/browser/stage-7-real.mjs looks for.
+  assert.match(fileTarget(files[0].url, "/m"), /whisper.*\.gguf$/i);
 });

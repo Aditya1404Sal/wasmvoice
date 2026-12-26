@@ -60,13 +60,34 @@ export function validateCatalogue(data) {
     else seen.add(id);
     if (typeof m?.engine !== "string" || !m.engine.endsWith("/")) errors.push(`${name}: engine must end with "/"`);
     if (!Array.isArray(m?.files) || m.files.length === 0) { errors.push(`${name}: no files`); continue; }
-    for (const f of m.files) {
-      if (!f || typeof f !== "object") { errors.push(`${name}: a file is not an object`); continue; }
-      if (!fileUrlOk(f.url)) errors.push(`${name}: ${f.url} is not an https:// URL or a site path`);
-      else if (f.url.startsWith("https://") && !f.sha256) errors.push(`${name}: ${f.url} needs a sha256`);
-      if (!Number.isInteger(f.bytes) || f.bytes <= 0) errors.push(`${name}: ${f.url} needs a byte count above 0`);
-    }
+    checkFiles(m.files, name, errors);
     validateVoices(m, name, errors);
+  }
+  errors.push(...validateTranscribe(data));
+  return errors;
+}
+
+function checkFiles(files, name, errors) {
+  for (const f of files) {
+    if (!f || typeof f !== "object") { errors.push(`${name}: a file is not an object`); continue; }
+    if (!fileUrlOk(f.url)) errors.push(`${name}: ${f.url} is not an https:// URL or a site path`);
+    else if (f.url.startsWith("https://") && !f.sha256) errors.push(`${name}: ${f.url} needs a sha256`);
+    if (!Number.isInteger(f.bytes) || f.bytes <= 0) errors.push(`${name}: ${f.url} needs a byte count above 0`);
+  }
+}
+
+/** @returns {string[]} the errors of the "transcribe" section (Whisper, separation, voice detector); none when the catalogue has no such section */
+function validateTranscribe(data) {
+  const t = data.transcribe;
+  if (t === undefined) return [];
+  const errors = [];
+  for (const key of ["whisper", "separate", "vad"]) {
+    const entry = t?.[key];
+    const name = `transcribe.${key}`;
+    if (!entry || typeof entry !== "object") { errors.push(`${name}: missing`); continue; }
+    if (key !== "vad" && (typeof entry.engine !== "string" || !entry.engine.endsWith("/"))) errors.push(`${name}: engine must end with "/"`);
+    if (!Array.isArray(entry.files) || entry.files.length === 0) { errors.push(`${name}: no files`); continue; }
+    checkFiles(entry.files, name, errors);
   }
   return errors;
 }
