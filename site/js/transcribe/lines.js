@@ -75,6 +75,9 @@ export function toSrt(lines) {
     .join("");
 }
 
+// Players drop a cue with a bare &, < or >, so the VTT escapes them; & goes first.
+const escapeVtt = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
 export function toVtt(lines) {
-  return "WEBVTT\n\n" + lines.map((l) => `${stamp(l.start, ".")} --> ${stamp(l.end, ".")}\n${l.text}\n\n`).join("");
+  return "WEBVTT\n\n" + lines.map((l) => `${stamp(l.start, ".")} --> ${stamp(l.end, ".")}\n${escapeVtt(l.text)}\n\n`).join("");
 }

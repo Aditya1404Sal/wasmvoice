@@ -93,3 +93,10 @@ test("a longer pause can be asked for", () => {
   assert.deepEqual(makeLines(words, "en", { pauseSeconds: 1.5 }).map((l) => l.text), ["one two", "three"]);
   assert.deepEqual(makeLines(words, "en", {}).map((l) => l.text), ["one", "two", "three"]);
 });
+
+test("the vtt escapes &, < and >; the srt and txt keep them", () => {
+  const lines = [{ start: 1, end: 2, text: "Tom & Jerry <live> 3 > 2" }];
+  assert.equal(toVtt(lines), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nTom &amp; Jerry &lt;live&gt; 3 &gt; 2\n\n");
+  assert.ok(toSrt(lines).includes("Tom & Jerry <live> 3 > 2"));
+  assert.ok(toTxt(lines).includes("Tom & Jerry <live> 3 > 2"));
+});
