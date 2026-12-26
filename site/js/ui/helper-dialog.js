@@ -1,10 +1,9 @@
 // The dialog that shows how to install the link helper, and waits until the helper answers.
 import { abortError } from "../abort.js";
-import { helperStatus } from "../transcribe/helper-client.js";
+import { helperStatus, REFUSED } from "../transcribe/helper-client.js";
 
 const $ = (id) => document.getElementById(id);
 const WAITING = "Waiting for the helper.";
-const REFUSED = "REFUSED";
 const READY = "The helper is ready.";
 const POLL_MS = 2000;
 

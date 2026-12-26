@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { abortError } from "../site/js/abort.js";
-import { HelperError } from "../site/js/transcribe/helper-client.js";
+import { HelperError, REFUSED } from "../site/js/transcribe/helper-client.js";
 import { createHelperDialog } from "../site/js/ui/helper-dialog.js";
 import { canStart, createTranscribeTool, progressLine, transcriptSpace } from "../site/js/ui/transcribe-tool.js";
 
@@ -307,6 +307,6 @@ test("the dialog says when the helper refuses the page, and waits on", async () 
   const dialog = createHelperDialog({ status, pollMs: 5 });
   const answer = await dialog.waitForHelper();
   assert.deepEqual(answer, { ok: true, ytDlp: "x" });
-  assert.deepEqual(seen.slice(1), ["REFUSED", "REFUSED"]);
+  assert.deepEqual(seen.slice(1), [REFUSED, REFUSED]);
   assert.equal($("helper-status").textContent, "The helper is ready.");
 });
