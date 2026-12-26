@@ -1,0 +1,64 @@
+// Turns timed words into lines, and lines into text, SRT and VTT.
+
+const END_MARKS = /[.?!।॥。？！]$/;
+const NO_SPACE = new Set(["zh", "ja", "th", "lo", "my", "yue"]);
+const PAUSE_SECONDS = 0.8;
+const MAX_CHARS = 84;
+const MAX_SECONDS = 7;
+
+/** Words {word,start,end} to lines {start,end,text}; `language` is the Whisper code. */
+export function makeLines(words, language) {
+  const glue = NO_SPACE.has(language) ? "" : " ";
+  const lines = [];
+  let cur = null;
+  const flush = () => {
+    if (cur) lines.push({ start: cur.start, end: cur.end, text: cur.parts.join(glue) });
+    cur = null;
+  };
+  for (const { word, start, end } of words) {
+    if (cur) {
+      const chars = cur.chars + glue.length + word.length;
+      if (start - cur.end >= PAUSE_SECONDS || chars > MAX_CHARS || end - cur.start > MAX_SECONDS) flush();
+    }
+    if (cur) {
+      cur.chars += glue.length + word.length;
+      cur.parts.push(word);
+      cur.end = end;
+    } else {
+      cur = { start, end, parts: [word], chars: word.length };
+    }
+    if (END_MARKS.test(word)) flush();
+  }
+  flush();
+  return lines;
+}
+
+const pad = (n, size = 2) => String(n).padStart(size, "0");
+
+/** `0:00:04` or `1:12:05`. */
+export function formatClock(seconds) {
+  const s = Math.floor(seconds);
+  return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+}
+
+function stamp(seconds, point) {
+  const ms = Math.round(seconds * 1000);
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor(ms / 60000) % 60;
+  const s = Math.floor(ms / 1000) % 60;
+  return `${pad(h)}:${pad(m)}:${pad(s)}${point}${pad(ms % 1000, 3)}`;
+}
+
+export function toTxt(lines) {
+  return lines.map((l) => `[${formatClock(l.start)}] ${l.text}\n`).join("");
+}
+
+export function toSrt(lines) {
+  return lines
+    .map((l, i) => `${i + 1}\n${stamp(l.start, ",")} --> ${stamp(l.end, ",")}\n${l.text}\n\n`)
+    .join("");
+}
+
+export function toVtt(lines) {
+  return "WEBVTT\n\n" + lines.map((l) => `${stamp(l.start, ".")} --> ${stamp(l.end, ".")}\n${l.text}\n\n`).join("");
+}
