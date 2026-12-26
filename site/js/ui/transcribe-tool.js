@@ -11,6 +11,7 @@ import { KEEP_OPEN } from "./book-view.js";
 import { decimalSize } from "./bytes.js";
 import { createHelperDialog } from "./helper-dialog.js";
 import { messageFor } from "./messages.js";
+import { formatLength } from "./shelf-view.js";
 import { modelLine } from "./text-tool.js";
 
 const $ = (id) => document.getElementById(id);
@@ -557,7 +558,7 @@ export function createTranscribeTool({
     heading.textContent = name;
     const about = document.createElement("p");
     about.className = "print-meta";
-    about.textContent = `${listed ? languageLabel(listed) : item.language} · ${span(item.seconds, item.seconds < 60)}`;
+    about.textContent = `${listed ? languageLabel(listed) : item.language} · ${formatLength(item.seconds)}`;
     // A song keeps one line of the song on each line.
     const paragraphs = toParagraphs(lines).map((texts) => {
       const p = document.createElement("p");

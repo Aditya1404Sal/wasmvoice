@@ -374,7 +374,7 @@ export const tabChecks = [
         return { paragraphs: out.querySelectorAll("p").length - 1, meta: out.querySelector(".print-meta")?.textContent,
           dirs: [...new Set(texts.map((el) => el.getAttribute("dir")))] };
       })()`);
-      assert.deepEqual(shown, { paragraphs: toParagraphs(lines).length, meta: "Hindi (हिन्दी) · 12 min", dirs: ["auto"] });
+      assert.deepEqual(shown, { paragraphs: toParagraphs(lines).length, meta: "Hindi (हिन्दी) · 12 min 40 s", dirs: ["auto"] });
 
       // Black on white, also in dark mode.
       await page.send("Emulation.setEmulatedMedia", { media: "print", features: [{ name: "prefers-color-scheme", value: "dark" }] });
@@ -440,6 +440,17 @@ export const tabChecks = [
       // printToPDF fires afterprint as a print does; the event comes again for a Chrome that does not.
       await page.eval(`window.dispatchEvent(new Event("afterprint"))`);
       assert.deepEqual(await page.eval(`[document.title, document.getElementById("transcript-print").childElementCount]`), [pageTitle, 0]);
+
+      // With the print element empty, the page prints as it shows: its main is displayed, with its ancestors.
+      await page.send("Emulation.setEmulatedMedia", { media: "print", features: [] });
+      try {
+        assert.deepEqual(await page.eval(`(() => {
+          const main = document.querySelector("main:not([hidden])");
+          return { displayed: getComputedStyle(main).display !== "none", laidOut: main.getClientRects().length > 0 };
+        })()`), { displayed: true, laidOut: true });
+      } finally {
+        await page.send("Emulation.setEmulatedMedia", { media: "", features: [] });
+      }
       await removeTranscripts(page, title);
     },
   },

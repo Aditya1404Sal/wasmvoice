@@ -695,8 +695,9 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 @media print {
   @page { size: 100mm 178mm; margin: 10mm 9mm 14mm;
     @bottom-center { content: "wasmvoice.com"; font-size: 8pt; color: #666; } }
-  html, body { background: #fff !important; color: #000 !important; }
-  body > :not(.transcript-print) { display: none !important; }
+  /* Only while a transcript is in it: any other print (Cmd+P, privacy, notices) prints the page as it shows. */
+  html:has(.transcript-print:not(:empty)), body:has(.transcript-print:not(:empty)) { background: #fff !important; color: #000 !important; }
+  body:has(.transcript-print:not(:empty)) > :not(.transcript-print) { display: none !important; }
   .transcript-print { display: block; font-size: 13pt; line-height: 1.5; overflow-wrap: anywhere; }
   .transcript-print h1 { font-size: 17pt; line-height: 1.25; margin: 0 0 2mm; }
   .transcript-print .print-meta { font-size: 10pt; color: #444; margin: 0 0 6mm; }
