@@ -59,7 +59,7 @@ export function progressLine(progress) {
       return `Getting the audio: ${decimalSize(loadedBytes)}${total ? ` of ${decimalSize(total)}` : ""}`;
     }
     case "model":
-      return modelLine(progress);
+      return modelLine(progress, "speech-to-text model");
     case "reading":
       return `Reading the audio: ${span(progress.doneSeconds, progress.doneSeconds < 60)}`;
     default: {

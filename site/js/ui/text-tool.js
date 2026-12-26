@@ -58,8 +58,9 @@ export function showLicence(el, entry) {
   el.replaceChildren(`Voice model: ${entry.name} (`, licence, ")");
 }
 
-/** @param {{ loadedBytes: number, totalBytes: number }} progress @returns {string} */
-export const modelLine = ({ loadedBytes, totalBytes }) => `Getting the voice model: ${decimalSize(loadedBytes)} of ${decimalSize(totalBytes)} (one time)`;
+/** @param {{ loadedBytes: number, totalBytes: number }} progress @param {string} [what] the model's name in the line @returns {string} */
+export const modelLine = ({ loadedBytes, totalBytes }, what = "voice model") =>
+  `Getting the ${what}: ${decimalSize(loadedBytes)} of ${decimalSize(totalBytes)} (one time)`;
 
 /**
  * Connects the Text tool's elements in index.html. The model and voice come from the person's choice for texts,

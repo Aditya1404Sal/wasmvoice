@@ -32,7 +32,7 @@ test("the progress line reads like the spec", () => {
   assert.equal(progressLine({ phase: "reading", doneSeconds: 750, totalSeconds: null, leftSeconds: null }), "Reading the audio: 12 min");
   assert.equal(progressLine({ phase: "reading", doneSeconds: 4, totalSeconds: null, leftSeconds: null }), "Reading the audio: 4 s");
   assert.equal(progressLine({ phase: "model", loadedBytes: 5e8, totalBytes: 1715217344 }),
-    "Getting the voice model: 500 MB of 1.72 GB (one time)");
+    "Getting the speech-to-text model: 500 MB of 1.72 GB (one time)");
   assert.equal(progressLine({ phase: "download", loadedBytes: 12e6, totalBytes: 140e6 }), "Getting the audio: 12 MB of 140 MB");
   assert.equal(progressLine({ phase: "download", loadedBytes: 12e6, totalBytes: null }), "Getting the audio: 12 MB");
 });
