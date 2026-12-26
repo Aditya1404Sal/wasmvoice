@@ -103,7 +103,9 @@ export function stageSite(target, out = join(REPO, ".deploy", "site")) {
   for (const f of families) {
     if (!existsSync(join(REPO, "site/engine", f, "audiocpp_cli.wasm"))) throw new Error(`the engine folder site/engine/${f}/ is missing`);
   }
-  if (!existsSync(join(REPO, "site/codec/aac/aac.wasm"))) throw new Error("site/codec/aac/aac.wasm is missing");
+  for (const codec of ["aac/aac.wasm", "decode/decode.wasm"]) {
+    if (!existsSync(join(REPO, "site/codec", codec))) throw new Error(`site/codec/${codec} is missing`);
+  }
   const { archives, files: archiveFiles } = sourceArchives();
   const sources = [
     ...servedSiteFiles(join(REPO, "site"), join(REPO, "site/lab")),

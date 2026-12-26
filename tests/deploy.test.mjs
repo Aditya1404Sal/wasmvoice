@@ -27,6 +27,7 @@ test("the deploy folder has no lab and has the source files", { skip: NO_ENGINE 
   for (const { as } of SOURCE_FILES) assert.ok(existsSync(join(out, as)), as);
   for (const f of ["supertonic", "kokoro_tts", "pocket_tts", "omnivoice"]) assert.ok(existsSync(join(out, "engine", f, "audiocpp_cli.wasm")), f);
   assert.ok(existsSync(join(out, "codec/aac/aac.wasm")));
+  assert.ok(existsSync(join(out, "codec/decode/decode.wasm")));
 });
 
 /** The eSpeak-ng version that audio.cpp's cmake/espeak_static.cmake pins (the tarball the Kokoro build uses). */

@@ -66,6 +66,12 @@ test("--only matches a file stem or a part of a check name", () => {
   assert.equal(matchesOnly("stage-1.check.mjs", "x", null), true);
 });
 
+test("--only also matches the part of a file that a check comes from", () => {
+  assert.equal(matchesOnly("stage-7.check.mjs", "every fixture decodes", "stage-7-decode", "stage-7-decode"), true);
+  assert.equal(matchesOnly("stage-7.check.mjs", "the helper answers", "stage-7-decode", "stage-7-helper"), false);
+  assert.equal(matchesOnly("stage-7.check.mjs", "the helper answers", "stage-7-decode"), false);
+});
+
 test("a check skips for its own reason, or for the option that its needs names", () => {
   const none = parseRunArgs([]);
   assert.equal(skipReason({ name: "a" }, none), null);

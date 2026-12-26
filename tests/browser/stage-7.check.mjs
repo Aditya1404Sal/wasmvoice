@@ -1,5 +1,8 @@
 // Stage 7 (Transcribe) as browser checks. The parts live in modules and run from this one file, so they share one
-// Chrome.
+// Chrome. Each check names its module as `part`, so `--only stage-7-decode` runs one module.
+import { decodeChecks } from "./stage-7-decode.mjs";
 import { helperChecks } from "./stage-7-helper.mjs";
 
-export const checks = [...helperChecks];
+const part = (name, checks) => checks.map((check) => ({ ...check, part: name }));
+
+export const checks = [...part("stage-7-helper", helperChecks), ...part("stage-7-decode", decodeChecks)];

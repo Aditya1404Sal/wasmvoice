@@ -8,6 +8,8 @@ engine/aac/.src/
 engine/aac/.build/
 site/codec/aac/aac.js
 site/codec/aac/aac.wasm
+engine/decode/.build/
+site/codec/decode/decode.*
 .browser-report/
 .deploy/
 deploy/.wrangler/

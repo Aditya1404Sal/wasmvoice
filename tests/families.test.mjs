@@ -24,7 +24,7 @@ test("the README says how to build the engine, with the pins of engine/families.
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   const section = readme.split(/\n#{2,3} Build the engine\n/)[1]?.split(/\n#{2,3} /)[0];
   assert.ok(section, "no Build the engine section");
-  for (const s of ["engine/build.sh all", "engine/aac/build.sh", "node tools/check-engine-sizes.mjs", ".toolchain/emsdk", "engine/.src/audio.cpp",
+  for (const s of ["engine/build.sh all", "engine/aac/build.sh", "engine/decode/build.sh", "node tools/check-engine-sizes.mjs", ".toolchain/emsdk", "engine/.src/audio.cpp",
     `emsdk install ${cfg.emscripten}`, `${cfg.audioCpp.repo} ${cfg.audioCpp.commit}`]) assert.ok(section.includes(s), s);
 });
 
@@ -47,5 +47,25 @@ test("the size check covers every served file of each family, and the files each
     assert.equal(failed, true);
     for (const want of [/^supertonic\/audiocpp_cli\.js .*TOO LARGE$/, /^kokoro_tts\/espeak-ng-data\.bin .*TOO LARGE$/, /^pocket_tts\/audiocpp_cli\.js .*MISSING$/])
       assert.ok(lines.some((l) => want.test(l)), `${want}\n${lines.join("\n")}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the size check covers the decoder: decode.js and decode.wasm must be there and below the limit", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wasmvoice-sizes-"));
+  try {
+    const put = (name, bytes) => {
+      writeFileSync(join(dir, name), "");
+      truncateSync(join(dir, name), bytes);
+    };
+    const families = { ...cfg, families: {} };
+    put("decode.js", 1024);
+    assert.equal(checkEngineSizes(join(dir, "none"), families, dir).failed, true);
+    assert.ok(checkEngineSizes(join(dir, "none"), families, dir).lines.includes("codec/decode/decode.wasm  -  MISSING"));
+    put("decode.wasm", 1024);
+    assert.equal(checkEngineSizes(join(dir, "none"), families, dir).failed, false);
+    put("decode.wasm", cfg.maxWasmBytes + 1);
+    const { lines, failed } = checkEngineSizes(join(dir, "none"), families, dir);
+    assert.equal(failed, true);
+    assert.ok(lines.some((l) => /^codec\/decode\/decode\.wasm .*TOO LARGE$/.test(l)), lines.join("\n"));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

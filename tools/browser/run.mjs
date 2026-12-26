@@ -23,7 +23,8 @@ const CHECK_TIMEOUT_MS = 20 * 60_000;
 
 export const USAGE = `Usage: node tools/browser/run.mjs [--only <name>] [--real-download] [--headed] [--phone] [--epub <path>]
 
-  --only <name>    Run one file (its stem, for example stage-1) or the checks whose name contains <name>.
+  --only <name>    Run one file (its stem, for example stage-1), one part of a file (its module, for example
+                   stage-7-decode) or the checks whose name contains <name>.
                    A check may rely on what earlier checks of its file left behind (a stored model,
                    an item on the shelf), so --only with a check name is meant for self-contained checks.
   --real-download  Download the models from Hugging Face instead of the local copy in
@@ -61,11 +62,12 @@ export function parseRunArgs(argv) {
 /**
  * @param {string} file for example "stage-1.check.mjs"
  * @param {string} checkName
- * @param {string | null} only the file stem, or a part of a check name
+ * @param {string | null} only the file stem, a check's part, or a part of a check name
+ * @param {string} [part] the module of the file that the check comes from, for example "stage-7-decode"
  */
-export function matchesOnly(file, checkName, only) {
+export function matchesOnly(file, checkName, only, part) {
   if (only === null) return true;
-  return basename(file, ".check.mjs") === only || checkName.toLowerCase().includes(only.toLowerCase());
+  return basename(file, ".check.mjs") === only || part === only || checkName.toLowerCase().includes(only.toLowerCase());
 }
 
 const WEBGPU_PROBE = `(async () => {
@@ -110,7 +112,7 @@ async function loadChecks(options) {
   const plan = [];
   for (const file of files) {
     const { checks: all } = await import(pathToFileURL(join(CHECK_DIR, file)).href);
-    const checks = all.filter((c) => matchesOnly(file, c.name, options.only) && (!options.phone || c.phone));
+    const checks = all.filter((c) => matchesOnly(file, c.name, options.only, c.part) && (!options.phone || c.phone));
     if (checks.length) plan.push({ file, stem: basename(file, ".check.mjs"), all, checks });
   }
   return plan;

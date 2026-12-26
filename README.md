@@ -71,7 +71,7 @@ It serves `site/` on `127.0.0.1` with the cross-origin isolation headers. With `
 
 ### Build the engine
 
-The engine files (`site/engine/<family>/`) and the AAC encoder (`site/codec/aac/aac.js` and `aac.wasm`) are not in git. Without them, `npm test` skips the tests that need them and says why. To build them on a Mac:
+The engine files (`site/engine/<family>/`), the AAC encoder (`site/codec/aac/aac.js` and `aac.wasm`) and the decoder (`site/codec/decode/decode.js` and `decode.wasm`) are not in git. Without them, `npm test` skips the tests that need them and says why. To build them on a Mac:
 
 1. Emscripten, with emsdk in `.toolchain/emsdk`. The scripts use Python at `/opt/homebrew/bin/python3.14` (Emscripten needs 3.10 or newer) and CMake.
 
@@ -86,6 +86,7 @@ The engine files (`site/engine/<family>/`) and the AAC encoder (`site/codec/aac/
 
 3. `engine/build.sh all` builds the four engine families into `site/engine/` (or one family: `engine/build.sh kokoro_tts`). It stops when the toolchain or the source is missing, or when their versions differ from `engine/families.json`. Then `node tools/check-engine-sizes.mjs` checks that every engine file is below 25 MiB.
 4. `engine/aac/build.sh` fetches FFmpeg at the tag that `engine/aac/ffmpeg.json` pins and builds `site/codec/aac/`.
+5. `engine/decode/build.sh` builds the decoder `site/codec/decode/` from the same FFmpeg checkout (it fetches it when it is missing). `node tools/check-engine-sizes.mjs` checks `decode.wasm` too. `tools/transcribe/make-fixtures.sh` makes its test files again in `tests/fixtures/transcribe/`.
 
 ### Make the ready voice clips
 
