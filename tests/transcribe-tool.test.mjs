@@ -212,3 +212,61 @@ test("Continue on a transcript that never went through Start brings it back to S
   assert.deepEqual(queued, [], "Continue queued a transcript that never went through Start");
   assert.equal($("transcribe-start").disabled, true, "Start without a language");
 });
+
+test("a transcript's error stays after a reload until Continue", async () => {
+  const storage = createFakeStorage();
+  const first = tab({ storage, checkSpace: async (need, short) => { throw short; } });
+  const added = await first.shelf.addTranscript({
+    title: "A talk", language: "en", modelId: "whisper-large-v3-q8", separate: false,
+    source: { type: "file", name: "talk.mp3" },
+  });
+  const item = await first.shelf.update(added.id, { state: "paused", parts: [{ start: 0, seconds: 600, state: "ready" }] });
+  await first.refresh();
+  first.tool.select(item);
+  await first.refresh();
+  const short = "There is not enough space on this device for this transcript.";
+  first.$("transcribe-continue").onclick();
+  await until(() => first.$("transcribe-status").textContent === short, "the message");
+  await until(async () => (await first.shelf.get(item.id)).error === short, "the stored error");
+
+  const second = tab({ storage });
+  await second.refresh();
+  second.tool.select(await second.shelf.get(item.id));
+  await second.refresh();
+  assert.equal(second.$("transcribe-status").textContent, short);
+
+  second.$("transcribe-continue").onclick();
+  await until(async () => second.queued.length > 0, "the queue");
+  assert.equal(second.$("transcribe-status").textContent, "");
+  assert.equal((await second.shelf.get(item.id)).error, undefined);
+});
+
+test("the console gets a transcript's error with its code and helper line", async () => {
+  const error = new HelperError("yt-dlp", "ERROR: x");
+  const helper = {
+    helperStatus: async () => ({ ok: true, ytDlp: "2026.12.01" }),
+    fetchLinkAudio: async () => { throw error; },
+    updateYtDlp: async () => ({ ytDlp: "2026.12.02" }),
+  };
+  const { $, shelf, tool, refresh } = tab({ helper });
+  const added = await shelf.addTranscript({
+    title: "A talk", language: "", modelId: "whisper-large-v3-q8", separate: false,
+    source: { type: "link", name: "A talk", url: "https://youtu.be/abc", seconds: 42 },
+  });
+  const item = await shelf.update(added.id, { state: "failed" });
+  await refresh();
+  tool.select(item);
+  await refresh();
+  const calls = [];
+  const original = console.error;
+  console.error = (...args) => { calls.push(args); };
+  try {
+    $("transcribe-retry").onclick();
+    await until(() => calls.length > 0, "the console line");
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(calls, [["wasmvoice transcribe:", {
+    id: item.id, code: "yt-dlp", line: "ERROR: x", message: "yt-dlp could not get this video: ERROR: x",
+  }, error]]);
+});

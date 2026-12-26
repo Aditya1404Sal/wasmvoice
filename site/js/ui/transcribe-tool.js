@@ -219,24 +219,37 @@ export function createTranscribeTool({
 
   /** The form's error first, else the reason of the transcript on view; Update yt-dlp goes with a yt-dlp failure. */
   function showStatus() {
-    const error = formError ?? (current && (errors.get(current.id) ?? (current.state === "failed" ? current.error : null))) ?? null;
+    const error = formError ?? (current && (errors.get(current.id) ?? (current.state !== "ready" ? current.error : null))) ?? null;
     status.textContent = error ? textOf(error) : "";
     status.classList.toggle("error", !!error);
     update.hidden = !(error instanceof HelperError && error.code === "yt-dlp" && failedLink);
   }
 
+  /** Every error of the tab goes to the console once, with its code and helper line. */
+  function logError(id, error) {
+    console.error("wasmvoice transcribe:", { id, code: error?.code, line: error?.line, message: textOf(error) }, error);
+  }
+
+  /** The error shows at once and is stored on the transcript, so it stays after a reload until Try again or Continue. */
   function setError(id, error) {
+    logError(id, error);
     errors.set(id, error);
+    const text = textOf(error);
+    shelf.update(id, (latest) => (latest.state === "ready" ? {} : { error: text })).then(refreshLater, () => {});
     if (id === current?.id) showStatus();
   }
 
   function clearError(id) {
     errors.delete(id);
-    if (id === current?.id) showStatus();
+    // The copy on view still holds the stored error until the next draw.
+    if (id === current?.id) {
+      current = { ...current, error: undefined };
+      showStatus();
+    }
   }
 
   function showFormError(error) {
-    if (!(error instanceof HelperError || error instanceof SpaceError)) console.error(error);
+    logError(null, error);
     formError = error;
     showStatus();
   }
@@ -541,7 +554,6 @@ export function createTranscribeTool({
 
   /** An error of a button of the transcript on view. */
   const failFor = (id) => (error) => {
-    console.error(error);
     setError(id, error);
   };
   const fail = (error) => (current ? failFor(current.id)(error) : showFormError(error));
@@ -661,7 +673,6 @@ export function createTranscribeTool({
       }
       live.delete(id);
       if (error) {
-        console.error(error);
         setError(id, error);
       }
       refreshLater();
