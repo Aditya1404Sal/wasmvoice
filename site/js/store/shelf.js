@@ -5,14 +5,18 @@ import { stripMarks, wholeMarks } from "../text/marks.js";
  * The shelf keeps narrations (and later books) in storage: one folder for each
  * item, `shelf/<id>/meta.json` plus its audio files.
  *
- * @typedef {{ id: string, kind: "narration" | "book", title: string, language: string,
+ * @typedef {{ id: string, kind: "narration" | "book" | "transcript", title: string, language: string,
  *   modelId: string, voice: string, state: "choosing" | "waiting" | "converting" | "ready" | "paused" | "failed",
  *   seconds: number | null, measuredSpeed?: number, createdAt: string, text?: string,
  *   author?: string, cover?: string | null, textLength?: number, chapters?: ShelfChapter[],
- *   position?: { chapter: number, seconds: number } }} ShelfItem
+ *   position?: { chapter: number, seconds: number }, source?: TranscriptSource, separate?: boolean,
+ *   parts?: TranscriptPart[] | null }} ShelfItem
  * @typedef {{ title: string, chunks: number, done: number, segments: number,
  *   state: "waiting" | "converting" | "ready" | "failed", seconds: number | null, error?: string }} ShelfChapter
  *   `error`: a failed chapter's reason, the engine's message and its last log line
+ * @typedef {{ type: "file" | "link", name: string, url?: string }} TranscriptSource
+ * @typedef {{ state: "waiting" | "converting" | "ready" | "failed", error?: string }} TranscriptPart
+ *   A transcript's `parts` is null until the job has cut the audio; a part's states and `error` are a chapter's.
  */
 
 const TITLE_LENGTH = 40;
@@ -100,6 +104,29 @@ export function createShelf(storage) {
         seconds: null,
         createdAt: new Date().toISOString(),
         ...(text === undefined ? {} : { text }),
+      };
+      await storage.writeJson(metaPath(item.id), item);
+      return item;
+    },
+
+    /**
+     * A transcript waits with no parts; its files (source.<ext> for a link, part-NNN.wav, part-NNN.json, lines.json)
+     * come with the job.
+     * @returns {Promise<ShelfItem>}
+     */
+    async addTranscript({ title, language, modelId, source, separate }) {
+      const item = {
+        id: crypto.randomUUID(),
+        kind: "transcript",
+        title,
+        language,
+        modelId,
+        source,
+        separate,
+        state: "waiting",
+        seconds: null,
+        parts: null,
+        createdAt: new Date().toISOString(),
       };
       await storage.writeJson(metaPath(item.id), item);
       return item;

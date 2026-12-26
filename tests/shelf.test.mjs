@@ -433,3 +433,16 @@ test("removeLost keeps a folder whose meta.json reads on the second try", async 
   assert.deepEqual(await storage.folders("shelf/"), [kept.id]);
   assert.deepEqual(await shelf.get(kept.id), kept);
 });
+
+test("addTranscript writes meta.json with kind transcript and no parts", async () => {
+  const { shelf, storage } = setup();
+  const source = { type: "link", name: "talk", url: "https://example.com/v" };
+  const item = await shelf.addTranscript({ title: "Talk", language: "en", modelId: "whisper", source, separate: true });
+  assert.equal(item.kind, "transcript");
+  assert.equal(item.state, "waiting");
+  assert.equal(item.parts, null);
+  assert.equal(item.separate, true);
+  assert.deepEqual(item.source, source);
+  assert.deepEqual(await storage.readJson(`shelf/${item.id}/meta.json`), item);
+  assert.deepEqual((await shelf.list()).map((i) => i.id), [item.id]);
+});

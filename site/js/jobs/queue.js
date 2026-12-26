@@ -10,11 +10,16 @@ import { EngineStartError, EngineRepeatError, messageOf } from "../engine/run-co
  * @typedef {{ id: string, progress?: BookProgress, error?: unknown }} QueueChange
  */
 
-/** An interrupted book: "paused", and its converting chapters "waiting". */
-const pausedBook = (item) => ({
-  state: "paused",
-  chapters: item.chapters.map((c) => (c.state === "converting" ? { ...c, state: "waiting" } : c)),
-});
+/** The key of the item's list of units: a book's chapters, a transcript's parts. */
+const unitsKey = (item) => (item.kind === "transcript" ? "parts" : "chapters");
+
+const waitingAgain = (units) => units.map((u) => (u.state === "converting" ? { ...u, state: "waiting" } : u));
+
+/** An interrupted book or transcript: "paused", and its converting chapters or parts "waiting" (a transcript may have no parts yet). */
+const pausedItem = (item) => {
+  const key = unitsKey(item);
+  return { state: "paused", ...(item[key] ? { [key]: waitingAgain(item[key]) } : {}) };
+};
 
 const isQuota = (error) => error?.name === "QuotaExceededError" || error?.code === "quota";
 
@@ -26,12 +31,13 @@ const before = (a, b) => a.createdAt < b.createdAt || (a.createdAt === b.created
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   convertBook: (id: string, options: { signal: AbortSignal, pauseSignal: AbortSignal, betweenRuns: () => Promise<"go" | "pause">,
  *     onProgress: (progress: BookProgress) => void }) => Promise<"ready" | "failed" | "paused">,
+ *   convertTranscript: same call shape as `convertBook`, for the items of kind "transcript",
  *   runExclusive?: (fn: () => Promise<void>) => Promise<void>,
  *   onChange?: (change: QueueChange) => void,
  * }} options `runExclusive` holds the engine lock while the loop runs
  */
-export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn(), onChange = () => {} }) {
-  /** @type {{ id: string, createdAt: string }[]} the waiting books, oldest first */
+export function createJobQueue({ shelf, convertBook, convertTranscript, runExclusive = (fn) => fn(), onChange = () => {} }) {
+  /** @type {{ id: string, createdAt: string }[]} the waiting books and transcripts, oldest first */
   const waiting = [];
   /** @type {{ job: (signal?: AbortSignal) => Promise<any>, signal?: AbortSignal, resolve: Function, reject: Function, onAbort: () => void }[]} */
   const shorts = [];
@@ -119,17 +125,18 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
     const message = messageOf(error);
     let failed = false;
     const item = await shelf.update(id, (latest) => {
-      const at = latest.chapters.findIndex((c) => c.state === "converting");
+      const key = unitsKey(latest);
+      const at = (latest[key] ?? []).findIndex((c) => c.state === "converting");
       // Not counted: an engine that cannot run, and a full disk (the chapter would only fail again).
       const counted = at >= 0 && !(error instanceof EngineStartError || error instanceof EngineRepeatError || isQuota(error));
       const last = lastStops.get(id);
       failed = counted && last?.chapter === at && last.message === message;
       if (counted && !failed) lastStops.set(id, { chapter: at, message });
       else lastStops.delete(id);
-      if (!failed) return pausedBook(latest);
+      if (!failed) return pausedItem(latest);
       return {
         state: job.pauseAsked ? "paused" : "waiting",
-        chapters: latest.chapters.map((c, i) => (i === at ? { ...c, state: "failed", error: message } : c)),
+        [key]: latest[key].map((c, i) => (i === at ? { ...c, state: "failed", error: message } : c)),
       };
     });
     return { item, failed };
@@ -145,10 +152,10 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
     current = job;
     let error = null;
     try {
-      await shelf.update(id, { state: "converting" });
+      const item = await shelf.update(id, { state: "converting" });
       notify({ id });
       throwIfAborted(signal);
-      await convertBook(id, {
+      await (item.kind === "transcript" ? convertTranscript : convertBook)(id, {
         signal,
         pauseSignal: job.pauser.signal,
         betweenRuns: async () => {
@@ -352,7 +359,7 @@ export function createJobQueue({ shelf, convertBook, runExclusive = (fn) => fn()
     async recover() {
       for (const item of await shelf.list()) {
         if (item.state !== "converting" && item.state !== "waiting") continue;
-        await shelf.update(item.id, item.kind === "book" ? pausedBook : { state: "failed" });
+        await shelf.update(item.id, item.kind === "narration" ? { state: "failed" } : pausedItem);
         notify({ id: item.id });
       }
     },

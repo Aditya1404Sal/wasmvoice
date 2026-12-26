@@ -21,6 +21,13 @@ const itemOf = (id, order, { kind = "book", state = "paused", chapterState = "wa
     : { text: "Some text." }),
 });
 
+/** A stored transcript; `parts` is null until its audio is cut. */
+const transcriptOf = (id, order, { state = "paused", parts = null } = {}) => ({
+  id, kind: "transcript", title: id, language: "en", modelId: "whisper", source: { type: "file", name: "a.wav" },
+  separate: false, state, seconds: null, parts,
+  createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, order)).toISOString(),
+});
+
 /**
  * A fake convertBook: `runs[id]` runs (2 by default). Before each run it awaits `betweenRuns` (a pause writes
  * "paused"); each run logs "<id>:<run>", calls `onRun`, waits one macrotask and then honours the signal
@@ -63,7 +70,7 @@ function fakeConvertBook({ shelf, log, runs = {}, onRun = () => {}, fail = {}, l
  * A queue over a fake shelf that holds `items`. With `gated`, the engine lock is held until `open()`,
  * like a lock that another job holds.
  */
-async function setup({ items = [itemOf("A", 0), itemOf("B", 1)], gated = false, onChange = () => {}, ...fake } = {}) {
+async function setup({ items = [itemOf("A", 0), itemOf("B", 1)], gated = false, onChange = () => {}, convertTranscript, ...fake } = {}) {
   const storage = createFakeStorage();
   const shelf = createShelf(storage);
   for (const item of items) await storage.writeJson(`shelf/${item.id}/meta.json`, item);
@@ -75,6 +82,7 @@ async function setup({ items = [itemOf("A", 0), itemOf("B", 1)], gated = false, 
   const queue = createJobQueue({
     shelf,
     convertBook: fakeConvertBook({ shelf, log, active, ...fake }),
+    convertTranscript: convertTranscript?.({ shelf, log }),
     runExclusive: async (fn) => {
       await gate;
       return fn();
@@ -976,4 +984,57 @@ test("a Pause while a repeated error's failed chapter is written keeps the book 
   await until("paused");
   assert.deepEqual((await stored()).chapters.map((c) => c.state), ["failed", "waiting"]);
   assert.equal(queue.converting(), null);
+});
+
+test("a transcript added after a book waits for the book", async () => {
+  const { queue, log, until, open } = await setup({
+    gated: true,
+    items: [itemOf("A", 0), transcriptOf("T", 1)],
+    runs: { A: 1 },
+    convertTranscript: ({ shelf, log }) => async (id) => {
+      log.push(`${id}:transcript`);
+      await shelf.update(id, { state: "ready" });
+      return "ready";
+    },
+  });
+  await queue.enqueueBook("T");
+  await queue.enqueueBook("A");
+  open();
+  await until({ A: "ready", T: "ready" });
+  assert.deepEqual(log, ["A:0", "T:transcript"]);
+});
+
+test("an interrupted transcript is paused, and its converting part is waiting again", async () => {
+  const parts = [{ state: "ready" }, { state: "converting" }];
+  const { shelf, queue } = await setup({ items: [transcriptOf("T", 0, { state: "converting", parts }), transcriptOf("N", 1, { state: "waiting" })] });
+  await queue.recover();
+  assert.deepEqual((await shelf.get("T")).parts.map((p) => p.state), ["ready", "waiting"]);
+  assert.equal((await shelf.get("T")).state, "paused");
+  // Not cut yet: nothing to reset.
+  const none = await shelf.get("N");
+  assert.equal(none.state, "paused");
+  assert.equal(none.parts, null);
+});
+
+test("an engine failure marks the transcript's converting part failed, with the reason", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const error = new Error("the engine stopped");
+  const { shelf, queue, until } = await setup({
+    items: [transcriptOf("T", 0, { parts: [{ state: "ready" }, { state: "waiting" }] })],
+    convertTranscript: ({ shelf }) => async (id) => {
+      const { parts } = await shelf.get(id);
+      if (parts.every((p) => p.state !== "waiting")) return "ready";
+      await shelf.update(id, { parts: parts.map((p) => (p.state === "waiting" ? { ...p, state: "converting" } : p)) });
+      throw error;
+    },
+  });
+  await queue.enqueueBook("T");
+  await until({ T: "paused" });
+  // The same error twice in one part fails that part.
+  await queue.enqueueBook("T");
+  await until({ T: "waiting" });
+  await settle();
+  const { parts } = await shelf.get("T");
+  assert.deepEqual(parts.map((p) => p.state), ["ready", "failed"]);
+  assert.equal(parts[1].error, "the engine stopped");
 });
