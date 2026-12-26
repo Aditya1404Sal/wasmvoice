@@ -5,6 +5,9 @@ const NO_SPACE = new Set(["zh", "ja", "th", "lo", "my", "yue"]);
 const PAUSE_SECONDS = 0.8;
 const MAX_CHARS = 84;
 const MAX_SECONDS = 7;
+const MIN_CUE_SECONDS = 0.2;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const graphemes = (text) => [...segmenter.segment(text)].length;
 
 /** Words {word,start,end} to lines {start,end,text}; `language` is the Whisper code. */
 export function makeLines(words, language) {
@@ -17,20 +20,33 @@ export function makeLines(words, language) {
   };
   for (const { word, start, end } of words) {
     if (cur) {
-      const chars = cur.chars + glue.length + word.length;
+      const chars = cur.chars + glue.length + graphemes(word);
       if (start - cur.end >= PAUSE_SECONDS || chars > MAX_CHARS || end - cur.start > MAX_SECONDS) flush();
     }
     if (cur) {
-      cur.chars += glue.length + word.length;
+      cur.chars += glue.length + graphemes(word);
       cur.parts.push(word);
       cur.end = end;
     } else {
-      cur = { start, end, parts: [word], chars: word.length };
+      cur = { start, end, parts: [word], chars: graphemes(word) };
     }
     if (END_MARKS.test(word)) flush();
   }
   flush();
-  return lines;
+  return fixTimes(lines);
+}
+
+// Cues in order, each start < end, no overlap; short cues get 0.2 s up to the next start.
+function fixTimes(lines) {
+  let prevEnd = 0;
+  return lines.map((line, i) => {
+    const start = Math.max(line.start, prevEnd);
+    let end = Math.max(line.end, start + MIN_CUE_SECONDS);
+    const nextStart = i + 1 < lines.length ? lines[i + 1].start : Infinity;
+    if (nextStart > start) end = Math.min(end, nextStart);
+    prevEnd = end;
+    return { start, end, text: line.text };
+  });
 }
 
 const pad = (n, size = 2) => String(n).padStart(size, "0");

@@ -57,3 +57,32 @@ test("the VTT has dot milliseconds", () => {
   const vtt = toVtt([{ start: 4.2, end: 6.9, text: "Hello." }]);
   assert.equal(vtt, "WEBVTT\n\n00:00:04.200 --> 00:00:06.900\nHello.\n\n");
 });
+
+test("cues never overlap, invert or have zero length", () => {
+  const lines = makeLines([
+    w("a.", 0, 2), w("b.", 1, 1.5), w("c.", 1.5, 1.5), w("d.", 1.55, 1.2), w("e.", 5, 5),
+  ], "en");
+  assert.equal(lines.length, 5);
+  lines.forEach((l, i) => {
+    assert.ok(l.start < l.end, `line ${i} start < end`);
+    if (i + 1 < lines.length) assert.ok(l.end <= lines[i + 1].start, `line ${i} ends before the next starts`);
+  });
+  const last = lines[4];
+  assert.ok(Math.abs(last.end - last.start - 0.2) < 1e-9);
+  // a short cue keeps up to 0.2 s but never passes the next start
+  const tight = makeLines([w("x.", 0, 0), w("y.", 0.1, 0.5)], "en");
+  assert.equal(tight[0].end, 0.1);
+});
+
+test("the 84 limit counts graphemes, not UTF-16 units", () => {
+  const word = "शिवाय"; // 3 graphemes, 5 UTF-16 units
+  const words = [];
+  for (let i = 0; i < 21; i++) words.push(w(word, i * 0.1, i * 0.1 + 0.1)); // 21*3 + 20 = 83
+  let lines = makeLines(words.slice(0, 21), "hi");
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].text.length > 100);
+  words.push(w("ॐ", 2.1, 2.2)); // 83 + 1 + 1 = 85 > 84
+  lines = makeLines(words, "hi");
+  assert.equal(lines.length, 2);
+  assert.equal(lines[1].text, "ॐ");
+});
