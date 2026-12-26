@@ -309,6 +309,8 @@ export const tabChecks = [
       assert.equal(await page.text("#transcribe-progress"), "Ready.");
       assert.deepEqual(await page.eval(`[...document.querySelectorAll("#transcribe-lines li")].map((li) => li.textContent)`),
         ["[0:00:04] Hello from the stored lines.", "[1:02:05] And one hour later."]);
+      // Two lines fit in the window: no Show more.
+      assert.equal(await page.eval(visible("transcribe-more")), false, "Show more for two lines");
       assert.deepEqual(await page.eval(`["copy", "download-txt", "download-srt", "download-vtt", "download-pdf"].map((n) => document.getElementById("transcribe-" + n).textContent)`),
         ["Copy", "Download .txt", ".srt", ".vtt", ".pdf"]);
 
@@ -362,6 +364,25 @@ export const tabChecks = [
       await page.click(await mark(page, rowPart(title, ".item-title"), "pdf-title"));
       await page.waitFor(`${visible("transcribe-lines")} && ${visible("transcribe-download-pdf")}`, { timeout: 10_000, what: "its lines and .pdf" });
       const pageTitle = await page.eval("document.title");
+
+      // A long transcript shows in a window of fixed height, with the downloads right under it.
+      const fold = `(() => {
+        const list = document.getElementById("transcribe-lines");
+        const more = document.getElementById("transcribe-more");
+        const pdf = document.getElementById("transcribe-download-pdf");
+        return { cut: list.scrollHeight > list.clientHeight, height: list.clientHeight,
+          more: more.getClientRects().length > 0 && more.textContent,
+          gap: Math.round(pdf.getBoundingClientRect().top - list.getBoundingClientRect().bottom) };
+      })()`;
+      const folded = await page.eval(fold);
+      assert.equal(folded.cut, true, "the long transcript is not cut to a window");
+      assert.ok(folded.height <= 420, `the window is ${folded.height} px high`);
+      assert.equal(folded.more, "Show more");
+      assert.ok(folded.gap < 200, `the downloads are ${folded.gap} px under the window`);
+      await page.click("#transcribe-more");
+      const opened = await page.eval(fold);
+      assert.equal(opened.cut, false, "Show more did not open the whole transcript");
+      assert.equal(opened.more, false, "Show more stays after it opened the transcript");
 
       // The browser's print dialog does not open in a check: print() keeps the title it saw.
       await page.eval(`window.print = () => { window.__printed = document.title; }`);

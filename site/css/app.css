@@ -452,6 +452,21 @@ details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
   overflow-wrap: anywhere;
 }
 .transcript-lines li { padding: 3px 0; }
+/* A long transcript shows in a window of fixed height that fades out at the bottom; Show more opens it. */
+.lines-window { position: relative; }
+.lines-window.folded .transcript-lines { max-height: 380px; overflow: hidden; }
+.lines-window.folded::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: 96px;
+  border-radius: 0 0 13px 13px;
+  background: linear-gradient(to bottom, transparent, var(--panel));
+  pointer-events: none;
+}
+.lines-more { display: block; margin: 10px auto 0; }
 .line-time { font-family: var(--sans); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .transcribe-phone { font-family: var(--serif); font-size: 20px; }
 

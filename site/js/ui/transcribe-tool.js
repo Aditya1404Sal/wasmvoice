@@ -179,6 +179,8 @@ export function createTranscribeTool({
   const resume = $("transcribe-continue");
   const retry = $("transcribe-retry");
   const lineList = $("transcribe-lines");
+  const linesWindow = $("transcribe-lines-window");
+  const showMore = $("transcribe-more");
   const copy = $("transcribe-copy");
   const saves = { txt: $("transcribe-download-txt"), srt: $("transcribe-download-srt"), vtt: $("transcribe-download-vtt") };
   const pdf = $("transcribe-download-pdf");
@@ -324,6 +326,15 @@ export function createTranscribeTool({
       return li;
     }));
     lineList.hidden = false;
+    foldLines(false);
+  }
+
+  /** A transcript longer than the window shows folded, with Show more; a short one shows whole. */
+  function foldLines(open) {
+    linesWindow.classList.toggle("folded", !open);
+    const long = lineList.scrollHeight > lineList.clientHeight;
+    if (!long) linesWindow.classList.remove("folded");
+    showMore.hidden = open || !long;
   }
 
   function draw() {
@@ -355,6 +366,8 @@ export function createTranscribeTool({
       linesShown = null;
       lineList.hidden = true;
       lineList.replaceChildren();
+      linesWindow.classList.remove("folded");
+      showMore.hidden = true;
     }
   }
 
@@ -658,6 +671,7 @@ export function createTranscribeTool({
     retry.disabled = true;
     goOn(current).catch(failFor(current.id));
   };
+  showMore.onclick = () => foldLines(true);
   copy.onclick = () => readLines(current.id).then((list) => navigator.clipboard.writeText(toTxt(list))).catch(failFor(current.id));
   for (const [kind, button] of Object.entries(saves)) button.onclick = () => save(kind).catch(failFor(current.id));
   pdf.onclick = () => printTranscript(current).catch(failFor(current.id));
