@@ -81,3 +81,23 @@ test("a drop names each file that could not be read, with a short reason", () =>
     dropFailuresLine([{ name: "c.docx", error: new BookError("type") }, { name: "d.txt", error: new Error("x") }], 2),
     "2 of 2 files could not be read: c.docx (not EPUB, PDF or TXT), d.txt (an error)");
 });
+
+test("a transcript's model and engine failures name speech to text, never a voice or a chapter", () => {
+  const damaged = "The speech-to-text model file was damaged. Use Continue; it downloads again.";
+  const cases = [
+    [new EngineStartError({ cause: new EngineRunError("x", null, [], false) }),
+      "The speech-to-text engine could not start. Reload the page, then press Continue."],
+    [new EngineRepeatError({ cause: new EngineRunError("x", 1, []) }),
+      "The speech-to-text engine failed the same way in two parts. Reload the page, then press Continue. If it happens again, try another file or link."],
+    [new EngineRunError("x", 1, []), "The speech-to-text engine stopped. Try again."],
+    [new ModelStoreError("quota", "x"), "There is not enough space on this device for the speech-to-text model."],
+    [new ModelStoreError("hash", "x"), damaged],
+    [new ModelStoreError("size", "x"), damaged],
+    [new ModelStoreError("storage", "x"), "The speech-to-text model could not be saved on this device. Use Continue to try again."],
+    [new ModelStoreError("http", "x"), "The download stopped. Use Continue; it goes on where it stopped."],
+  ];
+  for (const [i, [error, message]] of cases.entries()) {
+    assert.equal(messageFor(error, { transcript: true }), message, `case ${i}`);
+    assert.doesNotMatch(message, /voice|chapter/i, `case ${i}`);
+  }
+});

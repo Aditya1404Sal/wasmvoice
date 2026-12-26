@@ -38,6 +38,32 @@ const BOOK_DOWNLOAD_MESSAGES = {
   storage: "The voice model could not be saved on this device. Use Continue to try again.",
 };
 
+const ENGINE_MESSAGES = {
+  "engine-start": "The voice engine could not start. Reload the page, then press Continue.",
+  "engine-repeat": "The voice engine failed the same way in two chapters. Reload the page, then press Continue. If it happens again, choose another voice.",
+  "engine-run": "The voice engine stopped. Try again.",
+};
+// A transcript's model and engine messages: the same meaning, in words for speech to text.
+const TRANSCRIPT_DAMAGED = "The speech-to-text model file was damaged. Use Continue; it downloads again.";
+const TRANSCRIPT_MESSAGES = {
+  quota: "There is not enough space on this device for the speech-to-text model.",
+  hash: TRANSCRIPT_DAMAGED,
+  size: TRANSCRIPT_DAMAGED,
+  storage: "The speech-to-text model could not be saved on this device. Use Continue to try again.",
+  "engine-start": "The speech-to-text engine could not start. Reload the page, then press Continue.",
+  "engine-repeat": "The speech-to-text engine failed the same way in two parts. Reload the page, then press Continue. If it happens again, try another file or link.",
+  "engine-run": "The speech-to-text engine stopped. Try again.",
+};
+
+/** @returns {string | null} the key of a model download or engine error in the message tables */
+function keyOf(error) {
+  if (error instanceof ModelStoreError) return error.code;
+  if (error instanceof EngineStartError) return "engine-start";
+  if (error instanceof EngineRepeatError) return "engine-repeat";
+  if (error instanceof EngineRunError) return "engine-run";
+  return null;
+}
+
 const BROKEN_EPUB = "This EPUB file is damaged. The site cannot read it.";
 const BOOK_MESSAGES = {
   type: "The site reads EPUB, PDF and TXT files.",
@@ -62,19 +88,20 @@ export function dropFailuresLine(failures, total) {
   return `${failures.length} of ${total} files could not be read: ${failures.map((f) => `${f.name} (${reason(f.error)})`).join(", ")}`;
 }
 
-/** @param {any} error @param {{ book?: boolean }} [options] book: the message is shown in the book view @returns {string} one plain message */
-export function messageFor(error, { book = false } = {}) {
-  if (book && error instanceof ModelStoreError && BOOK_DOWNLOAD_MESSAGES[error.code]) return BOOK_DOWNLOAD_MESSAGES[error.code];
+/**
+ * @param {any} error @param {{ book?: boolean, transcript?: boolean }} [options] book: the message is shown in the book
+ * view; transcript: in the Transcribe tab, which has Continue too @returns {string} one plain message
+ */
+export function messageFor(error, { book = false, transcript = false } = {}) {
+  const key = keyOf(error);
+  if (transcript && TRANSCRIPT_MESSAGES[key]) return TRANSCRIPT_MESSAGES[key];
+  if ((book || transcript) && error instanceof ModelStoreError && BOOK_DOWNLOAD_MESSAGES[key]) return BOOK_DOWNLOAD_MESSAGES[key];
   if (error instanceof BookError && BOOK_MESSAGES[error.code]) return BOOK_MESSAGES[error.code];
   if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
   if (error instanceof VoiceError && VOICE_MESSAGES[error.code]) return VOICE_MESSAGES[error.code];
   // The helper's and the decoder's errors carry their plain message.
   if (error instanceof HelperError || error instanceof DecodeError) return error.message;
-  if (error instanceof EngineStartError) return "The voice engine could not start. Reload the page, then press Continue.";
-  if (error instanceof EngineRepeatError) {
-    return "The voice engine failed the same way in two chapters. Reload the page, then press Continue. If it happens again, choose another voice.";
-  }
-  if (error instanceof EngineRunError) return "The voice engine stopped. Try again.";
+  if (ENGINE_MESSAGES[key]) return ENGINE_MESSAGES[key];
   // A storage write that found the device full (a voice, a narration file).
   if (error?.name === "QuotaExceededError") return "There is not enough space on this device.";
   if (error?.message === M4B_TOO_LARGE) return "This audiobook is too large for one M4B file. Split the book into smaller files and add each one.";

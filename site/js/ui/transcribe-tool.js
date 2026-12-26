@@ -215,7 +215,7 @@ export function createTranscribeTool({
   try { saved = storage.getItem(LANGUAGE_KEY); } catch { /* storage blocked: no choice */ }
   language.value = saved && [...language.options].some((o) => o.value === saved) ? saved : "";
 
-  const textOf = (error) => (typeof error === "string" || error instanceof SpaceError ? String(error?.message ?? error) : messageFor(error, { book: true }));
+  const textOf = (error) => (typeof error === "string" || error instanceof SpaceError ? String(error?.message ?? error) : messageFor(error, { transcript: true }));
 
   /** The form's error first, else the reason of the transcript on view; Update yt-dlp goes with a yt-dlp failure. */
   function showStatus() {

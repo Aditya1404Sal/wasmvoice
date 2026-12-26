@@ -1,7 +1,8 @@
 // Stage 7: the Transcribe tab. A link with no helper opens the setup dialog, which sees a dev helper (helper.ts from the
 // repo with the fake yt-dlp, WASMVOICE_HELPER_DEV=1) start; a yt-dlp failure offers Update yt-dlp; a stored transcript
-// opens with its lines and downloads; a dropped fixture becomes a transcript through stand-in engine runs; a phone
-// sees one line. No model is downloaded: the dropped file's check serves a catalogue with a small site file as Whisper.
+// opens with its lines and downloads; a dropped fixture becomes a transcript through stand-in engine runs, and an
+// engine that cannot start pauses it; a phone sees one line. No model is downloaded: the dropped file's checks serve a
+// catalogue with a small site file as Whisper.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -9,7 +10,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { clearWidth, closeIntro, js, mark, poll, sleep } from "./helpers.mjs";
-import { FILE_ENGINE, REAL_ENGINE } from "./engine-failures.mjs";
+import { FAKE_ENGINE, FILE_ENGINE, REAL_ENGINE } from "./engine-failures.mjs";
 import { ANDROID_UA, ANDROID_METADATA } from "./stage-2-jobs.mjs";
 import { measure } from "./stage-5-look.mjs";
 import { PHONE, setWidth } from "./stage-5-phone.mjs";
@@ -24,6 +25,7 @@ const TITLE = "A fake title — ॐ, 50% & more";
 const FAIL_LINE = "yt-dlp could not get this video: ERROR: [fake] fail: This video is not available";
 const PHONE_LINE = "Transcribe needs a computer for now.";
 const LANGUAGE_KEY = "wasmvoice.transcribeLanguage";
+const CANNOT_START = "The speech-to-text engine could not start. Reload the page, then press Continue.";
 const DIALOG = [
   "Get YouTube links on this computer",
   "A small helper on this computer downloads the audio with yt-dlp, through your own internet connection. Nothing goes through a wasmvoice server.",
@@ -159,6 +161,15 @@ async function smallModels(page) {
     await page.send("Fetch.disable");
   };
 }
+
+/** The 6 s tone fixture, as base64. */
+const toneFixture = () => readFileSync(new URL("../fixtures/transcribe/tone.wav", import.meta.url)).toString("base64");
+
+/** Page code: removes the small stand-in Whisper that a dropped file's check stored. */
+const REMOVE_STAND_IN = `(async () => {
+  const { createOpfsStorage } = await import("/js/store/opfs.js");
+  await (await createOpfsStorage()).remove("models/whisper-large-v3-q8");
+})()`;
 
 /** Page code: drops the file (base64 bytes) on the tab's drop area, as a person drags it from the desktop. */
 const dropFile = (name, type, base64) => `(() => {
@@ -303,7 +314,7 @@ export const tabChecks = [
     name: "a dropped fixture file becomes a transcript on the shelf",
     timeout: 3 * 60_000,
     async run({ page, site, assert, log }) {
-      const fixture = readFileSync(new URL("../fixtures/transcribe/tone.wav", import.meta.url)).toString("base64");
+      const fixture = toneFixture();
       await openTab(page, site);
       await page.eval(`localStorage.removeItem(${js(LANGUAGE_KEY)})`);
       const realCatalogue = await smallModels(page);
@@ -335,12 +346,33 @@ export const tabChecks = [
         await realCatalogue();
       }
       // The small stand-in model goes, and the language choice stays.
-      await page.eval(`(async () => {
-        const { createOpfsStorage } = await import("/js/store/opfs.js");
-        await (await createOpfsStorage()).remove("models/whisper-large-v3-q8");
-      })()`);
+      await page.eval(REMOVE_STAND_IN);
       await openTab(page, site);
       assert.equal(await page.eval(`document.getElementById("transcribe-language").value`), "en");
+      await removeTranscripts(page, "tone.wav");
+    },
+  },
+  {
+    name: "an engine that cannot start pauses the transcript, in words for speech to text",
+    timeout: 3 * 60_000,
+    async run({ page, site, assert }) {
+      const realCatalogue = await smallModels(page);
+      try {
+        await openTab(page, site);
+        await page.eval(FAKE_ENGINE([{ type: "error", message: '{"reason":"out of memory"}', status: null, logTail: [] }]));
+        await page.eval(dropFile("tone.wav", "audio/wav", toneFixture()));
+        await page.waitFor(`document.getElementById("transcribe-input").textContent === "tone.wav"`, { timeout: 5_000, what: "the dropped file" });
+        await page.choose("#transcribe-language", "en");
+        await page.click("#transcribe-start");
+        await page.waitFor(`/^paused/.test(${stateOf("tone.wav")})`, { timeout: 120_000, what: "tone.wav: paused" });
+        await page.waitFor(`document.getElementById("transcribe-status").textContent === ${js(CANNOT_START)}`,
+          { timeout: 10_000, what: "the could-not-start message of a transcript" });
+        assert.equal(await page.eval(visible("transcribe-continue")), true, "Continue is shown");
+      } finally {
+        await page.eval(REAL_ENGINE);
+        await realCatalogue();
+      }
+      await page.eval(REMOVE_STAND_IN);
       await removeTranscripts(page, "tone.wav");
     },
   },
