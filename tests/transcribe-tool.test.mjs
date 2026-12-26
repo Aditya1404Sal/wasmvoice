@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
+import { abortError } from "../site/js/abort.js";
 import { HelperError } from "../site/js/transcribe/helper-client.js";
 import { canStart, createTranscribeTool, progressLine, transcriptSpace } from "../site/js/ui/transcribe-tool.js";
 
@@ -269,4 +270,29 @@ test("the console gets a transcript's error with its code and helper line", asyn
   assert.deepEqual(calls, [["wasmvoice transcribe:", {
     id: item.id, code: "yt-dlp", line: "ERROR: x", message: "yt-dlp could not get this video: ERROR: x",
   }, error]]);
+});
+
+test("Get says it gets the video's details, and Cancel stops the request", async () => {
+  let signal;
+  const helper = {
+    helperStatus: async () => ({ ok: true, ytDlp: "2026.12.01" }),
+    fetchLinkAudio: (url, options) => new Promise((_, reject) => {
+      signal = options.signal;
+      signal.addEventListener("abort", () => reject(abortError()));
+    }),
+    updateYtDlp: async () => ({ ytDlp: "2026.12.02" }),
+  };
+  const { $, onlyItem } = tab({ helper });
+  $("transcribe-link").value = "https://youtu.be/abc";
+  $("transcribe-link").listeners.input();
+  const getting = $("transcribe-get").onclick();
+  await until(() => $("transcribe-status").textContent === "Getting the video's details." && !$("transcribe-cancel").hidden, "the status and Cancel");
+  $("transcribe-cancel").onclick();
+  await getting;
+  assert.equal($("transcribe-status").textContent, "");
+  assert.equal($("transcribe-cancel").hidden, true);
+  assert.equal($("transcribe-link").value, "https://youtu.be/abc");
+  assert.equal($("transcribe-get").disabled, false);
+  assert.equal(await onlyItem(), undefined);
+  assert.equal(signal.aborted, true);
 });

@@ -156,6 +156,7 @@ export function createTranscribeTool({
   const form = $("transcribe-form");
   const link = /** @type {HTMLInputElement} */ ($("transcribe-link"));
   const get = $("transcribe-get");
+  const cancel = $("transcribe-cancel");
   const fileInput = /** @type {HTMLInputElement} */ ($("transcribe-file"));
   const drop = $("transcribe-drop");
   const language = /** @type {HTMLSelectElement} */ ($("transcribe-language"));
@@ -197,6 +198,8 @@ export function createTranscribeTool({
   /** @type {string | null} a link transcript (its audio came with Get) that waits for Start */
   let pendingId = null;
   let getting = false;
+  /** @type {AbortController | null} set while Get waits for the helper's answer (until the title) */
+  let asking = null;
   let starting = false;
   /** @type {unknown} an error of the form (no transcript yet), shown until the next action */
   let formError = null;
@@ -220,8 +223,9 @@ export function createTranscribeTool({
   /** The form's error first, else the reason of the transcript on view; Update yt-dlp goes with a yt-dlp failure. */
   function showStatus() {
     const error = formError ?? (current && (errors.get(current.id) ?? (current.state !== "ready" ? current.error : null))) ?? null;
-    status.textContent = error ? textOf(error) : "";
+    status.textContent = error ? textOf(error) : asking ? "Getting the video's details." : "";
     status.classList.toggle("error", !!error);
+    cancel.hidden = !asking;
     update.hidden = !(error instanceof HelperError && error.code === "yt-dlp" && failedLink);
   }
 
@@ -407,12 +411,13 @@ export function createTranscribeTool({
     getting = true;
     failedLink = null;
     formError = null;
+    const controller = new AbortController();
+    asking = controller;
     showStatus();
     renderForm();
     let id = into?.id ?? null;
-    const controller = new AbortController();
     try {
-      if (!(await helper.helperStatus()).ok) await dialog.waitForHelper();
+      if (!(await helper.helperStatus(controller.signal)).ok) await dialog.waitForHelper();
       const audio = await helper.fetchLinkAudio(url, {
         signal: controller.signal,
         onBytes: (bytes) => {
@@ -421,6 +426,8 @@ export function createTranscribeTool({
           if (id === current?.id) drawProgress();
         },
       });
+      asking = null;
+      showStatus();
       const name = audio.title || url;
       if (into) {
         await shelf.update(id, (latest) => ({ source: { ...latest.source, seconds: audio.seconds }, error: undefined }));
@@ -450,6 +457,8 @@ export function createTranscribeTool({
       return null;
     } finally {
       getting = false;
+      asking = null;
+      showStatus();
       if (id) {
         downloads.delete(id);
         live.delete(id);
@@ -568,6 +577,7 @@ export function createTranscribeTool({
   link.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !get.disabled) get.click();
   });
+  cancel.onclick = () => asking?.abort();
   get.onclick = () => getLink(link.value.trim()).catch(showFormError);
   language.onchange = () => {
     try { storage.setItem(LANGUAGE_KEY, language.value); } catch { /* kept for this visit */ }
