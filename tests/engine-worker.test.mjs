@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createFakeEngine } from "./helpers/fake-engine.mjs";
+import { missingFileMessage } from "../site/js/engine/run-controller.js";
 
 const posted = [];
 globalThis.WorkerNavigator = class {};
@@ -41,4 +42,10 @@ test("a single run that throws an exit keeps its status and message", async () =
   const exit = { name: "ExitStatus", message: "Program terminated with exit(3)", status: 3 };
   const messages = await runWith(fakeModule({ throwValue: exit }), { collect: ["/out.wav"] });
   assert.deepEqual(messages.at(-1), { type: "error", message: "Program terminated with exit(3)", status: 3, logTail: [] });
+});
+
+test("a collected file that the engine did not write fails the run with its path", async () => {
+  const messages = await runWith(fakeModule(), { collect: ["/out/segments.json"] });
+  assert.equal(missingFileMessage("/out/segments.json"), "engine did not write /out/segments.json");
+  assert.deepEqual(messages.at(-1), { type: "error", message: missingFileMessage("/out/segments.json"), status: 0, logTail: [] });
 });

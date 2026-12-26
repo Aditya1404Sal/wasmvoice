@@ -47,7 +47,7 @@ self.onmessage = async ({ data }) => {
   let controller = null;
   try {
     controller = await import("./run-controller.js");
-    const { runBatch, EngineRunError, messageOf, thrownStatus } = controller;
+    const { runBatch, EngineRunError, messageOf, thrownStatus, missingFileMessage } = controller;
 
     // No message before the engine exists: the page reads an error without one as an engine that could not start.
     const t0 = performance.now();
@@ -88,7 +88,7 @@ self.onmessage = async ({ data }) => {
       try {
         return { path, bytes: own(module.FS.readFile(path)) };
       } catch {
-        throw new EngineRunError(`engine did not write ${path}`, status, tail);
+        throw new EngineRunError(missingFileMessage(path), status, tail);
       }
     });
     self.postMessage({ type: "done", wallMs: [], initMs, mountMs, files }, files.map((f) => f.bytes.buffer));

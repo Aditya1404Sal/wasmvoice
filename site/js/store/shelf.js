@@ -10,13 +10,15 @@ import { stripMarks, wholeMarks } from "../text/marks.js";
  *   seconds: number | null, measuredSpeed?: number, createdAt: string, text?: string,
  *   author?: string, cover?: string | null, textLength?: number, chapters?: ShelfChapter[],
  *   position?: { chapter: number, seconds: number }, source?: TranscriptSource, separate?: boolean,
- *   parts?: TranscriptPart[] | null }} ShelfItem
+ *   parts?: TranscriptPart[] | null, error?: string }} ShelfItem
+ *   `error`: why a transcript failed before its audio was cut into parts
  * @typedef {{ title: string, chunks: number, done: number, segments: number,
  *   state: "waiting" | "converting" | "ready" | "failed", seconds: number | null, error?: string }} ShelfChapter
  *   `error`: a failed chapter's reason, the engine's message and its last log line
  * @typedef {{ type: "file" | "link", name: string, url?: string }} TranscriptSource
- * @typedef {{ state: "waiting" | "converting" | "ready" | "failed", error?: string }} TranscriptPart
- *   A transcript's `parts` is null until the job has cut the audio; a part's states and `error` are a chapter's.
+ * @typedef {{ start: number, seconds: number, state: "waiting" | "converting" | "ready" | "failed", error?: string }} TranscriptPart
+ *   A transcript's `parts` is null until the job has cut the audio; `start` counts seconds from the file's start;
+ *   a part's states and `error` are a chapter's.
  */
 
 const TITLE_LENGTH = 40;

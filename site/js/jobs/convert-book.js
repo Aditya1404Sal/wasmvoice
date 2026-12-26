@@ -4,7 +4,7 @@ import { supportsLanguage, chunkCharsFor, charsPerSecond } from "../catalogue/ca
 import { splitIntoChunks } from "../text/chunker.js";
 import { speechText } from "../text/speech-text.js";
 import { planRuns } from "../engine/run-plan.js";
-import { EngineRunError, EngineStartError, EngineRepeatError } from "../engine/run-controller.js";
+import { EngineRunError, EngineStartError, EngineRepeatError, reasonOf } from "../engine/run-controller.js";
 import { engineUrlFor } from "../config.js";
 import { wavSeconds } from "../audio/wav.js";
 import { BookError } from "../books/book.js";
@@ -69,9 +69,6 @@ export function bookPercent(item) {
 }
 
 const withDone = (item, index, done) => ({ chapters: item.chapters.map((c, i) => (i === index ? { ...c, done } : c)) });
-
-/** A failed chapter's reason: the engine's message and its last log line. */
-const reasonOf = (error) => [error.message, error.logTail?.at(-1)].filter(Boolean).join("\n");
 
 /**
  * Converts the chapters that are not ready and not failed, in order. A checkpoint (`done`, `segments`) is saved

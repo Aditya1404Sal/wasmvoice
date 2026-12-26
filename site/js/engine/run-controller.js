@@ -35,6 +35,12 @@ export class EngineRepeatError extends Error {
   }
 }
 
+/** The worker's message for a collected file that the engine did not write. @param {string} path */
+export const missingFileMessage = (path) => `engine did not write ${path}`;
+
+/** A failed chapter's or part's reason: the engine's message and its last log line. @param {EngineRunError} error */
+export const reasonOf = (error) => [error.message, error.logTail?.at(-1)].filter(Boolean).join("\n");
+
 /**
  * A readable message for anything thrown, never "[object Object]".
  * @param {unknown} error @returns {string}
