@@ -227,7 +227,7 @@ Deno.test("the link reaches yt-dlp as one argument after --", () =>
     const runs = await calls();
     assert.equal(runs.length, 2);
     for (const args of runs) assert.deepEqual(args.slice(-2), ["--", link]);
-    assert.deepEqual(runs[0], ["--ignore-config", "--no-playlist", "--js-runtimes", "deno:/fake/bin/deno", "-J", "--", link]);
+    assert.deepEqual(runs[0], ["--ignore-config", "--no-playlist", "--js-runtimes", "deno:/fake/bin/deno", "-J", "--flat-playlist", "--", link]);
     assert.deepEqual(runs[1], ytDlpArgs(link, "/fake/bin/deno"));
     assert.equal(await exists(canary), false);
   }));
@@ -251,23 +251,32 @@ Deno.test("a playlist link is refused and downloads nothing", () =>
     const runs = await calls();
     assert.equal(runs.length, 1);
     assert.ok(runs[0].includes("-J"));
+    assert.ok(runs[0].includes("--flat-playlist"));
     assert.equal(runs.filter((args) => args.includes("-o")).length, 0);
   }));
 
-Deno.test("update runs yt-dlp -U at start and then at most once in 24 hours", async () => {
+Deno.test("the start-up update runs yt-dlp -U at most once in 24 hours; the page update runs within the day, but not twice in 10 minutes", async () => {
   const updates = (runs: string[][]) => runs.filter((args) => args.includes("-U")).length;
+  // No stamp: the start-up update runs, and the page update right after it is the first of the page, so it runs too.
   await withHelper(async ({ base, calls }) => {
+    while (updates(await calls()) === 0) await new Promise((r) => setTimeout(r, 20));
     const r = await post(base, "/update", {});
     assert.equal(r.status, 200);
     assert.deepEqual(await r.json(), { ytDlp: "2099.01.01" });
+    assert.equal(updates(await calls()), 2);
+    const again = await post(base, "/update", {});
+    await again.body?.cancel();
+    assert.equal(updates(await calls()), 2, "a second page update within 10 minutes ran yt-dlp");
+  }, { updatedAt: null });
+  // A stamp from a minute ago: the start-up update does nothing, the page update runs once.
+  await withHelper(async ({ base, calls }) => {
+    assert.equal(updates(await calls()), 0);
+    const r = await post(base, "/update", {});
+    assert.deepEqual(await r.json(), { ytDlp: "2099.01.01" });
+    assert.equal(updates(await calls()), 1);
     const again = await post(base, "/update", {});
     await again.body?.cancel();
     assert.equal(updates(await calls()), 1);
-  }, { updatedAt: null });
-  await withHelper(async ({ base, calls }) => {
-    const r = await post(base, "/update", {});
-    assert.deepEqual(await r.json(), { ytDlp: "2099.01.01" });
-    assert.equal(updates(await calls()), 0);
   }, { updatedAt: Date.now() - 60_000 });
   await withHelper(async ({ calls }) => {
     // The day has passed, so the start updates by itself.
