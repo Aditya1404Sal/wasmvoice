@@ -7,7 +7,7 @@ The helper is one TypeScript file, [helper.ts](helper.ts), that [Deno](https://d
 ## Install
 
 ```sh
-curl -fsSL https://github.com/Aditya1404Sal/wasmvoice/releases/download/helper-v1/install.sh | sh
+curl -fsSL https://github.com/Aditya1404Sal/wasmvoice/releases/download/helper-v2/install.sh | sh
 ```
 
 [install.sh](install.sh) needs no admin password, and it refuses to run with `sudo`. It needs `curl`, `unzip` and `shasum` or `sha256sum`. It works on Mac and Linux, x86_64 and arm64. It installs these in `~/.wasmvoice-helper`:

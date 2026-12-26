@@ -1,6 +1,6 @@
 #!/bin/sh
 # A stand-in for yt-dlp in the helper tests: it logs each call (arguments split by \037) to $WASMVOICE_FAKE_LOG and
-# acts by the link's last path part (live, playlist, fail, slow, nobytes, half, endless; else a normal video).
+# acts by the link's last path part (live, playlist, fail, slow, hang, nobytes, half, endless; else a normal video).
 { for a in "$@"; do printf '%s\037' "$a"; done; printf '\n'; } >>"${WASMVOICE_FAKE_LOG:?}"
 
 info=0 link= after=0
@@ -20,6 +20,7 @@ esac
 
 if [ "$info" = 1 ]; then
   [ "${link##*/}" = slow ] && sleep 1
+  [ "${link##*/}" = hang ] && exec sleep 30
   if [ "${link##*/}" = playlist ]; then
     echo '{"_type":"playlist","title":"A fake playlist","entries":[{"title":"one"},{"title":"two"}]}'
     exit 0

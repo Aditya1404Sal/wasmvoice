@@ -8,6 +8,7 @@ const DEV_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/;
 const AUDIO = "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio";
 const DAY_MS = 24 * 3600_000;
 const PAGE_UPDATE_GAP_MS = 10 * 60_000;
+const INFO_TIMEOUT_MS = 120_000;
 const EXPOSED = "X-Title, X-Duration, X-Bytes";
 
 export interface Config {
@@ -21,6 +22,8 @@ export interface Config {
   home: string;
   ytDlp: string;
   deno: string;
+  /** the limit of the details step (yt-dlp -J); the tests shorten it */
+  infoTimeoutMs?: number;
 }
 
 export function configFromEnv(env: (name: string) => string | undefined = (name) => Deno.env.get(name)): Config {
@@ -35,14 +38,24 @@ export function configFromEnv(env: (name: string) => string | undefined = (name)
   };
 }
 
-/** A 403 with no body unless the request comes from an allowed page to 127.0.0.1 or localhost on our port. */
+/**
+ * A 403 with no body unless the request comes from an allowed page to 127.0.0.1 or localhost on our port.
+ * A local page that dev mode does not allow gets a readable 403, so it can tell the person why.
+ */
 export function checkRequest(req: Request, allow: Pick<Config, "port" | "dev"> = { port: PORT, dev: false }): Response | null {
   const host = req.headers.get("host")?.toLowerCase();
   const origin = req.headers.get("origin") ?? "";
   // The Host check stops DNS rebinding: a page on another name that points at 127.0.0.1.
   const hostOk = host === `127.0.0.1:${allow.port}` || host === `localhost:${allow.port}`;
   const originOk = SITES.includes(origin) || (allow.dev && DEV_ORIGIN.test(origin));
-  return hostOk && originOk ? null : new Response(null, { status: 403 });
+  if (hostOk && originOk) return null;
+  if (hostOk && !allow.dev && DEV_ORIGIN.test(origin)) {
+    return new Response(JSON.stringify({ error: "refused" }), {
+      status: 403,
+      headers: { "Access-Control-Allow-Origin": origin, Vary: "Origin", "Content-Type": "application/json" },
+    });
+  }
+  return new Response(null, { status: 403 });
 }
 
 const common = (deno: string) => ["--ignore-config", "--no-playlist", "--js-runtimes", `deno:${deno}`];
@@ -92,10 +105,10 @@ async function tail(stream: ReadableStream<Uint8Array>, keep = 8192): Promise<st
   return text;
 }
 
-/** Runs a program to its end, never through a shell. */
-async function run(program: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+/** Runs a program to its end, never through a shell; an abort of `signal` ends it. */
+async function run(program: string, args: string[], signal?: AbortSignal): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   try {
-    const out = await new Deno.Command(program, { args, stdin: "null", stdout: "piped", stderr: "piped" }).output();
+    const out = await new Deno.Command(program, { args, stdin: "null", stdout: "piped", stderr: "piped", signal }).output();
     const text = new TextDecoder();
     return { ok: out.success, stdout: text.decode(out.stdout), stderr: text.decode(out.stderr) };
   } catch (e) {
@@ -156,7 +169,11 @@ export function startHelper(config: Config) {
     try {
       // A yt-dlp -U may be replacing the program.
       await state.updating;
-      const info = await run(config.ytDlp, infoArgs(url, config.deno));
+      // The details step ends with the page, or at its limit.
+      const limit = AbortSignal.timeout(config.infoTimeoutMs ?? INFO_TIMEOUT_MS);
+      const info = await run(config.ytDlp, infoArgs(url, config.deno), AbortSignal.any([req.signal, limit]));
+      if (req.signal.aborted) return new Response(null, { status: 499 });
+      if (limit.aborted) return json(502, { error: "yt-dlp", line: "timed out after 2 minutes" }, cors);
       let facts: { _type?: string; title?: string; duration?: number; is_live?: boolean; formats?: Format[] };
       try {
         if (!info.ok) throw new Error();
@@ -179,7 +196,7 @@ export function startHelper(config: Config) {
       const bytes = format?.filesize ?? format?.filesize_approx;
       if (Number.isFinite(bytes)) headers["X-Bytes"] = String(Math.round(bytes!));
 
-      const response = await stream(url, headers, cors);
+      const response = await stream(url, headers, cors, req.signal);
       streaming = response.status === 200;
       return response;
     } finally {
@@ -188,7 +205,7 @@ export function startHelper(config: Config) {
   }
 
   /** Streams yt-dlp's stdout as the body once its first bytes come; a failure before them is a 502. */
-  async function stream(url: string, headers: Record<string, string>, cors: Record<string, string>): Promise<Response> {
+  async function stream(url: string, headers: Record<string, string>, cors: Record<string, string>, gone: AbortSignal): Promise<Response> {
     let child: Deno.ChildProcess;
     try {
       child = new Deno.Command(config.ytDlp, { args: ytDlpArgs(url, config.deno), stdin: "null", stdout: "piped", stderr: "piped" }).spawn();
@@ -198,7 +215,10 @@ export function startHelper(config: Config) {
     const errors = tail(child.stderr);
     const reader = child.stdout.getReader();
     const ended = () => Promise.all([child.status, errors]);
-    const first = await reader.read();
+    // A page that goes away before the first bytes ends the child; after them, the body's cancel does.
+    const stop = () => { try { child.kill("SIGTERM"); } catch { /* it has ended */ } };
+    gone.addEventListener("abort", stop, { once: true });
+    const first = await reader.read().finally(() => gone.removeEventListener("abort", stop));
     if (first.done) {
       const [, err] = await ended();
       return json(502, { error: "yt-dlp", line: lastLine(err) }, cors);
@@ -252,7 +272,7 @@ export function startHelper(config: Config) {
       });
     }
     const route = `${req.method} ${new URL(req.url).pathname}`;
-    if (route === "GET /status") return json(200, { name: "wasmvoice-helper", version: 1, ytDlp: await version() }, cors);
+    if (route === "GET /status") return json(200, { name: "wasmvoice-helper", version: 2, ytDlp: await version() }, cors);
     if (route === "POST /audio") return await audio(req, cors);
     if (route === "POST /update") {
       await guarded(updateForPage);

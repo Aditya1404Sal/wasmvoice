@@ -7,7 +7,9 @@ const NAME = "wasmvoice-helper";
 /** One status request may hang (a helper that starts, Chrome's question); the next poll asks again. */
 const STATUS_TIMEOUT_MS = 5000;
 const STOPPED = "The download stopped. Check that the helper runs, then try again.";
+export const REFUSED = "The helper did not accept this page. Install it again with the line in the dialog.";
 const MESSAGES = {
+  refused: REFUSED,
   missing: STOPPED,
   stopped: STOPPED,
   live: "Live videos cannot be downloaded.",
@@ -19,7 +21,7 @@ const ANSWERS = new Set(["live", "playlist", "link", "busy", "yt-dlp"]);
 
 export class HelperError extends Error {
   /**
-   * @param {"missing" | "live" | "playlist" | "link" | "busy" | "yt-dlp" | "stopped"} code
+   * @param {"missing" | "refused" | "live" | "playlist" | "link" | "busy" | "yt-dlp" | "stopped"} code
    * @param {string} [line] yt-dlp's last line, for "yt-dlp"
    */
   constructor(code, line) {
@@ -33,13 +35,18 @@ export class HelperError extends Error {
 /**
  * @param {AbortSignal} [signal]
  * @param {{ base?: string, timeoutMs?: number }} [options] `base`: the helper's address (tests)
- * @returns {Promise<{ ok: true, ytDlp: string } | { ok: false }>} no helper, or none that answers in time, is `{ ok: false }`
+ * @returns {Promise<{ ok: true, ytDlp: string } | { ok: false, refused?: true }>} no helper, or none that answers in time, is
+ *   `{ ok: false }`; a helper that refuses this page says `refused`
  */
 export async function helperStatus(signal, { base = HELPER, timeoutMs = STATUS_TIMEOUT_MS } = {}) {
   if (signal?.aborted) throw abortError();
   const stop = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]);
   try {
     const response = await fetch(`${base}/status`, { signal: stop });
+    if (response.status === 403) {
+      const refusal = await response.json().catch(() => null);
+      return refusal?.error === "refused" ? { ok: false, refused: true } : { ok: false };
+    }
     const body = response.ok ? await response.json() : null;
     return body?.name === NAME ? { ok: true, ytDlp: String(body.ytDlp ?? "") } : { ok: false };
   } catch {
@@ -70,6 +77,7 @@ export async function fetchLinkAudio(url, { signal, onBytes, base = HELPER } = {
     if (signal?.aborted) throw abortError();
     throw new HelperError("missing");
   }
+  if (response.status === 403) throw new HelperError("refused");
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const code = ANSWERS.has(body?.error) ? body.error : "missing";

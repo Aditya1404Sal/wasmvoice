@@ -4,6 +4,7 @@ import { helperStatus } from "../transcribe/helper-client.js";
 
 const $ = (id) => document.getElementById(id);
 const WAITING = "Waiting for the helper.";
+const REFUSED = "REFUSED";
 const READY = "The helper is ready.";
 const POLL_MS = 2000;
 
@@ -46,6 +47,7 @@ export function createHelperDialog({ status = helperStatus, pollMs = POLL_MS } =
               resolve(answer);
               return;
             }
+            line.textContent = answer.refused ? REFUSED : WAITING;
             await wait();
           }
         })();

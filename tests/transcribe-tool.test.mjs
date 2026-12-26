@@ -5,6 +5,7 @@ import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import { abortError } from "../site/js/abort.js";
 import { HelperError } from "../site/js/transcribe/helper-client.js";
+import { createHelperDialog } from "../site/js/ui/helper-dialog.js";
 import { canStart, createTranscribeTool, progressLine, transcriptSpace } from "../site/js/ui/transcribe-tool.js";
 
 test("Start waits for a language and a file or link", () => {
@@ -76,6 +77,7 @@ class El {
   get value() { return this._value; }
   set value(v) { this._value = this.options.length === 0 || this.options.some((o) => o.value === v) ? v : ""; }
   addEventListener(type, handler) { this.listeners[type] = handler; }
+  removeEventListener() {}
   removeAttribute() {}
   contains() { return false; }
   click() {}
@@ -295,4 +297,16 @@ test("Get says it gets the video's details, and Cancel stops the request", async
   assert.equal($("transcribe-get").disabled, false);
   assert.equal(await onlyItem(), undefined);
   assert.equal(signal.aborted, true);
+});
+
+test("the dialog says when the helper refuses the page, and waits on", async () => {
+  const { $ } = tab();
+  const answers = [{ ok: false, refused: true }, { ok: false, refused: true }, { ok: true, ytDlp: "x" }];
+  const seen = [];
+  const status = async () => { seen.push($("helper-status").textContent); return answers.shift(); };
+  const dialog = createHelperDialog({ status, pollMs: 5 });
+  const answer = await dialog.waitForHelper();
+  assert.deepEqual(answer, { ok: true, ytDlp: "x" });
+  assert.deepEqual(seen.slice(1), ["REFUSED", "REFUSED"]);
+  assert.equal($("helper-status").textContent, "The helper is ready.");
 });

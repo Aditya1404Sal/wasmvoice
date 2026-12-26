@@ -34,13 +34,13 @@ const MiB = 1024 * 1024;
 type Helper = { port: number; base: string; home: string; calls: () => Promise<string[][]> };
 
 /** Starts the helper with the fake yt-dlp in a fresh folder; `updatedAt` is the time of the last yt-dlp -U. */
-async function withHelper(run: (h: Helper) => Promise<void>, { updatedAt = Date.now() as number | null, selfUpdate = true } = {}) {
+async function withHelper(run: (h: Helper) => Promise<void>, { updatedAt = Date.now() as number | null, selfUpdate = true, infoTimeoutMs = undefined as number | undefined } = {}) {
   const home = await Deno.makeTempDir({ prefix: "wasmvoice-helper-test-" });
   const log = `${home}/calls.log`;
   await Deno.writeTextFile(log, "");
   if (updatedAt !== null) await Deno.writeTextFile(`${home}/updated-at`, String(updatedAt));
   Deno.env.set("WASMVOICE_FAKE_LOG", log);
-  const helper = startHelper({ port: 0, dev: false, selfUpdate, ytDlp: FAKE, deno: "/fake/bin/deno", home });
+  const helper = startHelper({ port: 0, dev: false, selfUpdate, ytDlp: FAKE, deno: "/fake/bin/deno", home, infoTimeoutMs });
   const calls = async () =>
     (await Deno.readTextFile(log)).split("\n").filter(Boolean).map((line) => line.split("\x1f").slice(0, -1));
   try {
@@ -77,7 +77,7 @@ const rawRequest = (method: string, path: string, host: string, body = "") =>
 Deno.test("requests from other origins or hosts get 403 and start no yt-dlp", () =>
   withHelper(async ({ port, base, calls }) => {
     const link = JSON.stringify({ url: "https://www.youtube.com/watch?v=x" });
-    for (const origin of ["https://example.com", "http://127.0.0.1:8000", "null", "https://wasmvoice.com.evil.test"]) {
+    for (const origin of ["https://example.com", "null", "https://wasmvoice.com.evil.test"]) {
       const status = await fetch(base + "/status", { headers: { origin } });
       assert.equal(status.status, 403, origin);
       assert.equal(await status.text(), "");
@@ -99,6 +99,28 @@ Deno.test("requests from other origins or hosts get 403 and start no yt-dlp", ()
     assert.deepEqual(await calls(), []);
   }));
 
+Deno.test("a local page that the helper refuses can read why; other sites cannot", () =>
+  withHelper(async ({ port, base, calls }) => {
+    const local = "http://127.0.0.1:8000";
+    const status = await fetch(base + "/status", { headers: { origin: local } });
+    assert.equal(status.status, 403);
+    assert.equal(status.headers.get("access-control-allow-origin"), local);
+    assert.equal(status.headers.get("vary"), "Origin");
+    assert.deepEqual(await status.json(), { error: "refused" });
+    const audio = await post(base, "/audio", { url: "https://www.youtube.com/watch?v=x" }, local);
+    assert.equal(audio.status, 403);
+    await audio.body?.cancel();
+    for (const origin of ["https://example.com", "null", "https://wasmvoice.com.evil.test"]) {
+      const other = await fetch(base + "/status", { headers: { origin } });
+      assert.equal(other.status, 403, origin);
+      assert.equal(other.headers.get("access-control-allow-origin"), null, origin);
+      assert.equal(await other.text(), "", origin);
+    }
+    const badHost = await rawStatus(port, rawRequest("GET", "/status", "evil.test:47821").replace(SITE, local));
+    assert.equal(badHost, 403);
+    assert.deepEqual(await calls(), []);
+  }));
+
 Deno.test("status answers wasmvoice.com with CORS", () =>
   withHelper(async ({ port, base }) => {
     const preflight = await fetch(base + "/status", {
@@ -117,7 +139,7 @@ Deno.test("status answers wasmvoice.com with CORS", () =>
     assert.equal(status.status, 200);
     assert.equal(status.headers.get("access-control-allow-origin"), "https://test.wasmvoice.com");
     assert.equal(status.headers.get("vary"), "Origin");
-    assert.deepEqual(await status.json(), { name: "wasmvoice-helper", version: 1, ytDlp: "2099.01.01" });
+    assert.deepEqual(await status.json(), { name: "wasmvoice-helper", version: 2, ytDlp: "2099.01.01" });
     // localhost is the same computer, so it passes the Host check too.
     assert.equal(await rawStatus(port, rawRequest("GET", "/status", `localhost:${port}`)), 200);
   }));
@@ -192,6 +214,35 @@ Deno.test("a page that stops reading stops yt-dlp and frees the helper", () =>
     const reader = r.body!.getReader();
     await reader.read();
     await reader.cancel();
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const next = await post(base, "/audio", { url: "https://www.youtube.com/watch?v=next" });
+      await next.body?.cancel();
+      if (next.status === 200) break;
+      assert.equal(next.status, 409);
+      assert.ok(Date.now() < deadline, "the helper stayed busy");
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }));
+
+Deno.test("a details step past its limit is a yt-dlp failure that names it, and frees the helper", () =>
+  withHelper(async ({ base }) => {
+    const r = await post(base, "/audio", { url: "https://www.youtube.com/hang" });
+    assert.equal(r.status, 502);
+    assert.deepEqual(await r.json(), { error: "yt-dlp", line: "timed out after 2 minutes" });
+    const next = await post(base, "/audio", { url: "https://www.youtube.com/watch?v=next" });
+    assert.equal(next.status, 200);
+    await next.body?.cancel();
+  }, { infoTimeoutMs: 300 }));
+
+Deno.test("a page that goes away during the details step stops yt-dlp and frees the helper", () =>
+  withHelper(async ({ base }) => {
+    const gone = new AbortController();
+    setTimeout(() => gone.abort(), 200);
+    await fetch(base + "/audio", {
+      method: "POST", headers: { origin: SITE, "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://www.youtube.com/hang" }), signal: gone.signal,
+    }).then((r) => r.body?.cancel(), () => {});
     const deadline = Date.now() + 5000;
     for (;;) {
       const next = await post(base, "/audio", { url: "https://www.youtube.com/watch?v=next" });

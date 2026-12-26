@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { createFakeStorage } from "./helpers/fake-storage.mjs";
 import { createShelf } from "../site/js/store/shelf.js";
 import {
-  HELPER, HelperError, helperStatus, fetchLinkAudio, updateYtDlp, storeLinkAudio,
+  HELPER, REFUSED, HelperError, helperStatus, fetchLinkAudio, updateYtDlp, storeLinkAudio,
 } from "../site/js/transcribe/helper-client.js";
 
 const STOPPED = "The download stopped. Check that the helper runs, then try again.";
@@ -176,5 +176,23 @@ test("Update yt-dlp posts /update and answers the version", async () => {
     assert.deepEqual(seen, ["POST /update"]);
   } finally {
     await helper.close();
+  }
+});
+
+test("a helper that refuses the page: the status says so, and the audio is HelperError refused", async () => {
+  const refuse = (req, res) => json(res, 403, { error: "refused" });
+  const { base, close } = await fakeHelper(refuse);
+  try {
+    assert.deepEqual(await helperStatus(undefined, { base }), { ok: false, refused: true });
+    await assert.rejects(fetchLinkAudio("https://youtu.be/abc", { base }), (e) =>
+      e instanceof HelperError && e.code === "refused" && e.message === REFUSED);
+  } finally {
+    await close();
+  }
+  const bare = await fakeHelper((req, res) => { res.writeHead(403); res.end(); });
+  try {
+    assert.deepEqual(await helperStatus(undefined, { base: bare.base }), { ok: false });
+  } finally {
+    await bare.close();
   }
 });

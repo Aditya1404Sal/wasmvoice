@@ -3,7 +3,7 @@
 #   curl -fsSL <release>/install.sh | sh, or a dev install from a folder: sh install.sh --local <dir>
 set -eu
 
-RELEASE_URL=https://github.com/Aditya1404Sal/wasmvoice/releases/download/helper-v1
+RELEASE_URL=https://github.com/Aditya1404Sal/wasmvoice/releases/download/helper-v2
 PORT=47821
 LABEL=com.wasmvoice.helper
 UNIT=wasmvoice-helper.service

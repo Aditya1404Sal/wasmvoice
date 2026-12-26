@@ -30,7 +30,7 @@ const DIALOG = [
   "Get YouTube links on this computer",
   "A small helper on this computer downloads the audio with yt-dlp, through your own internet connection. Nothing goes through a wasmvoice server.",
   "Paste this line in Terminal (Mac or Linux) and press Return:",
-  "curl -fsSL https://github.com/Aditya1404Sal/wasmvoice/releases/download/helper-v1/install.sh | sh",
+  "curl -fsSL https://github.com/Aditya1404Sal/wasmvoice/releases/download/helper-v2/install.sh | sh",
   "It installs yt-dlp, Deno and the helper in ~/.wasmvoice-helper, with no admin password. It starts the helper now and at each login.",
   "To remove it all: sh ~/.wasmvoice-helper/uninstall.sh",
   "Chrome may ask if wasmvoice.com may connect to apps on this device. Choose Allow.",
