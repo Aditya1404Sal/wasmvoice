@@ -82,7 +82,7 @@ export async function transcribeItem({ id, deps, signal, pauseSignal, betweenRun
   const run = async (args, files, collect) =>
     (await deps.runEngineSingle({ engineUrl: ENGINE_URL, files, env: {}, args, collect, signal })).files;
 
-  /** Reads the source into part WAVs and saves the parts; the stored source goes after. @returns {Promise<boolean>} */
+  /** Reads the source into part WAVs and saves the parts. @returns {Promise<boolean>} */
   async function cut() {
     const blob = await deps.sourceBlob(item);
     if (!blob) return false;
@@ -106,17 +106,32 @@ export async function transcribeItem({ id, deps, signal, pauseSignal, betweenRun
     });
     await writer.end();
     item = await shelf.update(id, { parts, error: undefined });
-    await shelf.removeFiles(id, "source.");
     return true;
   }
 
+  /** After a failed cut the item keeps no parts and no audio, so the next try starts clean. */
+  async function discardCut() {
+    await shelf.removeFiles(id, "part-");
+    await shelf.removeFiles(id, "source.");
+    item = await shelf.update(id, (latest) => ({ source: { ...latest.source, file: undefined } }));
+  }
+
   if (!item.parts) {
+    let cutDone;
     try {
-      if (!(await cut())) return fail(LOST_FILE);
+      cutDone = await cut();
     } catch (e) {
+      // A pause or reload keeps the files: the next run cuts again over them.
+      if (isAbort(e)) throw e;
+      await discardCut();
       if (e instanceof DecodeError) return fail(e.message);
       throw e;
     }
+    if (!cutDone) {
+      await discardCut();
+      return fail(LOST_FILE);
+    }
+    await shelf.removeFiles(id, "source.");
     if ((await betweenRuns()) === "pause") return pause();
     throwIfAborted(signal);
   }
@@ -255,6 +270,7 @@ export async function transcribeItem({ id, deps, signal, pauseSignal, betweenRun
     await shelf.removeFiles(id, partFile(p, "wav"));
     await shelf.removeFiles(id, partFile(p, "voice.wav"));
   }
+  await shelf.removeFiles(id, "source.");
   await shelf.update(id, { state: "ready", seconds: totalSeconds });
   return "ready";
 }

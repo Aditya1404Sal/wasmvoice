@@ -22,13 +22,13 @@ const w = (word, start, end) => ({ word, start, end });
  * A fake decodeFile in pieces of 10 s. The source (any blob that is not a WAV) is `seconds` of silence, with the
  * sample k + 1 at `markers[k]` seconds, so each part holds its own number; a WAV is resampled to the nearest sample.
  */
-function fakeDecoder({ seconds, markers, error }) {
+function fakeDecoder({ seconds, markers, error, errorAt }) {
   const calls = [];
   const decodeFile = async (blob, { rate, onPiece, signal }) => {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const isWav = String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF";
     calls.push({ rate, wav: isWav });
-    if (!isWav && error) throw error;
+    if (!isWav && error && errorAt === undefined) throw error;
     let pcm;
     if (isWav) {
       const wav = readWav(bytes);
@@ -40,6 +40,7 @@ function fakeDecoder({ seconds, markers, error }) {
     }
     for (let at = 0; at < pcm.length; at += 10 * rate) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      if (!isWav && error && at >= errorAt * rate) throw error;
       await onPiece(pcm.slice(at, at + 10 * rate), at);
     }
     return { samples: pcm.length, sampleRate: rate };
@@ -124,7 +125,7 @@ function tone(samples, rate, ranges) {
 
 /** One transcript on a fake shelf: 25 minutes cut into parts of 600, 600 and 300 s, each with its number inside. */
 async function setup({ seconds = 1500, markers = [300, 900, 1350], separate = false, link = false, lost = false,
-  decodeError, engine = {} } = {}) {
+  decodeError, errorAt, engine = {} } = {}) {
   const storage = createFakeStorage();
   const shelf = createShelf(storage);
   const source = link ? { type: "link", name: "Talk", url: "https://example.test/v" } : { type: "file", name: "talk.m4a" };
@@ -132,7 +133,7 @@ async function setup({ seconds = 1500, markers = [300, 900, 1350], separate = fa
   const file = new Blob(["not a wav"]);
   if (link) await shelf.saveFile(item.id, "source.webm", utf8.encode("not a wav"));
   const clock = { ms: 0 };
-  const decodeFile = fakeDecoder({ seconds, markers, error: decodeError });
+  const decodeFile = fakeDecoder({ seconds, markers, error: decodeError, errorAt });
   const runEngineSingle = fakeEngine({ clock, ...engine });
   const modelCalls = [];
   const deps = {
@@ -371,6 +372,44 @@ test("a file that cannot be read fails with the decoder's message", async () => 
   assert.equal(stored.state, "failed");
   assert.equal(stored.error, "This file cannot be read. Use MP3, M4A, MP4, WEBM, OGG or WAV.");
   assert.equal(engineCalls.length + modelCalls.length, 0);
+});
+
+test("a lost file leaves no part files", async () => {
+  const { job, shelf, item, files } = await setup({ lost: true });
+  await shelf.saveFile(item.id, "part-001.wav", utf8.encode("x"));
+  await shelf.saveFile(item.id, "part-002.wav", utf8.encode("x"));
+  assert.equal(await transcribeItem(job), "failed");
+  assert.equal((await shelf.get(item.id)).error, "The page was closed before the file was read. Drop the file again.");
+  assert.deepEqual(await files(), ["meta.json"]);
+});
+
+test("a decode failure removes the parts cut so far and the link's audio", async () => {
+  const { job, shelf, item, files } = await setup({ link: true, seconds: 3000, decodeError: new DecodeError("unreadable"), errorAt: 1300 });
+  await shelf.update(item.id, { source: { ...item.source, file: "source.webm" } });
+  const saved = [];
+  const saveFile = shelf.saveFile;
+  shelf.saveFile = (id, name, bytes) => { saved.push(name); return saveFile(id, name, bytes); };
+  assert.equal(await transcribeItem(job), "failed");
+  assert.deepEqual(saved, ["part-001.wav", "part-002.wav"]);
+  const stored = await shelf.get(item.id);
+  assert.equal(stored.error, new DecodeError("unreadable").message);
+  assert.deepEqual(await files(), ["meta.json"]);
+  assert.equal(stored.source.file, undefined);
+  assert.ok(!stored.parts);
+});
+
+test("a source left by a stop between the parts save and its removal goes when the transcript is ready", async () => {
+  const { job, shelf, files } = await setup({ link: true });
+  const removeFiles = shelf.removeFiles;
+  let stopped = false;
+  shelf.removeFiles = (id, prefix) => {
+    if (prefix === "source." && !stopped) { stopped = true; throw new Error("reload"); }
+    return removeFiles(id, prefix);
+  };
+  await assert.rejects(transcribeItem(job), /reload/);
+  assert.ok((await files()).includes("source.webm"));
+  assert.equal(await transcribeItem(job), "ready");
+  assert.ok(!(await files()).includes("source.webm"));
 });
 
 test("the progress counts the seconds, with the time left once a part is done", async () => {
