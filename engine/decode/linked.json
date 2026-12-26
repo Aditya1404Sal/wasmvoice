@@ -1,0 +1,324 @@
+{
+  "made": "node tools/aac-linked.mjs --decode, from the linker trace of engine/decode/build.sh",
+  "objects": [
+    "libavformat/avformat",
+    "libavformat/aviobuf",
+    "libavformat/demux",
+    "libavformat/avio",
+    "libavformat/demux_utils",
+    "libavformat/format",
+    "libavformat/allformats",
+    "libavformat/id3v2",
+    "libavformat/id3v1",
+    "libavformat/avlanguage",
+    "libavformat/matroskadec",
+    "libavformat/matroska",
+    "libavformat/isom_tags",
+    "libavformat/dovi_isom",
+    "libavformat/metadata",
+    "libavformat/mov",
+    "libavformat/isom",
+    "libavformat/dvdclut",
+    "libavformat/iamf_reader",
+    "libavformat/iamf_parse",
+    "libavformat/iamf",
+    "libavformat/mov_chan",
+    "libavformat/mov_esds",
+    "libavformat/mp3dec",
+    "libavformat/oggdec",
+    "libavformat/oggparsedirac",
+    "libavformat/oggparseflac",
+    "libavformat/oggparseogm",
+    "libavformat/oggparseopus",
+    "libavformat/oggparseskeleton",
+    "libavformat/oggparsespeex",
+    "libavformat/oggparsetheora",
+    "libavformat/oggparsevorbis",
+    "libavformat/flac_picture",
+    "libavformat/oggparsevp8",
+    "libavformat/options",
+    "libavformat/packet_list",
+    "libavformat/protocols",
+    "libavformat/qtpalette",
+    "libavformat/replaygain",
+    "libavformat/riff",
+    "libavformat/riffdec",
+    "libavformat/rmsipr",
+    "libavformat/seek",
+    "libavformat/url",
+    "libavformat/utils",
+    "libavformat/urldecode",
+    "libavformat/vorbiscomment",
+    "libavformat/wavdec",
+    "libavformat/pcm",
+    "libavcodec/allcodecs",
+    "libavcodec/aacdec",
+    "libavcodec/aacdec_tab",
+    "libavcodec/aacps_common",
+    "libavcodec/aactab",
+    "libavcodec/aacdec_usac",
+    "libavcodec/aacsbr",
+    "libavcodec/aacps_float",
+    "libavcodec/aacpsdsp_float",
+    "libavcodec/aacdec_lpd",
+    "libavcodec/aacdec_ac",
+    "libavcodec/aacdec_usac_mps212",
+    "libavcodec/adts_header",
+    "libavcodec/aacdec_float",
+    "libavcodec/avcodec",
+    "libavcodec/bitstream_filters",
+    "libavcodec/bsf",
+    "libavcodec/sink",
+    "libavcodec/bitstreamfilter",
+    "libavcodec/source",
+    "libavcodec/bsfgraph",
+    "libavcodec/cbrt_data",
+    "libavcodec/cbrt_tablegen_common",
+    "libavcodec/codec_desc",
+    "libavcodec/codec_par",
+    "libavcodec/decode",
+    "libavcodec/dirac",
+    "libavcodec/encode",
+    "libavcodec/exif",
+    "libavcodec/flacdec",
+    "libavcodec/flac",
+    "libavcodec/flacdata",
+    "libavcodec/flacdsp",
+    "libavcodec/get_buffer",
+    "libavcodec/golomb",
+    "libavcodec/kbdwin",
+    "libavcodec/mpeg12framerate",
+    "libavcodec/mpeg4audio",
+    "libavcodec/mpeg4audio_sample_rates",
+    "libavcodec/mpegaudiodec_float",
+    "libavcodec/mpegaudiodec_common",
+    "libavcodec/mpegaudiodata",
+    "libavcodec/mpegaudio",
+    "libavcodec/mpegaudiodecheader",
+    "libavcodec/mpegaudiodsp",
+    "libavcodec/dct32_fixed",
+    "libavcodec/dct32_float",
+    "libavcodec/mpegaudiodsp_fixed",
+    "libavcodec/mpegaudiodsp_data",
+    "libavcodec/mpegaudiodsp_float",
+    "libavcodec/mpegaudiotabs",
+    "libavcodec/options",
+    "libavcodec/dec",
+    "libavcodec/dec_celt",
+    "libavcodec/celt",
+    "libavcodec/dsp",
+    "libavcodec/parse",
+    "libavcodec/frame_duration_tab",
+    "libavcodec/mathtables",
+    "libavcodec/pvq",
+    "libavcodec/rc",
+    "libavcodec/silk",
+    "libavcodec/tab",
+    "libavcodec/packet",
+    "libavcodec/parser",
+    "libavcodec/parsers",
+    "libavcodec/mpegaudio_parser",
+    "libavcodec/pcm",
+    "libavcodec/profiles",
+    "libavcodec/raw",
+    "libavcodec/sbrdsp",
+    "libavcodec/sinewin",
+    "libavcodec/threadprogress",
+    "libavcodec/tiff_common",
+    "libavcodec/utils",
+    "libavcodec/vlc",
+    "libavcodec/vorbis_data",
+    "libavcodec/vorbis_parser",
+    "libavcodec/vorbisdec",
+    "libavcodec/vorbis",
+    "libavcodec/vorbisdsp",
+    "libavcodec/xiph",
+    "libavcodec/ac3_channel_layout_tab",
+    "libavcodec/to_upper4",
+    "libswresample/options",
+    "libswresample/swresample",
+    "libswresample/audioconvert",
+    "libswresample/dsd2pcm",
+    "libswresample/rematrix",
+    "libswresample/resample",
+    "libswresample/resample_dsp",
+    "libswresample/dither",
+    "libavutil/aes",
+    "libavutil/aes_ctr",
+    "libavutil/ambient_viewing_environment",
+    "libavutil/audio_fifo",
+    "libavutil/avstring",
+    "libavutil/base64",
+    "libavutil/bprint",
+    "libavutil/buffer",
+    "libavutil/channel_layout",
+    "libavutil/avsscanf",
+    "libavutil/container_fifo",
+    "libavutil/crc",
+    "libavutil/dict",
+    "libavutil/display",
+    "libavutil/dovi_meta",
+    "libavutil/encryption_info",
+    "libavutil/error",
+    "libavutil/fifo",
+    "libavutil/float_dsp",
+    "libavutil/float_scalarproduct",
+    "libavutil/frame",
+    "libavutil/gain_map",
+    "libavutil/hdr_dynamic_metadata",
+    "libavutil/hwcontext",
+    "libavutil/iamf",
+    "libavutil/imgutils",
+    "libavutil/log",
+    "libavutil/log2_tab",
+    "libavutil/lzo",
+    "libavutil/mastering_display_metadata",
+    "libavutil/mathematics",
+    "libavutil/mem",
+    "libavutil/opt",
+    "libavutil/eval",
+    "libavutil/parseutils",
+    "libavutil/pixdesc",
+    "libavutil/random_seed",
+    "libavutil/file_open",
+    "libavutil/rational",
+    "libavutil/refstruct",
+    "libavutil/reverse",
+    "libavutil/samplefmt",
+    "libavutil/sha",
+    "libavutil/side_data",
+    "libavutil/spherical",
+    "libavutil/stereo3d",
+    "libavutil/time",
+    "libavutil/timecode",
+    "libavutil/timecode_internal",
+    "libavutil/timestamp",
+    "libavutil/tx",
+    "libavutil/cpu",
+    "libavutil/tx_double",
+    "libavutil/tx_float",
+    "libavutil/tx_int32",
+    "libavutil/utils"
+  ],
+  "files": {
+    "config_components.h": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "config.h": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavutil/avconfig.h": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavformat/muxer_list.c": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavformat/demuxer_list.c": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavformat/oggdec.h": {
+      "licences": [
+        "MIT"
+      ],
+      "copyright": [
+        "Copyright (C) 2005  Michael Ahlberg, Måns Rullgård"
+      ]
+    },
+    "libavformat/oggdec.c": {
+      "licences": [
+        "MIT"
+      ],
+      "copyright": [
+        "Copyright (C) 2005  Michael Ahlberg, Måns Rullgård"
+      ]
+    },
+    "libavformat/oggparseogm.c": {
+      "licences": [
+        "MIT"
+      ],
+      "copyright": [
+        "Copyright (C) 2005  Michael Ahlberg, Måns Rullgård"
+      ]
+    },
+    "libavformat/oggparsespeex.c": {
+      "licences": [
+        "MIT"
+      ],
+      "copyright": [
+        "Copyright (C) 2008  Reimar Döffinger"
+      ]
+    },
+    "libavformat/oggparsetheora.c": {
+      "licences": [
+        "MIT"
+      ],
+      "copyright": [
+        "Copyright (C) 2005  Matthieu CASTET, Alex Beregszaszi"
+      ]
+    },
+    "libavformat/oggparsevorbis.c": {
+      "licences": [
+        "MIT"
+      ],
+      "copyright": [
+        "Copyright (C) 2005  Michael Ahlberg, Måns Rullgård"
+      ]
+    },
+    "libavformat/protocol_list.c": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavcodec/codec_list.c": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavutil/fixed_dsp.h": {
+      "licences": [
+        "LGPL",
+        "BSD"
+      ],
+      "copyright": [
+        "Copyright (c) 2012"
+      ]
+    },
+    "libavutil/softfloat_tables.h": {
+      "licences": [
+        "LGPL",
+        "BSD"
+      ],
+      "copyright": [
+        "Copyright (c) 2012"
+      ]
+    },
+    "libavcodec/bsf_list.c": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavcodec/parser_list.c": {
+      "licences": [],
+      "copyright": [],
+      "generated": true
+    },
+    "libavutil/avsscanf.c": {
+      "licences": [
+        "MIT"
+      ],
+      "copyright": [
+        "Copyright (c) 2005-2014 Rich Felker, et al."
+      ]
+    }
+  }
+}

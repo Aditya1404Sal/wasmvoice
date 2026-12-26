@@ -107,3 +107,8 @@ test("Start while the test waits closes the intro; the test runs when the engine
     console.error = log;
   }
 });
+
+test("the introduction says that wasmvoice turns speech into text too", () => {
+  const html = readFileSync(new URL("../site/index.html", import.meta.url), "utf8");
+  assert.ok(html.includes("<p>wasmvoice turns text and books into speech, and speech into text, and it does the work inside this browser.</p>"));
+});

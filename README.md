@@ -2,7 +2,7 @@
 
 # wasmvoice
 
-wasmvoice is a free, open-source website that turns books (EPUB, TXT and PDF with text) into audiobooks, and narrates text that you paste. The speech engine runs on your own device as WebAssembly, so your books stay on your device.
+wasmvoice is a free, open-source website that turns books (EPUB, TXT and PDF with text) into audiobooks, narrates text that you paste, and turns speech into text with times. The engines run on your own device as WebAssembly, so your books and your audio stay on your device.
 
 Site: https://wasmvoice.com (test site: https://test.wasmvoice.com)
 
@@ -14,6 +14,8 @@ Site: https://wasmvoice.com (test site: https://test.wasmvoice.com)
 - **M4B download.** A finished book downloads as one M4B file with chapter marks, title, author and cover.
 - **Text narration.** Paste text and get one audio file, as M4A or WAV. You choose the model and the voice in the same cards and chips. The site offers only the models that support the language of the text.
 - **Programming books.** In a book that the site recognises as a programming book, code listings and inline code are read in words, line by line, with symbols as words. Tables are read row by row, with the header of each cell. Code is read in words for English only. In any other book, code is read as plain text.
+- **Transcribe.** Drop an audio or video file (MP3, M4A, MP4, WEBM, OGG or WAV), choose its language and press Start. The site turns the speech into text with Whisper large-v3, in your browser, and gives the text as `.txt`, `.srt` and `.vtt` files, with a time for each line. The box `Music behind the voice (a song)` first separates the voice from the music (Mel-Band-RoFormer). Transcribe needs a computer, not a phone.
+- **Transcribe a YouTube link.** A page cannot download from YouTube, so a small [helper](helper/README.md) on your computer does it with yt-dlp, through your own internet connection. You install it once with one line that the site shows. It is optional: a dropped file needs no helper. Download only what you may download.
 - **Your own voice, by description.** The OmniVoice model can speak with a voice that you describe in words. The site makes no voice from a recording or a file.
 
 ## Privacy
@@ -25,7 +27,7 @@ Two things reach other hosts:
 - The pages and engine files of the site come from Cloudflare, which sees your device's address, as any web host does. Cloudflare also adds a header that asks your browser to send network error reports to Cloudflare.
 - Voice model files are downloaded from Hugging Face when you select a model. The site does not host the models.
 
-Nothing else leaves your device. The full text is in [site/privacy.html](site/privacy.html) (`/privacy.html` on the site).
+A link that you paste in Transcribe goes only to the helper on your own computer, if you installed it. The helper downloads the audio through your own internet connection, so YouTube sees your device's address, as when you watch the video. Nothing else leaves your device. The full text is in [site/privacy.html](site/privacy.html) (`/privacy.html` on the site).
 
 ## Browser support
 
@@ -50,6 +52,14 @@ The site downloads a model only when you select it. Sizes are in decimal units.
 | Kokoro | Apache-2.0 | 208 MB (190 MB model, 18 MB pronunciation data) | 7 | 49 |
 | PocketTTS | CC-BY-4.0 | 128 MB for each language | 7, one file for each | 26 in English, 27 in French, 26 in German, Italian, Portuguese and Spanish, 8 in Greek |
 | OmniVoice | CC-BY-NC, personal use only | 1.35 GB | 641 | by description |
+
+Transcribe uses these models. They are downloaded when you first use the tab.
+
+| Model | Licence | What it does |
+| --- | --- | --- |
+| Whisper large-v3 (Q8_0) | Apache-2.0 | Speech to text |
+| Mel-Band-RoFormer | MIT | Separates the voice from the music |
+| Silero VAD | MIT | Finds where speech is |
 
 OmniVoice is not for commercial use, and its model card forbids cloning a voice without the speaker's permission. The site does not offer it on phones. The OpenRAIL-M use rules of Supertonic 3 apply to you when you use that model. The licence links are on the [notices page](site/notices.html).
 

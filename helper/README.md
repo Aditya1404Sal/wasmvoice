@@ -1,6 +1,6 @@
 # The wasmvoice helper
 
-A page cannot open network connections of its own, so a YouTube link in the Transcribe tab goes to a small helper on your computer. The helper downloads the audio with [yt-dlp](https://github.com/yt-dlp/yt-dlp), through your own internet connection, and streams it to the page. Nothing goes through a wasmvoice server.
+A page cannot open network connections of its own, so a YouTube link in the Transcribe tab goes to a small helper on your computer. The helper downloads the audio with [yt-dlp](https://github.com/yt-dlp/yt-dlp), through your own internet connection, and streams it to the page. Nothing goes through a wasmvoice server. The helper is optional: a file that you drop in the tab needs no helper.
 
 The helper is one TypeScript file, [helper.ts](helper.ts), that [Deno](https://deno.com) runs. It imports nothing.
 

@@ -186,3 +186,44 @@ test("every FFmpeg file in aac.wasm with a licence other than the LGPL alone is 
     assert.ok(localLinks(part).some((l) => l.startsWith("/licenses/")), `${file}: no licence text`);
   }
 });
+
+test("the privacy page says where a dropped file and a pasted link go", () => {
+  assert.ok(pages.privacy.includes("<li>A file you drop in Transcribe, its audio and the text made from it stay on this device.</li>"));
+  assert.ok(pages.privacy.includes("<li>A link you paste goes only to the helper on this computer, if you installed it. The helper downloads the audio from YouTube through your own internet connection, so YouTube sees your device's address, as when you watch the video.</li>"));
+});
+
+test("the notices name the Transcribe models with their licences", () => {
+  const section = pages.notices.split("<h2>Speech to text models</h2>")[1]?.split("<h2")[0] ?? "";
+  assert.ok(section.includes("<h3>Whisper large-v3</h3>"));
+  assert.ok(section.includes('<li>Licence: <a href="/licenses/whisper-Apache-2.0.txt">Apache-2.0</a>'));
+  const pin = JSON.parse(read("engine/whisper/whisper.json")).full;
+  assert.equal(pin.repo, "openai/whisper-large-v3");
+  assert.ok(section.includes(`${pin.repo}/tree/${pin.revision}"`));
+  assert.ok(read("site/licenses/whisper-Apache-2.0.txt").includes(pin.revision));
+  assert.ok(section.includes("<h3>Mel-Band-RoFormer</h3>") && section.includes("Licence: MIT"));
+  assert.ok(section.includes("<h3>Silero VAD</h3>") && section.includes('<a href="/models/silero_vad/LICENSE.txt">MIT</a>'));
+  assert.ok(read("site/models/silero_vad/LICENSE.txt").includes("Copyright (c) 2020-present Silero Team"));
+  assert.ok(!/demucs/i.test(pages.notices), "HTDemucs is not shipped");
+});
+
+test("the notices name FFmpeg n9.1, demuxers and decoders, under the LGPL", () => {
+  const section = pages.notices.split("<h3>FFmpeg n9.1, demuxers and decoders</h3>")[1]?.split("</section>")[0] ?? "";
+  assert.ok(section.includes('<li>Licence: <a href="/codec/decode/LICENSE.LGPL-2.1.txt">LGPL-2.1-or-later</a></li>'));
+  assert.ok(read("site/codec/decode/README.txt").includes(`FFmpeg version: ${JSON.parse(read("engine/aac/ffmpeg.json")).tag}`));
+});
+
+test("every FFmpeg file in decode.wasm with a licence other than the LGPL alone is a part of codec/decode/, with its licence text and copyright", () => {
+  const linked = JSON.parse(read("engine/decode/linked.json"));
+  for (const o of ["libavformat/oggdec", "libavcodec/aacdec", "libswresample/swresample"]) assert.ok(linked.objects.includes(o), o);
+  const decodeParts = [...(pages.notices.split("<h3>codec/decode/")[1]?.split("</section>")[0] ?? "").matchAll(/<li class="part">([\s\S]*?)<\/li>/g)]
+    .map((m) => m[1]);
+  assert.ok(decodeParts.length > 0);
+  for (const [file, { licences, copyright, generated }] of Object.entries(linked.files)) {
+    if (generated) continue;
+    assert.ok(licences.length > 0, `${file}: no licence found in its head comment`);
+    const part = decodeParts.find((p) => p.includes(file) || p.includes(file.split("/").pop()));
+    assert.ok(part, `${file} (${licences.join(", ")}) is not a part of codec/decode/`);
+    for (const line of copyright) assert.ok(part.includes(line), `${file}: ${line}`);
+    assert.ok(localLinks(part).some((l) => l.startsWith("/licenses/")), `${file}: no licence text`);
+  }
+});

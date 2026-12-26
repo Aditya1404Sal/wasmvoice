@@ -56,6 +56,19 @@
     </ul>
   </section>
 
+  <h2>FFmpeg decoder</h2>
+  <section class="notice">
+    <h3>FFmpeg n9.1, demuxers and decoders</h3>
+    <ul>
+      <li>Licence: <a href="/codec/decode/LICENSE.LGPL-2.1.txt">LGPL-2.1-or-later</a></li>
+      <li>It reads the audio of the files that you drop in Transcribe (MP3, M4A, MP4, WEBM, OGG and WAV). It is in its own file, <code>codec/decode/decode.wasm</code>, with <code>decode.js</code>. The source is unmodified, and it is the same source as the AAC encoder above.</li>
+      <li>Source: on this site, at <a href="/source/index.html">/source/</a>. Upstream: <a href="https://github.com/FFmpeg/FFmpeg/tree/n9.1">FFmpeg n9.1</a>. The version and the build are written in <a href="/codec/decode/README.txt">codec/decode/README.txt</a>.</li>
+      <li>Some FFmpeg files have MIT, BSD or similar licences, as <a href="/licenses/ffmpeg-LICENSE.md.txt">FFmpeg's LICENSE.md</a> says. Of these, decode.wasm holds the Ogg demuxer files, two headers from MIPS Technologies and libavutil/avsscanf.c. Their notices are under <a href="#parts">Parts inside the engine files</a>. In combination, the LGPL-2.1-or-later applies.</li>
+      <li>Our build files: <a href="/source/decode-build.sh">decode-build.sh</a>, <a href="/source/decode_shim.c">decode_shim.c</a> and <a href="/source/ffmpeg.json">ffmpeg.json</a>.</li>
+      <li>Credit: the FFmpeg developers.</li>
+    </ul>
+  </section>
+
   <h2>pdf.js (PDF books)</h2>
   <section class="notice">
     <h3>pdf.js 6.5.438</h3>
@@ -113,6 +126,21 @@
     </ul>
   </section>
 
+  <section class="notice">
+    <h3>codec/decode/ (decode.wasm and decode.js)</h3>
+    <p>With our own decode_shim.c (see FFmpeg decoder above).</p>
+    <ul>
+      <li class="part"><b>FFmpeg</b> n9.1, libavformat, libavcodec, libswresample and libavutil (the mov, matroska, ogg, mp3 and wav demuxers and the audio decoders; see above): <a href="/codec/decode/LICENSE.LGPL-2.1.txt">LGPL-2.1-or-later</a> and <a href="/licenses/ffmpeg-LICENSE.md.txt">FFmpeg's LICENSE.md</a>. Copyright (c) 2000-2026 the FFmpeg developers.</li>
+      <li class="part"><b>Ogg demuxer</b> (FFmpeg's libavformat/oggdec.c, oggdec.h, oggparseogm.c, oggparsespeex.c, oggparsetheora.c and oggparsevorbis.c): <a href="/licenses/ffmpeg-ogg-MIT.txt">MIT</a>. Copyright (C) 2005  Michael Ahlberg, Måns Rullgård; Copyright (C) 2005  Matthieu CASTET, Alex Beregszaszi; Copyright (C) 2008  Reimar Döffinger.</li>
+      <li class="part"><b>fixed_dsp.h and softfloat_tables.h</b> (FFmpeg's libavutil/fixed_dsp.h and libavutil/softfloat_tables.h, from MIPS Technologies): <a href="/licenses/ffmpeg-mips-BSD-3-Clause.txt">BSD-3-Clause</a>. Copyright (c) 2012 MIPS Technologies, Inc., California.</li>
+      <li class="part"><b>avsscanf.c</b> (FFmpeg's libavutil/avsscanf.c, its sscanf, taken from musl): <a href="/licenses/ffmpeg-avsscanf-MIT.txt">MIT</a>. Copyright (c) 2005-2014 Rich Felker, et al.</li>
+      <li class="part"><b>Emscripten</b> 6.0.13: the JavaScript runtime in the .js file and the system libraries: <a href="/licenses/emscripten-LICENSE.txt">MIT or University of Illinois/NCSA</a>. Copyright (c) 2010-2014 Emscripten authors.</li>
+      <li class="part"><b>musl</b> libc (in Emscripten's C library): <a href="/licenses/musl-COPYRIGHT.txt">MIT</a>. Copyright © 2005-2020 Rich Felker, et al.</li>
+      <li class="part"><b>dlmalloc</b> (Emscripten's malloc), by Doug Lea: <a href="/licenses/dlmalloc-public-domain.txt">public domain</a> (CC0).</li>
+      <li class="part"><b>compiler-rt</b> (LLVM, builtins): <a href="/licenses/llvm-compiler-rt-LICENSE.txt">Apache-2.0 with LLVM exceptions</a>. Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT.</li>
+    </ul>
+  </section>
+
   <h2>Voice models</h2>
   <section class="notice">
     <h3>Supertonic 3</h3>
@@ -152,6 +180,36 @@
       <li>Original model: <a href="https://huggingface.co/k2-fsa/OmniVoice">k2-fsa/OmniVoice</a></li>
       <li>The file this site downloads: <a href="https://huggingface.co/audio-cpp/audio.cpp-gguf/tree/d10b30545a7488e023baf7e34833c26a431734d7/OmniVoice-GGUF">audio-cpp/audio.cpp-gguf, commit d10b305</a>, folder OmniVoice-GGUF</li>
       <li>Credit: The k2-fsa authors.</li>
+    </ul>
+  </section>
+
+  <h2>Speech to text models</h2>
+  <section class="notice">
+    <h3>Whisper large-v3</h3>
+    <p>It turns speech into text in Transcribe. The engine that runs it is audio.cpp (see above).</p>
+    <ul>
+      <li>Licence: <a href="/licenses/whisper-Apache-2.0.txt">Apache-2.0</a> (as the model card says)</li>
+      <li>Original model: <a href="https://huggingface.co/openai/whisper-large-v3/tree/06f233fe06e710322aca913c1bc4249a0d71fce1">openai/whisper-large-v3 at commit 06f233f</a></li>
+      <li>The file this site downloads is that model converted to GGUF, 8-bit (Q8_0), with audio.cpp's converter. It comes from Hugging Face.</li>
+      <li>Credit: OpenAI.</li>
+    </ul>
+  </section>
+  <section class="notice">
+    <h3>Mel-Band-RoFormer</h3>
+    <p>It separates the voice from the music when you switch on the box for a song.</p>
+    <ul>
+      <li>Licence: MIT, as audio.cpp's <a href="https://github.com/0xShug0/audio.cpp/blob/5c3becb5bbab461a4e5bc7ec9eb4d67fa81a3222/docs/model_licenses.md">list of model licences</a> says.</li>
+      <li>Original model: <a href="https://huggingface.co/mlx-community/mel-roformer-mlx">mlx-community/mel-roformer-mlx</a>. The file this site downloads is the GGUF conversion from Hugging Face.</li>
+      <li>Credit: the authors of the Mel-Band RoFormer model and of the mlx-community conversion.</li>
+    </ul>
+  </section>
+  <section class="notice">
+    <h3>Silero VAD</h3>
+    <p>It finds where speech is, so that Transcribe skips silence. The weights are on this site, and the engine runs them.</p>
+    <ul>
+      <li>Licence: <a href="/models/silero_vad/LICENSE.txt">MIT</a>. Copyright (c) 2020-present Silero Team.</li>
+      <li>Original model: <a href="https://github.com/snakers4/silero-vad">snakers4/silero-vad</a>, v6.2 weights.</li>
+      <li>Credit: the Silero Team.</li>
     </ul>
   </section>
 

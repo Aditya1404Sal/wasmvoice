@@ -49,6 +49,7 @@ emconfigure "$SRC/configure" \
 emmake make -j 8 libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a
 
 exports=_decode_open,_decode_pull,_decode_out,_decode_close
+# --trace names each object the linker takes; tools/aac-linked.mjs --decode reads link-trace.txt for the notices.
 # A classic worker loads decode.js with importScripts, so the module is not ES6.
 emcc -O3 -I"$BUILD" -I"$SRC" "$HERE/decode_shim.c" \
   libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a \
@@ -56,7 +57,8 @@ emcc -O3 -I"$BUILD" -I"$SRC" "$HERE/decode_shim.c" \
   -sMODULARIZE=1 -sEXPORT_NAME=createDecodeModule \
   -sENVIRONMENT=worker -sFILESYSTEM=0 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB \
   "-sEXPORTED_FUNCTIONS=$exports" \
-  -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16
+  -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16 \
+  -Wl,--trace > "$BUILD/link-trace.txt"
 
 cp "$HERE/README.txt" "$OUT/README.txt"
 cp "$SRC/COPYING.LGPLv2.1" "$OUT/LICENSE.LGPL-2.1.txt"
