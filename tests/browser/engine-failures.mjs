@@ -45,6 +45,31 @@ export const HELD_ENGINE = `(() => {
     return fake;
   };
 })()`;
+/**
+ * Page code: from now on each engine worker ends its run with the files it collects that `outputs` names (a path to
+ * the file's text); window.__engineCalls holds the arguments of each run.
+ */
+export const FILE_ENGINE = (outputs) => `(() => {
+  window.__RealWorker ??= window.Worker;
+  const Real = window.__RealWorker;
+  const outputs = ${js(outputs)};
+  window.__engineCalls = [];
+  window.Worker = function (url, options) {
+    if (!String(url).startsWith("/js/engine/engine-worker.js")) return new Real(url, options);
+    const fake = {
+      onmessage: null, onerror: null, onmessageerror: null, terminate() {},
+      postMessage({ args, collect = [] }) {
+        window.__engineCalls.push(args);
+        setTimeout(() => {
+          fake.onmessage?.({ data: { type: "status", phase: "mounting" } });
+          const files = collect.filter((path) => path in outputs).map((path) => ({ path, bytes: new TextEncoder().encode(outputs[path]) }));
+          fake.onmessage?.({ data: { type: "done", wallMs: [], initMs: 0, mountMs: 0, files } });
+        });
+      },
+    };
+    return fake;
+  };
+})()`;
 export const REAL_ENGINE = `window.Worker = window.__RealWorker ?? window.Worker`;
 
 /** Drops the book, closes the voice pane and clicks Start. */

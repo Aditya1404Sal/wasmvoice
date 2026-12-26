@@ -13,10 +13,11 @@ import { voiceOptions } from "../voices/voice-options.js";
 
 const $ = (id) => document.getElementById(id);
 
-/** The advice for keeping a book converting, by device. */
+/** The advice for keeping a book converting, by device; `transcript`: for a transcript (computers only). */
 export const KEEP_OPEN = {
   computer: "Keep this tab open until the book is ready. It can be in the background; the computer must not sleep.",
   phone: "Keep this page in front with the screen on. In the background the work pauses.",
+  transcript: "Keep this tab open until the text is ready. It can be in the background; the computer must not sleep.",
 };
 const CANNOT_SPEAK = "This voice cannot speak the language of this book. Choose another language.";
 

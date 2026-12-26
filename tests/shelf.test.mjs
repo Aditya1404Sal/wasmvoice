@@ -72,6 +72,24 @@ test("saveFile then readFile gives the same bytes", async () => {
   assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [4, 5]);
 });
 
+test("saveStream writes the bytes of a stream, and a stream that breaks leaves no file", async () => {
+  const { shelf, storage } = setup();
+  const item = await shelf.add(base);
+  await shelf.saveStream(item.id, "source.webm", ReadableStream.from([new Uint8Array([1, 2]), new Uint8Array([3])]));
+  const blob = await shelf.readFile(item.id, "source.webm");
+  assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3]);
+
+  const broken = new ReadableStream({
+    pull(controller) {
+      controller.enqueue(new Uint8Array([9]));
+      controller.error(new Error("the stream broke"));
+    },
+  });
+  await assert.rejects(shelf.saveStream(item.id, "source.webm", broken), /the stream broke/);
+  assert.equal(await storage.size(`shelf/${item.id}/source.webm`), null);
+  await assert.rejects(shelf.saveStream(item.id, "../x", ReadableStream.from([])), TypeError);
+});
+
 test("remove takes the item's folder in one step", async () => {
   const { shelf, storage } = setup();
   const item = await shelf.addBook(addBase);

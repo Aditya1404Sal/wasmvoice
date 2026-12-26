@@ -15,7 +15,8 @@ import { stripMarks, wholeMarks } from "../text/marks.js";
  * @typedef {{ title: string, chunks: number, done: number, segments: number,
  *   state: "waiting" | "converting" | "ready" | "failed", seconds: number | null, error?: string }} ShelfChapter
  *   `error`: a failed chapter's reason, the engine's message and its last log line
- * @typedef {{ type: "file" | "link", name: string, url?: string }} TranscriptSource
+ * @typedef {{ type: "file" | "link", name: string, url?: string, seconds?: number | null, file?: string }} TranscriptSource
+ *   A link's `seconds` is its length when the helper knew it; `file` names its stored audio once the download is whole.
  * @typedef {{ start: number, seconds: number, state: "waiting" | "converting" | "ready" | "failed", error?: string,
  *   voice?: boolean }} TranscriptPart
  *   A transcript's `parts` is null until the job has cut the audio; `start` counts seconds from the file's start;
@@ -297,6 +298,20 @@ export function createShelf(storage) {
       await storage.remove(path);
       await storage.append(path, bytes);
       await storage.flush(path);
+    },
+
+    /** Writes the stream's bytes as the file, then commits it; a stream that breaks leaves no file. */
+    async saveStream(id, name, stream) {
+      checkName(name);
+      const path = `shelf/${id}/${name}`;
+      await storage.remove(path);
+      try {
+        for await (const bytes of stream) await storage.append(path, bytes);
+        await storage.flush(path);
+      } catch (e) {
+        await storage.remove(path).catch(() => {});
+        throw e;
+      }
     },
 
     async readFile(id, name) {

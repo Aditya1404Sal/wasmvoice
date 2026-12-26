@@ -28,6 +28,7 @@
     <nav class="tabs" aria-label="Tools">
       <button id="tab-books" class="tab on" type="button" aria-current="page">Audiobooks</button>
       <button id="tab-text" class="tab" type="button">Text</button>
+      <button id="tab-transcribe" class="tab" type="button">Transcribe</button>
       <span class="tab off" aria-disabled="true">Subtitles <small>version 2</small></span>
     </nav>
     <span class="device-line">
@@ -46,6 +47,8 @@
     <p id="drop-status" class="status small drop-status" role="status"></p>
     <h2 id="shelf-heading">Narrations</h2>
     <ul id="shelf-list" class="items" aria-labelledby="shelf-heading"></ul>
+    <h2 id="transcripts-heading">Transcripts</h2>
+    <ul id="transcripts-list" class="items" aria-labelledby="transcripts-heading"></ul>
     <div id="drop" class="drop">
       <span>+ Drop a book here</span>
       <button id="choose-book" type="button">or choose a file</button>
@@ -109,10 +112,14 @@
     <ul id="manage-books" class="manage-list" aria-label="Stored books"></ul>
     <h3>Narrations</h3>
     <ul id="manage-narrations" class="manage-list" aria-label="Stored narrations"></ul>
+    <h3>Transcripts</h3>
+    <ul id="manage-transcripts" class="manage-list" aria-label="Stored transcripts"></ul>
     <h3>Voices</h3>
     <ul id="manage-voices" class="manage-list" aria-label="Stored voices"></ul>
     <h3>Voice models</h3>
     <ul id="manage-models" class="manage-list" aria-label="Stored voice models"></ul>
+    <h3>Transcribe models</h3>
+    <ul id="manage-transcribe-models" class="manage-list" aria-label="Stored Transcribe models"></ul>
     <p><button id="manage-close" type="button">Close</button></p>
   </main>
 
@@ -165,6 +172,52 @@
     <details id="details" hidden><summary>Details</summary><pre id="details-text"></pre></details>
   </main>
 
+  <main id="transcribe-pane" class="tool" hidden>
+    <p id="transcribe-phone" class="transcribe-phone" hidden>Transcribe needs a computer for now.</p>
+    <div id="transcribe-form" class="transcribe-form">
+      <div class="link-row">
+        <input id="transcribe-link" type="url" placeholder="Paste a YouTube link" aria-label="Paste a YouTube link" autocomplete="off" spellcheck="false">
+        <button id="transcribe-get" type="button" disabled>Get</button>
+      </div>
+      <div id="transcribe-drop" class="drop transcribe-drop">
+        <span>or drop an audio or video file here</span>
+        <button id="transcribe-choose" type="button">or choose a file</button>
+        <input type="file" id="transcribe-file" accept="audio/*,video/*,.mp3,.m4a,.mp4,.webm,.ogg,.opus,.wav" hidden>
+      </div>
+      <p id="transcribe-input" class="transcribe-input muted small"></p>
+      <div class="choices">
+        <label>Language <select id="transcribe-language"></select></label>
+      </div>
+      <label class="keep-screen"><input id="transcribe-separate" type="checkbox"> Music behind the voice (a song)</label>
+      <div class="actions">
+        <button id="transcribe-start" class="primary" type="button" disabled>Start</button>
+      </div>
+      <p class="transcribe-status-line"><span id="transcribe-status" class="status" role="status"></span> <button id="transcribe-update" type="button" hidden>Update yt-dlp</button></p>
+    </div>
+    <section id="transcript" class="transcript" aria-labelledby="transcript-title" hidden>
+      <h2 id="transcript-title" class="transcript-title"></h2>
+      <div class="transcribe-progress">
+        <progress id="transcribe-bar" max="1" hidden></progress>
+        <span id="transcribe-progress"></span>
+      </div>
+      <p id="transcribe-keep-open" class="keep-open muted small" hidden></p>
+      <label id="transcribe-keep-screen" class="keep-screen" hidden><input id="transcribe-keep-screen-on" type="checkbox" role="switch"> Keep the screen on while the text is made</label>
+      <p id="transcribe-keep-screen-note" class="muted small" hidden>Works while this tab is in front.</p>
+      <div class="actions">
+        <button id="transcribe-pause" type="button" hidden>Pause</button>
+        <button id="transcribe-continue" class="primary" type="button" hidden>Continue</button>
+        <button id="transcribe-retry" class="primary" type="button" hidden>Try again</button>
+      </div>
+      <ol id="transcribe-lines" class="transcript-lines" hidden></ol>
+      <div class="actions">
+        <button id="transcribe-copy" type="button" hidden>Copy</button>
+        <button id="transcribe-download-txt" class="primary" type="button" hidden>Download .txt</button>
+        <button id="transcribe-download-srt" type="button" hidden>.srt</button>
+        <button id="transcribe-download-vtt" type="button" hidden>.vtt</button>
+      </div>
+    </section>
+  </main>
+
   <footer id="page-foot" class="page-foot small">
     <button id="manage-phone" class="link" type="button">Manage</button>
     <a href="/notices.html">Notices</a>
@@ -189,5 +242,18 @@
     <audio id="audio" hidden></audio>
   </footer>
 </div>
+
+<dialog id="helper-dialog" class="helper-dialog" aria-labelledby="helper-title">
+  <h2 id="helper-title">Get YouTube links on this computer</h2>
+  <p>A small helper on this computer downloads the audio with yt-dlp, through your own internet connection. Nothing goes through a wasmvoice server.</p>
+  <p>Paste this line in Terminal (Mac or Linux) and press Return:</p>
+  <p class="helper-line"><code id="helper-line">curl -fsSL https://github.com/Aditya1404Sal/wasmvoice/releases/download/helper-v1/install.sh | sh</code> <button id="helper-copy" type="button">Copy</button></p>
+  <p>It installs yt-dlp, Deno and the helper in ~/.wasmvoice-helper, with no admin password. It starts the helper now and at each login.</p>
+  <p>To remove it all: <code>sh ~/.wasmvoice-helper/uninstall.sh</code></p>
+  <p>Chrome may ask if wasmvoice.com may connect to apps on this device. Choose Allow.</p>
+  <p>Download only what you may download.</p>
+  <p id="helper-status" class="status" role="status"></p>
+  <p><button id="helper-close" type="button">Close</button></p>
+</dialog>
 </body>
 </html>

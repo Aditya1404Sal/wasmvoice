@@ -5,6 +5,8 @@ import { EngineRunError, EngineStartError, EngineRepeatError } from "../engine/r
 import { BookError } from "../books/book.js";
 import { VoiceError } from "../voices/voice-store.js";
 import { M4B_TOO_LARGE } from "../audio/m4b.js";
+import { HelperError } from "../transcribe/helper-client.js";
+import { DecodeError } from "../transcribe/decode-client.js";
 
 export const VOICE_GONE = "This voice is no longer available. Choose another voice.";
 const VOICE_MESSAGES = {
@@ -66,6 +68,8 @@ export function messageFor(error, { book = false } = {}) {
   if (error instanceof BookError && BOOK_MESSAGES[error.code]) return BOOK_MESSAGES[error.code];
   if ((error instanceof NarrationError || error instanceof ModelStoreError) && MESSAGES[error.code]) return MESSAGES[error.code];
   if (error instanceof VoiceError && VOICE_MESSAGES[error.code]) return VOICE_MESSAGES[error.code];
+  // The helper's and the decoder's errors carry their plain message.
+  if (error instanceof HelperError || error instanceof DecodeError) return error.message;
   if (error instanceof EngineStartError) return "The voice engine could not start. Reload the page, then press Continue.";
   if (error instanceof EngineRepeatError) {
     return "The voice engine failed the same way in two chapters. Reload the page, then press Continue. If it happens again, choose another voice.";

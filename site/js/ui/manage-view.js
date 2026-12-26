@@ -1,4 +1,5 @@
-// Manage (spec 6.8): remove a book, a narration, one of the person's own voices, or the stored files of a voice model.
+// Manage (spec 6.8): remove a book, a narration, a transcript, one of the person's own voices, or the stored files of a
+// voice model or a Transcribe model.
 import { listName } from "../catalogue/catalogue.js";
 import { languageName } from "./language-names.js";
 import { decimalSize } from "./bytes.js";
@@ -24,7 +25,8 @@ const FROM_RECORDING = "Made from a recording. wasmvoice no longer speaks with v
  *   shelf: ReturnType<typeof import("../store/shelf.js").createShelf>,
  *   storage: { list: (prefix: string) => Promise<{ path: string, bytes: number }[]> },
  *   store: ReturnType<typeof import("../store/model-store.js").createModelStore>,
- *   catalogue: { models: import("../catalogue/catalogue.js").ModelEntry[] },
+ *   catalogue: { models: import("../catalogue/catalogue.js").ModelEntry[],
+ *     transcribe?: { whisper: import("../catalogue/catalogue.js").ModelEntry, separate: import("../catalogue/catalogue.js").ModelEntry } },
  *   jobRuns: () => boolean,
  *   removeItem: (item: ShelfItem) => Promise<void>,
  *   voices: ReturnType<typeof import("../voices/voice-store.js").createVoiceStore>,
@@ -40,7 +42,12 @@ export function createManageView({
   shelf, storage, store, catalogue, jobRuns, removeItem, voices, removeVoice, jobVoices, onOpen, onClose, refreshLater,
 }) {
   const pane = $("manage-pane");
-  const lists = { books: $("manage-books"), narrations: $("manage-narrations"), voices: $("manage-voices"), models: $("manage-models") };
+  const lists = {
+    books: $("manage-books"), narrations: $("manage-narrations"), transcripts: $("manage-transcripts"), voices: $("manage-voices"),
+    models: $("manage-models"), transcribeModels: $("manage-transcribe-models"),
+  };
+  // Whisper, and the voice separation of "Music behind the voice".
+  const transcribeEntries = catalogue.transcribe ? [catalogue.transcribe.whisper, catalogue.transcribe.separate] : [];
   let seq = 0;
   /** @type {Map<string, string>} the message of a removal that failed, by row id; it shows until the next click */
   const failed = new Map();
@@ -103,22 +110,24 @@ export function createManageView({
     } else replaceKeepingFocus(list, rows);
   }
 
-  /** Reads the sizes from storage and draws the three lists. */
+  /** Reads the sizes from storage and draws the lists. */
   async function draw() {
     const mine = ++seq;
     const items = await shelf.list();
     const sizes = await Promise.all(items.map((item) => shelf.bytesOf(item.id)));
     const own = await voices.list();
     const ownSizes = await Promise.all(own.map((v) => voices.bytesOf(v.id)));
-    const stored = await Promise.all(catalogue.models.map(async (entry) => ({ entry, files: await storage.list(`models/${entry.id}/`) })));
+    const storedOf = (entries) => Promise.all(entries.map(async (entry) => ({ entry, files: await storage.list(`models/${entry.id}/`) })));
+    const [stored, transcribeStored] = await Promise.all([storedOf(catalogue.models), storedOf(transcribeEntries)]);
     if (mine !== seq) return;
     const itemRows = (kind) => items.flatMap((item, i) => item.kind !== kind ? [] : [row({
       id: `item:${item.id}`, name: item.title, sizeText: decimalSize(sizes[i]), label: "Remove",
       disabled: kind === "narration" && item.state === "converting" && jobRuns(),
-      onClick: () => removeItem(item),
+      onClick: () => removeItem(item), ...(kind === "transcript" ? { kind: "Transcript" } : {}),
     })]);
     fill(lists.books, itemRows("book"));
     fill(lists.narrations, itemRows("narration"));
+    fill(lists.transcripts, itemRows("transcript"));
     // The engine reads a voice's files while a job speaks with it, like the model files below.
     const speaking = new Set(jobVoices(items).filter(isOwnVoice).map(ownVoiceId));
     // No job speaks with a voice made from a recording: its Remove is always on.
@@ -130,10 +139,12 @@ export function createManageView({
     })));
     // The engine reads the model files while a job runs.
     const running = jobRuns();
-    fill(lists.models, stored.filter((s) => s.files.length > 0).map(({ entry, files }) => row({
-      id: `model:${entry.id}`, name: listName(catalogue, entry, languageName), sizeText: decimalSize(sum(files)),
+    const modelRows = (list, name) => list.filter((s) => s.files.length > 0).map(({ entry, files }) => row({
+      id: `model:${entry.id}`, name: name(entry), sizeText: decimalSize(sum(files)),
       label: "Remove the files", disabled: running, note: running ? IN_USE : "", busy: jobRuns, onClick: () => store.remove(entry),
-    })));
+    }));
+    fill(lists.models, modelRows(stored, (entry) => listName(catalogue, entry, languageName)));
+    fill(lists.transcribeModels, modelRows(transcribeStored, (entry) => entry.name));
   }
 
   const open = () => {

@@ -1,4 +1,4 @@
-// The shelf: the books, the narrations and the storage line.
+// The shelf: the books, the narrations, the transcripts and the storage line.
 import { bookPercent } from "../jobs/convert-book.js";
 
 import { coverElement } from "./cover.js";
@@ -18,11 +18,21 @@ export function formatLength(seconds) {
 
 const readyText = (item) => ["ready", formatLength(item.seconds), languageName(item.language)].join(" · ");
 
-/** A book's state with the percent of its last checkpoint; a narration's state. */
+/** The share of a transcript's audio in ready parts, in whole percent. */
+function transcriptPercent(item) {
+  const total = item.parts.reduce((n, p) => n + p.seconds, 0);
+  const ready = item.parts.reduce((n, p) => (p.state === "ready" ? n + p.seconds : n), 0);
+  return total > 0 ? Math.floor((100 * ready) / total) : 0;
+}
+
+/** A book's or a transcript's state with its percent done; a narration's state. */
 export function stateText(item) {
-  if (item.state === "choosing") return "Choose a voice";
+  if (item.state === "choosing") return item.kind === "transcript" ? "Choose the language" : "Choose a voice";
   if (item.state === "ready") return readyText(item);
-  if (item.kind === "book" && (item.state === "converting" || item.state === "paused")) return `${item.state} · ${bookPercent(item)}%`;
+  if (item.state === "converting" || item.state === "paused") {
+    if (item.kind === "book") return `${item.state} · ${bookPercent(item)}%`;
+    if (item.kind === "transcript" && item.parts) return `${item.state} · ${transcriptPercent(item)}%`;
+  }
   return item.state;
 }
 
@@ -33,6 +43,7 @@ export function stateText(item) {
 export function createShelfView({ onSelect, onRemove }) {
   const books = document.getElementById("books-list");
   const narrations = document.getElementById("shelf-list");
+  const transcripts = document.getElementById("transcripts-list");
   const storage = document.getElementById("storage");
 
   function row(item, { selected, busy, cover }) {
@@ -52,8 +63,8 @@ export function createShelfView({ onSelect, onRemove }) {
     title.className = "item-title";
     title.dataset.id = `open:${item.id}`;
     title.textContent = item.title;
-    // A book opens in every state; a narration plays once it is ready.
-    title.disabled = item.kind !== "book" && item.state !== "ready";
+    // A book or a transcript opens in every state; a narration plays once it is ready.
+    title.disabled = item.kind === "narration" && item.state !== "ready";
     if (selected) title.setAttribute("aria-current", "true");
     title.onclick = () => onSelect(item);
 
@@ -67,7 +78,7 @@ export function createShelfView({ onSelect, onRemove }) {
     remove.dataset.id = `remove:${item.id}`;
     remove.textContent = "Remove";
     // The narration in work belongs to the running Make; Cancel stops it.
-    remove.disabled = item.kind !== "book" && busy && item.state === "converting";
+    remove.disabled = item.kind === "narration" && busy && item.state === "converting";
     remove.onclick = () => {
       remove.disabled = true;
       onRemove(item);
@@ -91,13 +102,14 @@ export function createShelfView({ onSelect, onRemove }) {
 
   return {
     /**
-     * @param {ShelfItem[]} items books and narrations, newest first
+     * @param {ShelfItem[]} items books, narrations and transcripts, newest first
      * @param {{ selectedId: string | null, usage: number, busy: boolean, covers: Map<string, string> }} state
      *   `covers`: object URLs of the book covers by id
      */
     render(items, state) {
       fill(books, items.filter((i) => i.kind === "book"), "No books yet.", state);
       fill(narrations, items.filter((i) => i.kind === "narration"), "No narrations yet.", state);
+      fill(transcripts, items.filter((i) => i.kind === "transcript"), "No transcripts yet.", state);
       storage.textContent = `${decimalSize(state.usage)} used in this browser`;
     },
   };

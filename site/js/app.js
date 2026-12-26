@@ -1,16 +1,18 @@
-// The page: checks the browser, then connects the Text tool, the shelf, the job queue, the player and the
-// Audiobooks tool (ui/books-tool.js) to the real modules.
+// The page: checks the browser, then connects the Text tool, the shelf, the job queue, the player, the Audiobooks
+// tool (ui/books-tool.js) and the Transcribe tool (ui/transcribe-tool.js) to the real modules.
 import { useCatalogueNames } from "./ui/language-names.js";
-import { findModel } from "./catalogue/catalogue.js";
+import { findModel, totalBytes } from "./catalogue/catalogue.js";
 import { createModelStore, ModelStoreError } from "./store/model-store.js";
 import { createOpfsStorage } from "./store/opfs.js";
 import { createShelf, ItemGoneError } from "./store/shelf.js";
-import { runEngine } from "./engine/engine-client.js";
+import { runEngine, runEngineSingle } from "./engine/engine-client.js";
 import { encodeM4a, openSegmentEncoder, joinSegments } from "./audio/encoder-client.js";
 import { rewriteModelUrl } from "./config.js";
 import { probeFeatures, checkFeatures } from "./features.js";
 import { narrate, makeSample, checkText, spaceNeeded, throwIfAborted, NarrationError } from "./text/narration.js";
 import { convertBook } from "./jobs/convert-book.js";
+import { transcribeItem } from "./jobs/transcribe.js";
+import { decodeFile } from "./transcribe/decode-client.js";
 import { createJobQueue } from "./jobs/queue.js";
 import { createWakeLock } from "./device/wake-lock.js";
 import { renderUnsupported } from "./ui/unsupported.js";
@@ -18,6 +20,7 @@ import { createTextTool } from "./ui/text-tool.js";
 import { createShelfView } from "./ui/shelf-view.js";
 import { createBooksTool } from "./ui/books-tool.js";
 import { createManageView } from "./ui/manage-view.js";
+import { createTranscribeTool } from "./ui/transcribe-tool.js";
 import { createPlayer } from "./ui/player.js";
 import { createIntro } from "./ui/intro.js";
 import { createWelcome } from "./ui/welcome.js";
@@ -111,6 +114,37 @@ async function start() {
     speedFor: (model) => speeds.speedOf(model).speed,
     recordSpeed: (modelId, measure) => { speeds.record(modelId, measure); intro.showLine(); },
   };
+  const transcribeDeps = {
+    shelf, storage, decodeFile, runEngineSingle,
+    ensureModels: (options) => ensureTranscribeModels(options),
+    sourceBlob: (item) => transcribe.sourceBlob(item),
+  };
+
+  /**
+   * The files of one transcript run: Whisper, and the separation model with `separate`, from the model store (their
+   * progress counted as one download); without it the site's own voice detector files.
+   * @returns {Promise<import("./jobs/transcribe.js").TranscribeModels>}
+   */
+  async function ensureTranscribeModels({ separate, signal, onProgress }) {
+    const { whisper, separate: separation, vad } = catalogue.transcribe;
+    const entries = separate ? [whisper, separation] : [whisper];
+    const all = entries.reduce((sum, entry) => sum + totalBytes(entry), 0);
+    let before = 0;
+    const ensured = [];
+    for (const entry of entries) {
+      ensured.push(await store.ensure(entry, {
+        signal,
+        onProgress: (p) => onProgress?.({ loadedBytes: before + p.entryLoadedBytes, totalBytes: all }),
+      }));
+      before += totalBytes(entry);
+    }
+    const siteFile = async (file) => {
+      const response = await fetch(rewriteModelUrl(file.url, false), { signal });
+      if (!response.ok) throw new Error(`${file.url} answered ${response.status}`);
+      return { mount: file.mount, blob: await response.blob() };
+    };
+    return { asr: ensured[0], sep: ensured[1] ?? [], vad: separate ? [] : await Promise.all(vad.files.map(siteFile)) };
+  }
 
   /** The selected book or narration; a newer `seq` makes an older selection that still reads come to nothing. */
   const selection = { id: null, seq: 0 };
@@ -131,9 +165,10 @@ async function start() {
   const queue = createJobQueue({
     shelf,
     convertBook: (id, options) => convertBook({ id, deps: bookDeps, ...options }),
+    convertTranscript: (id, options) => transcribeItem({ id, deps: transcribeDeps, ...options }),
     runExclusive: (fn) => navigator.locks.request(LOCK, fn),
     onChange: (change) => {
-      books.onQueueChange(change);
+      (transcribe.owns(change.id) ? transcribe : books).onQueueChange(change);
       intro.refresh();
       wakeLock.setConverting(queue.converting() !== null);
     },
@@ -148,13 +183,15 @@ async function start() {
   });
   const view = createShelfView({
     onSelect: (item) => select(item).catch((e) => showError(item, e)),
-    onRemove: (item) => (item.kind === "book" ? books.remove(item) : remove(item)).catch((e) => showError(item, e)),
+    onRemove: (item) => removeItem(item).catch((e) => showError(item, e)),
   });
+  /** A book and a transcript stop their work first and ask; a narration goes at once. */
+  const removeItem = (item) => (item.kind === "book" ? books.remove(item) : item.kind === "transcript" ? transcribe.remove(item) : remove(item));
 
-  // The tools: Audiobooks (the page opens on it) and Text. Manage, Choose a voice and Describe a voice take their
-  // place while open.
-  const tabs = { books: $("tab-books"), text: $("tab-text") };
-  const panes = { books: $("books-pane"), text: $("text-pane") };
+  // The tools: Audiobooks (the page opens on it), Text and Transcribe. Manage, Choose a voice and Describe a voice take
+  // their place while open.
+  const tabs = { books: $("tab-books"), text: $("tab-text"), transcribe: $("tab-transcribe") };
+  const panes = { books: $("books-pane"), text: $("text-pane"), transcribe: $("transcribe-pane") };
   let current = "books";
   /** The Text tab's clip and sample stop when the tab hides. */
   const stopText = () => {
@@ -203,9 +240,14 @@ async function start() {
     listen, wakeLock,
   });
 
-  const showError = (item, error) => (item.kind === "book" ? books.showError(error) : tool.showError(error));
+  const transcribe = createTranscribeTool({
+    catalogue, shelf, store, queue, selection, storage: localStorage, checkSpace, showTool, refreshLater, wakeLock,
+  });
 
-  /** Shows a tool; body.tool-books or body.tool-text picks where a phone puts the shelf. */
+  const showError = (item, error) =>
+    (item.kind === "book" ? books : item.kind === "transcript" ? transcribe : tool).showError(error);
+
+  /** Shows a tool; body.tool-books, body.tool-text or body.tool-transcribe picks where a phone puts the shelf. */
   function showTool(name) {
     current = name;
     manage.hide();
@@ -234,13 +276,14 @@ async function start() {
   }
   tabs.books.onclick = () => showTool("books");
   tabs.text.onclick = () => showTool("text");
+  tabs.transcribe.onclick = () => showTool("transcribe");
 
   const manage = createManageView({
     shelf, storage, store, catalogue,
     jobRuns: () => queue.converting() !== null || work !== null,
     voices: voiceStore, removeVoice,
     jobVoices: (items) => [items.find((i) => i.id === queue.converting())?.voice ?? null, workVoice],
-    removeItem: (item) => (item.kind === "book" ? books.remove(item) : remove(item)),
+    removeItem,
     onOpen: () => { hideVoicePane(); hideTools(); },
     onClose: () => showTool(current),
     refreshLater,
@@ -256,6 +299,7 @@ async function start() {
     for (const item of bookItems) player.update(item);
     view.render(items, { selectedId: selection.id, usage, busy, covers });
     books.show(bookItems.find((i) => i.id === selection.id) ?? null, covers);
+    transcribe.show(items.filter((i) => i.kind === "transcript"));
     manage.refresh();
   }
   function refreshLater() {
@@ -401,6 +445,7 @@ async function start() {
 
   async function select(item) {
     if (item.kind === "book") return books.select(item);
+    if (item.kind === "transcript") return transcribe.select(item);
     const seq = ++selection.seq;
     // The narration plays also when a book is selected while its files are read; the view follows the newest selection.
     const loaded = await player.playNarration({
