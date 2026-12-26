@@ -16,8 +16,6 @@ const LANGUAGE = { "english-talk": "en", bhajan: "hi", chant: "sa" };
 const RESULT = /^audio ([\d.]+) s · wall ([\d.]+) s · speed ([\d.]+)× real time$/;
 const RUN_TIMEOUT = 60 * 60_000;
 const SKIP = STAGE0 ? null : "needs WASMVOICE_STAGE0 (the stage-0 folder)";
-// Silero is tiny: on 10 min of speech the CPU took 1.6 s and WebGPU 53 s.
-const VAD_BACKEND = ["--backend", "cpu", "--threads", "1"];
 
 const clip = (kind, rate) => join(STAGE0, "clips", `${kind}-${rate}.wav`);
 
@@ -90,7 +88,7 @@ export const measureChecks = [
         const vad = await (await fetch("/models/silero_vad/silero_vad_16k.safetensors")).blob();
         const started = performance.now();
         const { files: [segments] } = await runEngineSingle({
-          engineUrl: "/engine/transcribe/", args: [...vadArgs(), ...${js(VAD_BACKEND)}], collect: ["/out/segments.json"],
+          engineUrl: "/engine/transcribe/", args: vadArgs(), collect: ["/out/segments.json"],
           files: [{ mount: "/vad/silero_vad_16k.safetensors", blob: vad },
             { mount: "/in/part.wav", blob: document.getElementById("stt-audio").files[0] }],
         });

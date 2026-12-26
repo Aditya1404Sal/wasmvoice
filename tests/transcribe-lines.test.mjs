@@ -86,3 +86,10 @@ test("the 84 limit counts graphemes, not UTF-16 units", () => {
   assert.equal(lines.length, 2);
   assert.equal(lines[1].text, "ॐ");
 });
+
+test("a longer pause can be asked for", () => {
+  const words = [w("one", 0, 0.5), w("two", 1.5, 1.8), w("three", 3.6, 3.9)];
+  assert.deepEqual(makeLines(words, "en").map((l) => l.text), ["one", "two", "three"]);
+  assert.deepEqual(makeLines(words, "en", { pauseSeconds: 1.5 }).map((l) => l.text), ["one two", "three"]);
+  assert.deepEqual(makeLines(words, "en", {}).map((l) => l.text), ["one", "two", "three"]);
+});

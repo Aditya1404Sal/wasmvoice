@@ -9,8 +9,8 @@ const MIN_CUE_SECONDS = 0.2;
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const graphemes = (text) => [...segmenter.segment(text)].length;
 
-/** Words {word,start,end} to lines {start,end,text}; `language` is the Whisper code. */
-export function makeLines(words, language) {
+/** Words {word,start,end} to lines {start,end,text}; `language` is the Whisper code; a gap of `pauseSeconds` ends a line. */
+export function makeLines(words, language, { pauseSeconds = PAUSE_SECONDS } = {}) {
   const glue = NO_SPACE.has(language) ? "" : " ";
   const lines = [];
   let cur = null;
@@ -21,7 +21,7 @@ export function makeLines(words, language) {
   for (const { word, start, end } of words) {
     if (cur) {
       const chars = cur.chars + glue.length + graphemes(word);
-      if (start - cur.end >= PAUSE_SECONDS || chars > MAX_CHARS || end - cur.start > MAX_SECONDS) flush();
+      if (start - cur.end >= pauseSeconds || chars > MAX_CHARS || end - cur.start > MAX_SECONDS) flush();
     }
     if (cur) {
       cur.chars += glue.length + graphemes(word);

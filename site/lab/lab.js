@@ -26,8 +26,6 @@ const BACKGROUND_MS = 120_000;
 const MIRROR_KEY = "wasmvoice.mirror";
 const PHASES = { mounting: "copying the model into the engine", working: "making speech" };
 const TRANSCRIBE_ENGINE = "/engine/transcribe/";
-/** The GPU and one thread, as the voice families run. */
-const BACKEND = ["--backend", "webgpu", "--threads", "1"];
 
 const $ = (id) => document.getElementById(id);
 const mib = (bytes) => (bytes / 1048576).toFixed(0);
@@ -313,7 +311,7 @@ async function speechToText(check) {
   if (separate) {
     status(`${check}: separating the voice.`);
     const { files: [stem] } = await runEngineSingle({
-      engineUrl: TRANSCRIBE_ENGINE, args: [...separateArgs("roformer"), ...BACKEND], collect: [VOICE_STEM_PATH],
+      engineUrl: TRANSCRIBE_ENGINE, args: separateArgs("roformer"), collect: [VOICE_STEM_PATH],
       files: [{ mount: "/separate.gguf", blob: separateModel }, { mount: "/in/part.wav", blob: audio }],
     });
     voice = new Blob([stem.bytes]);
@@ -321,7 +319,7 @@ async function speechToText(check) {
   }
   status(`${check}: finding the words.`);
   const { files: [text, words] } = await runEngineSingle({
-    engineUrl: TRANSCRIBE_ENGINE, args: [...asrArgs({ language: $("stt-language").value.trim() }), ...BACKEND],
+    engineUrl: TRANSCRIBE_ENGINE, args: asrArgs({ language: $("stt-language").value.trim() }),
     collect: ["/out/text.txt", "/out/words.json"],
     files: [{ mount: "/model.gguf", blob: model }, { mount: "/in/part.wav", blob: voice }],
   });
