@@ -7,6 +7,7 @@ const SITES = ["https://wasmvoice.com", "https://test.wasmvoice.com"];
 const DEV_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/;
 const AUDIO = "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio";
 const DAY_MS = 24 * 3600_000;
+const PAGE_UPDATE_GAP_MS = 10 * 60_000;
 const EXPOSED = "X-Title, X-Duration, X-Bytes";
 
 export interface Config {
@@ -45,8 +46,8 @@ export function checkRequest(req: Request, allow: Pick<Config, "port" | "dev"> =
 }
 
 const common = (deno: string) => ["--ignore-config", "--no-playlist", "--js-runtimes", `deno:${deno}`];
-/** yt-dlp's arguments that give the link's facts as JSON. */
-export const infoArgs = (url: string, deno: string) => [...common(deno), "-J", "--", url];
+/** yt-dlp's arguments that give the link's facts as JSON; a playlist or channel answers at once, without reading each video. */
+export const infoArgs = (url: string, deno: string) => [...common(deno), "-J", "--flat-playlist", "--", url];
 /** yt-dlp's arguments that stream the link's best audio to stdout; the link is one argument after `--`. */
 export const ytDlpArgs = (url: string, deno: string) => [...common(deno), "-f", AUDIO, "-o", "-", "--", url];
 
@@ -110,6 +111,7 @@ export function startHelper(config: Config) {
     busy: false,
     version: null as Promise<string> | null,
     updating: null as Promise<void> | null,
+    pageUpdatedAt: 0,
   };
 
   const readVersion = async () => {
@@ -122,7 +124,11 @@ export function startHelper(config: Config) {
     return v;
   }
 
-  /** yt-dlp -U, at most once in 24 hours; the time is written first, so a restart loop does not repeat it. */
+  async function updateYtDlp(): Promise<void> {
+    await run(config.ytDlp, ["-U"]);
+    await (state.version = readVersion());
+  }
+  /** The start-up update: yt-dlp -U at most once in 24 hours; the time is written first, so a restart loop does not repeat it. */
   async function updateOnceADay(): Promise<void> {
     if (!config.selfUpdate) return;
     const stamp = `${config.home}/updated-at`;
@@ -130,10 +136,16 @@ export function startHelper(config: Config) {
     if (Math.abs(Date.now() - last) < DAY_MS) return;
     await Deno.mkdir(config.home, { recursive: true });
     await Deno.writeTextFile(stamp, String(Date.now()));
-    await run(config.ytDlp, ["-U"]);
-    await (state.version = readVersion());
+    await updateYtDlp();
   }
-  const update = () => (state.updating ??= updateOnceADay().catch(() => {}).finally(() => (state.updating = null)));
+  /** The page's "Update yt-dlp": yt-dlp -U unless a page-asked update ran in the last 10 minutes (kept in memory only). */
+  async function updateForPage(): Promise<void> {
+    if (!config.selfUpdate || Date.now() - state.pageUpdatedAt < PAGE_UPDATE_GAP_MS) return;
+    state.pageUpdatedAt = Date.now();
+    await updateYtDlp();
+  }
+  // One update at a time, whoever asks.
+  const guarded = (task: () => Promise<void>) => (state.updating ??= task().catch(() => {}).finally(() => (state.updating = null)));
 
   async function audio(req: Request, cors: Record<string, string>): Promise<Response> {
     const url = linkOf(await req.json().catch(() => null));
@@ -243,14 +255,14 @@ export function startHelper(config: Config) {
     if (route === "GET /status") return json(200, { name: "wasmvoice-helper", version: 1, ytDlp: await version() }, cors);
     if (route === "POST /audio") return await audio(req, cors);
     if (route === "POST /update") {
-      await update();
+      await guarded(updateForPage);
       return json(200, { ytDlp: await version() }, cors);
     }
     return new Response(null, { status: 404, headers: cors });
   }
 
   const server = Deno.serve({ hostname: "127.0.0.1", port: config.port, onListen() {} }, handle);
-  update();
+  guarded(updateOnceADay);
   return {
     port: server.addr.port,
     async shutdown() {
