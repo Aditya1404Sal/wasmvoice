@@ -21,6 +21,8 @@ ff "${tone[@]}" -c:a libopus -b:a 48k "$OUT/tone.webm"
 ff "${tone[@]}" -c:a vorbis -strict experimental -q:a 2 "$OUT/tone.ogg"
 ff "${tone[@]}" -ar 8000 -ac 1 -c:a pcm_s16le "$OUT/tone.wav"
 ff "${video[@]}" -c:v mpeg4 -q:v 20 "$OUT/noaudio.mp4"
+# An audio track that the moov declares, with no samples: the bitstream filter drops every audio packet.
+ff "${video[@]}" "${tone[@]}" -c:v mpeg4 -q:v 20 -c:a aac -bsf:a "noise=drop=1" -movflags frag_keyframe+empty_moov "$OUT/emptyaudio.mp4"
 
 for f in "$OUT"/*; do
   size="$(stat -f %z "$f")"

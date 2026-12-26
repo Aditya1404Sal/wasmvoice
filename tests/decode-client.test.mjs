@@ -128,3 +128,57 @@ test("an aborted signal or a rate other than 16000 or 44100 starts no worker", w
   await assert.rejects(decodeFile(blob, { rate: 48000, onPiece: () => {} }), RangeError);
   assert.equal(FakeWorker.made.length, 0);
 }));
+
+// The real decoder worker (a classic script) in Node, behind the client: its wasm module is a stand-in.
+let workerRun = 0;
+/**
+ * Loads a fresh copy of decode-worker.js whose module gives these pulls (sample counts) in turn, and links it to
+ * the client as its Worker. Each pull of n > 0 samples holds 1, 2, ... n.
+ */
+async function linkWorker(pulls, openCode = 0) {
+  const heap = new Int16Array(64).map((_, i) => i + 1);
+  globalThis.importScripts = () => {};
+  globalThis.FileReaderSync = class { readAsArrayBuffer() { return new ArrayBuffer(0); } };
+  globalThis.createDecodeModule = async () => ({
+    HEAP16: heap, HEAPU8: new Uint8Array(heap.buffer),
+    _decode_open: () => openCode, _decode_pull: () => pulls.shift(), _decode_out: () => 0, _decode_close: () => {},
+  });
+  const worker = { postMessage: null };
+  globalThis.self = worker;
+  await import(`../site/js/transcribe/decode-worker.js?run=${++workerRun}`);
+  const onmessage = worker.onmessage;
+  globalThis.Worker = class {
+    constructor() { worker.postMessage = (data) => this.onmessage?.({ data }); }
+    postMessage(data) { onmessage({ data }); }
+    terminate() {}
+  };
+}
+
+const withLinkedWorker = (fn) => async () => {
+  try {
+    await fn();
+  } finally {
+    for (const name of ["Worker", "self", "importScripts", "FileReaderSync", "createDecodeModule"]) delete globalThis[name];
+  }
+};
+
+test("the worker hands over each piece with its start, then the sample count", withLinkedWorker(async () => {
+  await linkWorker([3, 2, 0]);
+  const got = [];
+  const result = await decodeFile(blob, { rate: 16000, onPiece: (pcm, start) => got.push([[...pcm], start]) });
+  assert.deepEqual(got, [[[1, 2, 3], 0], [[1, 2], 3]]);
+  assert.deepEqual(result, { samples: 5, sampleRate: 16000 });
+}));
+
+test("an audio stream that decodes to no samples is no-audio", withLinkedWorker(async () => {
+  await linkWorker([0]);
+  await assert.rejects(decodeFile(blob, { rate: 16000, onPiece: () => {} }),
+    (e) => e instanceof DecodeError && e.code === "no-audio" && e.message === "This file has no sound.");
+}));
+
+test("the worker's open and pull failures are DecodeErrors", withLinkedWorker(async () => {
+  for (const [pulls, openCode, code] of [[[], 1, "unreadable"], [[], 2, "no-audio"], [[-5], 0, "unreadable"]]) {
+    await linkWorker(pulls, openCode);
+    await assert.rejects(decodeFile(blob, { rate: 16000, onPiece: () => {} }), (e) => e instanceof DecodeError && e.code === code);
+  }
+}));

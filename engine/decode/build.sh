@@ -43,7 +43,7 @@ emconfigure "$SRC/configure" \
   --disable-asm --disable-x86asm --disable-inline-asm \
   --disable-debug --disable-autodetect \
   --enable-demuxer=mov,matroska,ogg,mp3,wav \
-  --enable-decoder=aac,opus,mp3float,vorbis,flac,pcm_s16le,pcm_f32le \
+  --enable-decoder=aac,opus,mp3float,vorbis,flac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_u8,pcm_f32le \
   --enable-swresample \
   --extra-cflags=-O3
 emmake make -j 8 libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a

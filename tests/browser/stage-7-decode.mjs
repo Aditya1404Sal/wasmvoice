@@ -44,17 +44,29 @@ const decode = (blobCode, rate, more = "") => `(async () => {
 
 const bytesBlob = (b64) => `new Blob([Uint8Array.from(atob(${js(b64)}), (c) => c.charCodeAt(0))])`;
 
-/** Page code: a 16-bit stereo WAV of a 300 Hz tone, `seconds` long at 44.1 kHz (4.4 MB for 25 s: several 1 MiB reads). */
-const longWav = (seconds) => `(() => {
-  const rate = 44100, frames = ${seconds} * rate, bytes = new Uint8Array(44 + frames * 4), v = new DataView(bytes.buffer);
+/** The fixtures' signal as a page expression in t (seconds). */
+const TONE_WAVE = "t < 3 ? 0.25 * Math.sin(2 * Math.PI * 1000 * t) : t < 4 ? 0 : 0.25 * Math.sin(2 * Math.PI * 440 * t)";
+
+/** Page code: a PCM WAV (8-bit unsigned, or 16, 24 or 32-bit signed) of `wave`, a page expression in t from -1 to 1. */
+const wavBlob = ({ seconds, rate, channels, bits }, wave) => `(() => {
+  const frames = Math.round(${seconds} * ${rate}), width = ${bits} / 8, align = ${channels} * width;
+  const bytes = new Uint8Array(44 + frames * align), v = new DataView(bytes.buffer);
   const text = (at, s) => [...s].forEach((c, i) => (bytes[at + i] = c.charCodeAt(0)));
-  text(0, "RIFF"); v.setUint32(4, 36 + frames * 4, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 4, true);
-  v.setUint16(32, 4, true); v.setUint16(34, 16, true); text(36, "data"); v.setUint32(40, frames * 4, true);
+  text(0, "RIFF"); v.setUint32(4, 36 + frames * align, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, ${channels}, true); v.setUint32(24, ${rate}, true);
+  v.setUint32(28, ${rate} * align, true); v.setUint16(32, align, true); v.setUint16(34, ${bits}, true);
+  text(36, "data"); v.setUint32(40, frames * align, true);
+  const full = 2 ** (${bits} - 1) - 1;
   for (let i = 0; i < frames; i++) {
-    const s = Math.round(8000 * Math.sin(2 * Math.PI * 300 * i / rate));
-    v.setInt16(44 + i * 4, s, true);
-    v.setInt16(46 + i * 4, s, true);
+    const t = i / ${rate};
+    const s = Math.round((${wave}) * full);
+    for (let c = 0; c < ${channels}; c++) {
+      const at = 44 + i * align + c * width;
+      if (${bits} === 8) bytes[at] = s + 128;
+      else if (${bits} === 16) v.setInt16(at, s, true);
+      else if (${bits} === 24) { v.setUint16(at, s & 0xffff, true); v.setInt8(at + 2, s >> 16); }
+      else v.setInt32(at, s, true);
+    }
   }
   return new Blob([bytes]);
 })()`;
@@ -69,6 +81,21 @@ const RANDOM_BLOB = `(() => {
   }
   return new Blob([bytes]);
 })()`;
+
+/** Page code for decode's `more`: the RMS and the frequency of the fixtures' three spans. */
+const TONE_FACTS = ", silence: rms(span(3, 4)), tone: rms(span(0.5, 2.5)), high: hz(span(0.5, 2.5)), low: hz(span(4.5, 5.5))";
+
+/** 6 s, silence from 3 to 4 s, and the two tones where they belong. */
+function assertTone(assert, out, rate, what, log) {
+  assert.equal(out.error, undefined, `${what}: ${out.error} ${out.code} ${out.message}`);
+  assertPieces(assert, out, rate, what);
+  assert.ok(Math.abs(out.samples - 6 * rate) <= 0.05 * rate, `${what}: ${out.samples} samples, not 6 s`);
+  assert.ok(out.silence < 0.01, `${what}: the silence from 3 to 4 s has an RMS of ${out.silence}`);
+  assert.ok(out.tone > 0.1, `${what}: the tone has an RMS of ${out.tone}`);
+  assert.ok(Math.abs(out.high - 1000) < 20, `${what}: the first tone is ${out.high} Hz`);
+  assert.ok(Math.abs(out.low - 440) < 10, `${what}: the second tone is ${out.low} Hz`);
+  log(`${what}: ${out.samples} samples, silence RMS ${out.silence.toFixed(5)}, tones ${out.high.toFixed(1)} and ${out.low.toFixed(1)} Hz`);
+}
 
 /** The pieces are Int16Array, at most 10 s each, one after the other from 0, and they add up to the samples. */
 function assertPieces(assert, out, rate, what) {
@@ -94,18 +121,19 @@ export const decodeChecks = [
       for (const name of TONES) {
         const b64 = base64(name);
         for (const rate of RATES) {
-          const what = `${name} at ${rate} Hz`;
-          const out = await page.eval(decode(bytesBlob(b64), rate,
-            ", silence: rms(span(3, 4)), tone: rms(span(0.5, 2.5)), high: hz(span(0.5, 2.5)), low: hz(span(4.5, 5.5))"));
-          assert.equal(out.error, undefined, `${what}: ${out.error} ${out.code} ${out.message}`);
-          assertPieces(assert, out, rate, what);
-          assert.ok(Math.abs(out.samples - 6 * rate) <= 0.05 * rate, `${what}: ${out.samples} samples, not 6 s`);
-          assert.ok(out.silence < 0.01, `${what}: the silence from 3 to 4 s has an RMS of ${out.silence}`);
-          assert.ok(out.tone > 0.1, `${what}: the tone has an RMS of ${out.tone}`);
-          assert.ok(Math.abs(out.high - 1000) < 20, `${what}: the first tone is ${out.high} Hz`);
-          assert.ok(Math.abs(out.low - 440) < 10, `${what}: the second tone is ${out.low} Hz`);
-          log(`${what}: ${out.samples} samples, silence RMS ${out.silence.toFixed(5)}, tones ${out.high.toFixed(1)} and ${out.low.toFixed(1)} Hz`);
+          assertTone(assert, await page.eval(decode(bytesBlob(b64), rate, TONE_FACTS)), rate, `${name} at ${rate} Hz`, log);
         }
+      }
+    },
+  },
+  {
+    name: "24-bit, 32-bit and 8-bit WAVs decode like the 16-bit one",
+    timeout: 120_000,
+    async run({ page, site, assert, log }) {
+      await page.goto(site + "notices.html");
+      for (const bits of [24, 32, 8]) {
+        const wav = wavBlob({ seconds: 6, rate: 44100, channels: 2, bits }, TONE_WAVE);
+        for (const rate of RATES) assertTone(assert, await page.eval(decode(wav, rate, TONE_FACTS)), rate, `${bits}-bit WAV at ${rate} Hz`, log);
       }
     },
   },
@@ -123,12 +151,23 @@ export const decodeChecks = [
     },
   },
   {
+    name: "an audio track without samples is no-audio",
+    timeout: 60_000,
+    async run({ page, site, assert }) {
+      await page.goto(site + "notices.html");
+      const out = await page.eval(decode(bytesBlob(base64("emptyaudio.mp4")), 16000));
+      assert.deepEqual(out, { error: "DecodeError", code: "no-audio", message: "This file has no sound." });
+    },
+  },
+  {
     name: "a 25 s file comes in pieces of at most 10 s, one after the other",
     timeout: 60_000,
     async run({ page, site, assert, log }) {
       await page.goto(site + "notices.html");
       for (const rate of RATES) {
-        const out = await page.eval(decode(longWav(25), rate));
+        // 4.4 MB: the decoder reads it in several 1 MiB slices.
+        const wav = wavBlob({ seconds: 25, rate: 44100, channels: 2, bits: 16 }, "0.244 * Math.sin(2 * Math.PI * 300 * t)");
+        const out = await page.eval(decode(wav, rate));
         assert.equal(out.error, undefined, `${out.error} ${out.code} ${out.message}`);
         assertPieces(assert, out, rate, `25 s at ${rate} Hz`);
         assert.ok(Math.abs(out.samples - 25 * rate) <= 0.05 * rate, `${out.samples} samples, not 25 s`);

@@ -9,5 +9,5 @@ Licence:        GNU Lesser General Public License, version 2.1 or later (LGPL-2.
                 The licence text is in LICENSE.LGPL-2.1.txt next to this file.
 Build:          /source/decode-build.sh on this site (with /source/decode_shim.c and /source/ffmpeg.json). It configures
                 FFmpeg with only the mov, matroska, ogg, mp3 and wav demuxers, FFmpeg's own aac, opus, mp3float, vorbis,
-                flac, pcm_s16le and pcm_f32le decoders and swresample (no --enable-gpl, no --enable-nonfree, no outside
-                library), and links it with decode_shim.c.
+                flac, pcm_s16le, pcm_s24le, pcm_s32le, pcm_u8 and pcm_f32le decoders and swresample (no --enable-gpl,
+                no --enable-nonfree, no outside library), and links it with decode_shim.c.

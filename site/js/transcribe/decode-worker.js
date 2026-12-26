@@ -37,6 +37,8 @@ function pull() {
   if (n < 0) return fail("unreadable");
   if (n === 0) {
     decoder._decode_close();
+    // An audio track that gives no samples has no sound either.
+    if (handed === 0) return fail("no-audio");
     self.postMessage({ type: "end", samples: handed });
     return;
   }
