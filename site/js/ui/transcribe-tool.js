@@ -75,13 +75,13 @@ export function progressLine(progress) {
 
 /**
  * Bytes of free storage a transcript needs: its parts at the peak (the whole length as 16-bit WAV, at 44.1 kHz with
- * `separate`), and twice the model files it does not have yet, as for a book.
- * @param {{ seconds: number | null, separate: boolean, missingBytes: number }} input
+ * `separate`; none once the parts are stored), and twice the model files it does not have yet, as for a book.
+ * @param {{ seconds: number | null, separate: boolean, missingBytes: number, partsStored?: boolean }} input
  * @returns {{ model: number, output: number }}
  */
-export function transcriptSpace({ seconds, separate, missingBytes }) {
+export function transcriptSpace({ seconds, separate, missingBytes, partsStored = false }) {
   const rate = separate ? PART_RATE.song : PART_RATE.speech;
-  return { model: 2 * missingBytes, output: Math.ceil((seconds ?? UNKNOWN_SECONDS) * rate * 2) };
+  return { model: 2 * missingBytes, output: partsStored ? 0 : Math.ceil((seconds ?? UNKNOWN_SECONDS) * rate * 2) };
 }
 
 /** The length of a media file as the browser reads it, or null. @param {Blob | undefined} file */
@@ -365,12 +365,14 @@ export function createTranscribeTool({
   async function enqueue(item) {
     if (!item.language) return backToStart(item.id);
     try {
-      const seconds = item.source.type === "link" ? item.source.seconds ?? null : await mediaSeconds(files.get(item.id));
+      const partsStored = !!item.parts;
+      // Stored parts need no output room, so the media length is not read.
+      const seconds = partsStored ? null : item.source.type === "link" ? item.source.seconds ?? null : await mediaSeconds(files.get(item.id));
       let missingBytes = 0;
       for (const entry of item.separate ? [whisper, separation] : [whisper]) {
         if (!(await store.isStored(entry))) missingBytes += totalBytes(entry);
       }
-      await checkSpace(transcriptSpace({ seconds, separate: item.separate, missingBytes }), new SpaceError());
+      await checkSpace(transcriptSpace({ seconds, separate: item.separate, missingBytes, partsStored }), new SpaceError());
     } catch (e) {
       if (item.state !== "paused") await shelf.update(item.id, { state: "paused" });
       setError(item.id, e);

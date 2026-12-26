@@ -48,6 +48,8 @@ test("a transcript needs room for its parts at the peak and twice the models it 
     { model: 3_933_932_544, output: 952_560_000 });
   // A length that is not known counts as 3 hours.
   assert.deepEqual(transcriptSpace({ seconds: null, separate: false, missingBytes: 0 }), { model: 0, output: 345_600_000 });
+  // Parts already on the shelf need no more output room.
+  assert.deepEqual(transcriptSpace({ seconds: 10800, separate: true, missingBytes: 5, partsStored: true }), { model: 10, output: 0 });
 });
 
 // A minimal DOM: the elements that createTranscribeTool reads and writes.
@@ -93,7 +95,7 @@ async function until(check, what) {
  * A Transcribe tab over an in-memory shelf, a queue that records what joins it, and a helper whose first download
  * stops after a few bytes.
  */
-function tab() {
+function tab(options = {}) {
   const els = new Map();
   globalThis.document = {
     getElementById: (id) => { if (!els.has(id)) els.set(id, new El()); return els.get(id); },
@@ -103,7 +105,7 @@ function tab() {
   globalThis.Option = Opt;
   const $ = (id) => document.getElementById(id);
   const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
-  const storage = createFakeStorage();
+  const storage = options.storage ?? createFakeStorage();
   const shelf = createShelf(storage);
   // Every state that meta.json of a transcript had on disk, in order.
   const states = [];
@@ -115,7 +117,7 @@ function tab() {
   const queued = [];
   const queue = { enqueueBook: async (id) => { queued.push(id); }, pause: async () => {}, remove: (id) => shelf.remove(id), pausing: () => false };
   let downloads = 0;
-  const helper = {
+  const helper = options.helper ?? {
     helperStatus: async () => ({ ok: true, ytDlp: "2026.12.01" }),
     async fetchLinkAudio() {
       const first = ++downloads === 1;
@@ -136,9 +138,9 @@ function tab() {
   const refresh = async () => tool.show((await shelf.list()).filter((i) => i.kind === "transcript"));
   tool = createTranscribeTool({
     catalogue, shelf, queue, selection, helper,
-    store: { isStored: async () => true },
+    store: { isStored: options.isStored ?? (async () => true) },
     storage: { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) },
-    checkSpace: async () => {},
+    checkSpace: options.checkSpace ?? (async () => {}),
     showTool() {},
     refreshLater: () => { refresh(); },
   });
@@ -171,6 +173,25 @@ test("Try again after a stopped Get download gets the audio again and brings the
   item = await onlyItem();
   assert.deepEqual(queued, [item.id]);
   assert.deepEqual([item.language, item.separate], ["mr", true]);
+});
+
+test("Continue on a transcript with stored parts asks room only for the models it does not have", async () => {
+  const needs = [];
+  const { $, shelf, queued, tool, refresh } = tab({ checkSpace: async (need) => { needs.push(need); }, isStored: async () => true });
+  const added = await shelf.addTranscript({
+    title: "A talk", language: "en", modelId: "whisper-large-v3-q8", separate: false,
+    source: { type: "file", name: "talk.mp3" },
+  });
+  const item = await shelf.update(added.id, {
+    state: "paused",
+    parts: [{ start: 0, seconds: 600, state: "ready" }, { start: 600, seconds: 600, state: "waiting" }],
+  });
+  await refresh();
+  tool.select(item);
+  await refresh();
+  $("transcribe-continue").onclick();
+  await until(async () => queued.length > 0, "the queue");
+  assert.deepEqual(needs, [{ model: 0, output: 0 }]);
 });
 
 test("Continue on a transcript that never went through Start brings it back to Start", async () => {
