@@ -204,6 +204,8 @@ export function createTranscribeTool({
   /** @type {string | null} a link transcript (its audio came with Get) that waits for Start */
   let pendingId = null;
   let getting = false;
+  /** The transcript whose audio Get fetches again, so its Try again and Continue wait. */
+  let gettingInto = null;
   /** @type {AbortController | null} set while Get waits for the helper's answer (until the title) */
   let asking = null;
   let starting = false;
@@ -226,9 +228,10 @@ export function createTranscribeTool({
 
   const textOf = (error) => (typeof error === "string" || error instanceof SpaceError ? String(error?.message ?? error) : messageFor(error, { transcript: true }));
 
-  /** The form's error first, else the reason of the transcript on view; Update yt-dlp goes with a yt-dlp failure. */
+  /** The form's error first, then the details line while Get waits, else the reason of the transcript on view; Update yt-dlp goes with a yt-dlp failure. */
   function showStatus() {
-    const error = formError ?? (current && (errors.get(current.id) ?? (current.state !== "ready" ? current.error : null))) ?? null;
+    const viewed = asking ? null : current && (errors.get(current.id) ?? (current.state !== "ready" ? current.error : null));
+    const error = formError ?? viewed ?? null;
     status.textContent = error ? textOf(error) : asking ? "Getting the video's details." : "";
     status.classList.toggle("error", !!error);
     cancel.hidden = !asking;
@@ -331,7 +334,7 @@ export function createTranscribeTool({
     $("transcript-title").textContent = item.title;
     drawProgress();
     const busy = working(item);
-    const fetching = downloads.has(item.id);
+    const fetching = downloads.has(item.id) || gettingInto === item.id;
     keepOpen.hidden = !(busy || fetching);
     keepOpen.textContent = KEEP_OPEN.transcript;
     keepScreen.hidden = !(wakeLock?.supported && busy);
@@ -415,6 +418,7 @@ export function createTranscribeTool({
     // The helper gets one video at a time.
     if (getting) throw new HelperError("busy");
     getting = true;
+    gettingInto = into?.id ?? null;
     failedLink = null;
     formError = null;
     const controller = new AbortController();
@@ -463,6 +467,7 @@ export function createTranscribeTool({
       return null;
     } finally {
       getting = false;
+      gettingInto = null;
       asking = null;
       showStatus();
       if (id) {
@@ -525,7 +530,8 @@ export function createTranscribeTool({
   /** Continue and Try again: a stopped download comes again, the failed parts wait again, and the queue goes on. */
   async function goOn(item) {
     clearError(item.id);
-    let fresh = await shelf.get(item.id);
+    // The stored reason goes first, so a redraw during the details step cannot bring it back.
+    let fresh = await shelf.update(item.id, { error: undefined });
     if (!fresh) return refreshLater();
     fresh = await withSource(fresh);
     if (!fresh) return;

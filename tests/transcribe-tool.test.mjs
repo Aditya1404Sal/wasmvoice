@@ -299,6 +299,55 @@ test("Get says it gets the video's details, and Cancel stops the request", async
   assert.equal(signal.aborted, true);
 });
 
+const waitingHelper = (seen) => ({
+  helperStatus: async () => ({ ok: true, ytDlp: "2026.12.01" }),
+  fetchLinkAudio: (url, options) => new Promise((_, reject) => {
+    seen.signal = options.signal;
+    options.signal.addEventListener("abort", () => reject(abortError()));
+  }),
+  updateYtDlp: async () => ({ ytDlp: "2026.12.02" }),
+});
+
+test("while Get waits, the details line wins over the error of the transcript on view, and the error comes back after Cancel", async () => {
+  const { $, shelf, tool, refresh } = tab({ helper: waitingHelper({}) });
+  const added = await shelf.addTranscript({
+    title: "A talk", language: "en", modelId: "whisper-large-v3-q8", separate: false,
+    source: { type: "file", name: "talk.mp3" },
+  });
+  const item = await shelf.update(added.id, { state: "paused", error: "There is not enough space on this device for this transcript." });
+  await refresh();
+  tool.select(item);
+  await refresh();
+  assert.equal($("transcribe-status").textContent, "There is not enough space on this device for this transcript.");
+  $("transcribe-link").value = "https://youtu.be/abc";
+  $("transcribe-link").listeners.input();
+  const getting = $("transcribe-get").onclick();
+  await until(() => $("transcribe-status").textContent === "Getting the video's details." && !$("transcribe-cancel").hidden, "the details line and Cancel");
+  $("transcribe-cancel").onclick();
+  await getting;
+  assert.equal($("transcribe-status").textContent, "There is not enough space on this device for this transcript.");
+  assert.equal($("transcribe-cancel").hidden, true);
+});
+
+test("Try again on a link transcript without audio clears its stored error before the details step", async () => {
+  const { $, shelf, tool, refresh } = tab({ helper: waitingHelper({}) });
+  const added = await shelf.addTranscript({
+    title: "A talk", language: "", modelId: "whisper-large-v3-q8", separate: false,
+    source: { type: "link", name: "A talk", url: "https://youtu.be/abc", seconds: 42 },
+  });
+  const item = await shelf.update(added.id, { state: "failed", error: "The helper stopped." });
+  await refresh();
+  tool.select(item);
+  await refresh();
+  assert.equal($("transcribe-retry").hidden, false);
+  $("transcribe-retry").onclick();
+  await until(() => !$("transcribe-cancel").hidden, "the details step");
+  assert.equal((await shelf.get(item.id)).error, undefined, "the stored error stayed during the wait");
+  await refresh();
+  assert.equal($("transcribe-retry").hidden, true, "Try again shows again during the wait");
+  $("transcribe-cancel").onclick();
+});
+
 test("the dialog says when the helper refuses the page, and waits on", async () => {
   const { $ } = tab();
   const answers = [{ ok: false, refused: true }, { ok: false, refused: true }, { ok: true, ytDlp: "x" }];
