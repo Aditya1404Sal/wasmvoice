@@ -115,10 +115,10 @@ export function createShelf(storage) {
 
     /**
      * A transcript waits with no parts; its files (source.<ext> for a link, part-NNN.wav, part-NNN.json, lines.json)
-     * come with the job.
+     * come with the job. `state` "choosing": it waits for Start.
      * @returns {Promise<ShelfItem>}
      */
-    async addTranscript({ title, language, modelId, source, separate }) {
+    async addTranscript({ title, language, modelId, source, separate, state = "waiting" }) {
       const item = {
         id: crypto.randomUUID(),
         kind: "transcript",
@@ -127,7 +127,7 @@ export function createShelf(storage) {
         modelId,
         source,
         separate,
-        state: "waiting",
+        state,
         seconds: null,
         parts: null,
         createdAt: new Date().toISOString(),

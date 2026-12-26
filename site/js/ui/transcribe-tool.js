@@ -351,8 +351,19 @@ export function createTranscribeTool({
     showStatus();
   }
 
+  /** A transcript with no language never went through Start: it waits for Start again, with the form's choices. */
+  async function backToStart(id) {
+    await shelf.update(id, { state: "choosing", error: undefined });
+    pendingId = id;
+    pendingFile = null;
+    link.value = "";
+    selectId(id);
+    renderForm();
+  }
+
   /** Checks the space, then the transcript joins the queue; when the space is short it is paused with the message. */
   async function enqueue(item) {
+    if (!item.language) return backToStart(item.id);
     try {
       const seconds = item.source.type === "link" ? item.source.seconds ?? null : await mediaSeconds(files.get(item.id));
       let missingBytes = 0;
@@ -399,13 +410,13 @@ export function createTranscribeTool({
       if (into) {
         await shelf.update(id, (latest) => ({ source: { ...latest.source, seconds: audio.seconds }, error: undefined }));
       } else {
+        // Only Start chooses the language and the box: a Get alone stores none.
         const item = await shelf.addTranscript({
-          title: name, language: language.value, modelId: whisper.id, source: { type: "link", name, url, seconds: audio.seconds },
-          separate: separate.checked,
+          title: name, language: then?.language ?? "", modelId: whisper.id, source: { type: "link", name, url, seconds: audio.seconds },
+          separate: then?.separate ?? false, state: "choosing",
         });
         id = item.id;
         known.add(id);
-        await shelf.update(id, { state: "choosing" });
         pendingId = id;
         pendingFile = null;
         link.value = "";

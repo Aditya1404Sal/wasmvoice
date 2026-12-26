@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canStart, progressLine, transcriptSpace } from "../site/js/ui/transcribe-tool.js";
+import { readFileSync } from "node:fs";
+import { createFakeStorage } from "./helpers/fake-storage.mjs";
+import { createShelf } from "../site/js/store/shelf.js";
+import { HelperError } from "../site/js/transcribe/helper-client.js";
+import { canStart, createTranscribeTool, progressLine, transcriptSpace } from "../site/js/ui/transcribe-tool.js";
 
 test("Start waits for a language and a file or link", () => {
   const file = { name: "talk.mp3" };
@@ -44,4 +48,146 @@ test("a transcript needs room for its parts at the peak and twice the models it 
     { model: 3_933_932_544, output: 952_560_000 });
   // A length that is not known counts as 3 hours.
   assert.deepEqual(transcriptSpace({ seconds: null, separate: false, missingBytes: 0 }), { model: 0, output: 345_600_000 });
+});
+
+// A minimal DOM: the elements that createTranscribeTool reads and writes.
+class Opt {
+  constructor(label, value) { this.textContent = label; this.value = value; this.disabled = false; }
+}
+class El {
+  constructor() {
+    this.children = [];
+    this._value = "";
+    this.listeners = {};
+    this.hidden = false;
+    this.disabled = false;
+    this.checked = false;
+    this.textContent = "";
+    this.classList = { add() {}, remove() {}, toggle() {} };
+  }
+  get options() { return this.children.filter((c) => c instanceof Opt); }
+  replaceChildren(...c) {
+    this.children = c;
+    if (c[0] instanceof Opt) this._value = c[0].value;
+  }
+  get value() { return this._value; }
+  set value(v) { this._value = this.options.length === 0 || this.options.some((o) => o.value === v) ? v : ""; }
+  addEventListener(type, handler) { this.listeners[type] = handler; }
+  removeAttribute() {}
+  contains() { return false; }
+  click() {}
+  showModal() {}
+  close() {}
+}
+
+/** Waits until `check` is true, as a page waits for a change. */
+async function until(check, what) {
+  for (let n = 0; n < 200; n++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.fail(`waited for ${what}`);
+}
+
+/**
+ * A Transcribe tab over an in-memory shelf, a queue that records what joins it, and a helper whose first download
+ * stops after a few bytes.
+ */
+function tab() {
+  const els = new Map();
+  globalThis.document = {
+    getElementById: (id) => { if (!els.has(id)) els.set(id, new El()); return els.get(id); },
+    createElement: () => new El(),
+    addEventListener() {},
+  };
+  globalThis.Option = Opt;
+  const $ = (id) => document.getElementById(id);
+  const catalogue = JSON.parse(readFileSync(new URL("../site/catalogue.json", import.meta.url), "utf8"));
+  const storage = createFakeStorage();
+  const shelf = createShelf(storage);
+  // Every state that meta.json of a transcript had on disk, in order.
+  const states = [];
+  const writeJson = storage.writeJson.bind(storage);
+  storage.writeJson = async (path, value) => {
+    if (value?.kind === "transcript") states.push(value.state);
+    return writeJson(path, value);
+  };
+  const queued = [];
+  const queue = { enqueueBook: async (id) => { queued.push(id); }, pause: async () => {}, remove: (id) => shelf.remove(id), pausing: () => false };
+  let downloads = 0;
+  const helper = {
+    helperStatus: async () => ({ ok: true, ytDlp: "2026.12.01" }),
+    async fetchLinkAudio() {
+      const first = ++downloads === 1;
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(8).fill(7));
+          if (first) controller.error(new HelperError("stopped"));
+          else controller.close();
+        },
+      });
+      return { title: "A talk", seconds: 42, type: "audio/webm", bytes: 16, stream };
+    },
+    updateYtDlp: async () => ({ ytDlp: "2026.12.02" }),
+  };
+  const selection = { id: null, seq: 0 };
+  const memory = new Map();
+  let tool;
+  const refresh = async () => tool.show((await shelf.list()).filter((i) => i.kind === "transcript"));
+  tool = createTranscribeTool({
+    catalogue, shelf, queue, selection, helper,
+    store: { isStored: async () => true },
+    storage: { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) },
+    checkSpace: async () => {},
+    showTool() {},
+    refreshLater: () => { refresh(); },
+  });
+  return { $, shelf, states, queued, tool, refresh, onlyItem: async () => (await shelf.list()).find((i) => i.kind === "transcript") };
+}
+
+test("Try again after a stopped Get download gets the audio again and brings the transcript back to Start", async () => {
+  const { $, states, queued, onlyItem } = tab();
+  // Get needs no language: the select still asks for one.
+  $("transcribe-link").value = "https://youtu.be/abc";
+  $("transcribe-link").listeners.input();
+  assert.equal($("transcribe-language").value, "");
+  await $("transcribe-get").onclick();
+  let item = await onlyItem();
+  assert.equal(item.state, "failed", "the stopped download fails the transcript");
+  assert.equal(item.source.file, undefined);
+
+  $("transcribe-retry").onclick();
+  await until(async () => (await onlyItem()).source.file === "source.webm", "the audio again");
+  await until(async () => queued.length > 0 || (await onlyItem()).state === "choosing", "Start or the queue");
+  assert.deepEqual(queued, [], "Try again queued a transcript that never went through Start");
+  assert.ok(!states.includes("waiting"), `a Get transcript was stored as waiting: ${states.join(", ")}`);
+
+  // Start queues it with the choices of the form.
+  $("transcribe-language").value = "mr";
+  $("transcribe-language").onchange();
+  $("transcribe-separate").checked = true;
+  assert.equal($("transcribe-start").disabled, false, "Start is off");
+  await $("transcribe-start").onclick();
+  item = await onlyItem();
+  assert.deepEqual(queued, [item.id]);
+  assert.deepEqual([item.language, item.separate], ["mr", true]);
+});
+
+test("Continue on a transcript that never went through Start brings it back to Start", async () => {
+  const { $, shelf, queued, tool, refresh } = tab();
+  // A Get transcript stopped by a reload: paused, with its audio, and no language chosen.
+  const added = await shelf.addTranscript({
+    title: "A talk", language: "", modelId: "whisper-large-v3-q8", separate: false,
+    source: { type: "link", name: "A talk", url: "https://youtu.be/abc", seconds: 42 },
+  });
+  await shelf.saveFile(added.id, "source.webm", new Uint8Array(8));
+  const item = await shelf.update(added.id, (latest) => ({ state: "paused", source: { ...latest.source, file: "source.webm" } }));
+  await refresh();
+  tool.select(item);
+  await refresh();
+  assert.equal($("transcribe-continue").hidden, false, "Continue is hidden");
+  $("transcribe-continue").onclick();
+  await until(async () => queued.length > 0 || (await shelf.get(item.id)).state === "choosing", "Start or the queue");
+  assert.deepEqual(queued, [], "Continue queued a transcript that never went through Start");
+  assert.equal($("transcribe-start").disabled, true, "Start without a language");
 });
